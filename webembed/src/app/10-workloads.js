@@ -1,4 +1,5 @@
   async function renderWorkloads() {
+    cancelWorkloadImageCheckOnFilterChange();
     const renderID = ++state.workloadRenderID;
     stopWorkloadStream();
     state.workloadRefreshing = false;
@@ -89,6 +90,7 @@
   }
 
   function drawWorkloads() {
+    pruneWorkloadImageCheckResults();
     const filters = state.filters;
     const namespaces = [...new Set(state.workloads.map(item => item.namespace).filter(Boolean))].sort();
     const filtered = filteredWorkloads();
@@ -118,6 +120,10 @@
               </div>
             </details>
           </div>
+          <div id="workload-image-check" class="workload-image-check">
+            <button type="button" id="check-workload-images" class="btn small" data-action="check-workload-images" aria-describedby="workload-image-check-status">Check images</button>
+            <span id="workload-image-check-status" role="status" aria-live="polite"></span>
+          </div>
           ` : ""}
         <span id="workload-selection-announcement" class="sr-only" role="status" aria-live="polite"></span><div id="workload-content">${workloadContent(filtered)}</div>
       </section>`;
@@ -125,6 +131,7 @@
     rememberWorkloadSelectionMarkup();
     bindWorkloadControls();
     updateNamespaceOptions();
+    updateWorkloadImageCheckControls(filtered);
   }
 
   function savedWorkloadViews() {
@@ -218,7 +225,7 @@
     document.querySelectorAll("[data-select-workload]").forEach(input => {
       input.checked = state.selectedWorkloads.has(input.dataset.selectWorkload);
     });
-    updateWorkloadExitedSelection();
+    updateWorkloadGroupSelection();
   }
 
   function renderWorkloadFilterMenu(inputID, filter, label, options, selected, multiple = false) {
@@ -357,6 +364,7 @@
         })
         .map(([, item]) => item)
         .sort(compareWorkloads);
+      pruneWorkloadImageCheckResults();
       state.workloadRefreshing = false;
       state.workloadRefreshScope = [];
       source.close();
@@ -416,17 +424,52 @@
     const scope = JSON.stringify([search, connection, namespace, status]);
     if (state.workloadExitedScope !== scope) {
       state.workloadExitedScope = scope;
+      state.workloadCollapsedGroups = new Set();
       state.workloadExitedOpen = Boolean(search.trim() || status === "bad" || status === "other");
     }
     const main = [];
     const exited = [];
+    const groups = new Map();
     for (const item of items) {
-      if (item.platform === "docker" && workloadLifecycleBucket(item) === "terminal") exited.push(item);
-      else main.push(item);
+      const lifecycle = workloadLifecycleBucket(item);
+      if (item.platform === "docker" && lifecycle === "terminal") {
+        exited.push(item);
+      } else if (item.platform === "docker" && lifecycle === "running") {
+        const project = composeProjectName(item);
+        const key = JSON.stringify([item.connection_id, project]);
+        if (!groups.has(key)) {
+          const group = { key, project, connection: item.connection || item.connection_id, items: [], updates: 0 };
+          groups.set(key, group);
+          main.push({ group });
+        }
+        const group = groups.get(key);
+        group.items.push(item);
+        if (state.workloadImageCheckResults?.size && workloadRegistryImageResult(item)?.status === "update_available") group.updates++;
+      } else {
+        main.push({ item });
+      }
     }
-    state.workloadMainCount = main.length;
+    const rows = [];
+    const visible = [];
+    const addItem = item => {
+      rows.push({ itemIndex: visible.length });
+      visible.push(item);
+    };
+    for (const { group, item } of main) {
+      if (group) {
+        rows.push({ group, itemIndex: visible.length });
+        if (!state.workloadCollapsedGroups.has(group.key)) group.items.forEach(addItem);
+      } else {
+        addItem(item);
+      }
+    }
+    state.workloadRunningGroups = groups;
+    state.workloadMainCount = items.length - exited.length;
+    state.workloadMainRowCount = rows.length;
     state.workloadExitedItems = exited;
-    state.workloadViewItems = state.workloadExitedOpen ? main.concat(exited) : main;
+    if (state.workloadExitedOpen) exited.forEach(addItem);
+    state.workloadRows = rows;
+    state.workloadViewItems = visible;
     if (state.workloadSelectionAnchor && !state.workloadViewItems.some(item => metricKey(item) === state.workloadSelectionAnchor)) {
       state.workloadSelectionAnchor = "";
     }
@@ -450,6 +493,7 @@
     }
     state.workloadViewPending = false;
     const items = filteredWorkloads();
+    updateWorkloadImageCheckControls(items);
     setWorkloadViewItems(items);
     const displayMode = workloadDisplayMode(items);
     const shouldShowTable = state.connections.length && state.workloads.length && items.length && displayMode === "list";
@@ -682,18 +726,18 @@
       return `<div class="workload-empty-selection" id="workload-selection-bar">${workloadSelectionBar()}</div>${emptyState("No matching workloads", "Change the search or filters to see other workloads.", "Clear filters", "clear-filters")}`;
     }
     if (workloadDisplayMode(items) === "overview") return workloadOverviewContent(items);
-    const initialEnd = Math.min(state.workloadViewItems.length, 24);
+    const initialEnd = Math.min(state.workloadRows.length, 24);
     return `<div class="workload-results">
       <div class="workload-results-bar">
         <span class="workload-result-summary"><strong id="workload-result-total">${html(workloadResultTotal(items.length))}</strong><span id="workload-result-state">${workloadResultState()}</span></span>
-        <span class="workload-results-meta"><span id="workload-selection-bar">${workloadSelectionBar()}</span><span id="workload-result-actions">${workloadResultActions()}</span><span id="workload-result-range">${html(workloadResultRange(0, initialEnd, state.workloadViewItems.length))}</span></span>
+        <span class="workload-results-meta"><span id="workload-selection-bar">${workloadSelectionBar()}</span><span id="workload-result-actions">${workloadResultActions()}</span><span id="workload-result-range">${html(workloadResultRange(0, workloadItemOffset(initialEnd), state.workloadViewItems.length))}</span></span>
       </div>
       <div id="workload-table-scroll" class="table-wrap workload-table-scroll" tabindex="0" role="region" aria-label="Workload results">
         <table class="data-table workload-table" aria-rowcount="${workloadTableRowCount()}">
           <thead><tr aria-rowindex="1"><th class="workload-select-heading"><span class="sr-only">Select</span></th><th>Workload</th><th>State</th><th>CPU</th><th>Memory</th><th><span class="sr-only">Actions</span></th></tr></thead>
-          <tbody id="workload-main-rows">${workloadWindowRows(0, initialEnd, 0, state.workloadMainCount)}</tbody>
+          <tbody id="workload-main-rows">${workloadWindowRows(0, initialEnd, 0, state.workloadMainRowCount)}</tbody>
           <tbody id="workload-exited-header" class="workload-exited-header" ${state.workloadExitedItems.length ? "" : "hidden"}>
-            <tr aria-rowindex="${state.workloadMainCount + 2}"><td colspan="6">
+            <tr aria-rowindex="${state.workloadMainRowCount + 2}"><td colspan="6">
               <button type="button" id="workload-exited-toggle" class="workload-exited-toggle" data-action="toggle-exited-workloads" aria-expanded="${state.workloadExitedOpen}" aria-controls="workload-exited-rows">
                 <span class="workload-exited-chevron" aria-hidden="true"></span>
                 <span>Exited</span>
@@ -702,7 +746,7 @@
               </button>
             </td></tr>
           </tbody>
-          <tbody id="workload-exited-rows" ${state.workloadExitedOpen && state.workloadExitedItems.length ? "" : "hidden"}>${workloadWindowRows(0, initialEnd, state.workloadMainCount, state.workloadViewItems.length)}</tbody>
+          <tbody id="workload-exited-rows" ${state.workloadExitedOpen && state.workloadExitedItems.length ? "" : "hidden"}>${workloadWindowRows(0, initialEnd, state.workloadMainRowCount, state.workloadRows.length)}</tbody>
         </table>
       </div>
     </div>`;
@@ -862,6 +906,11 @@
     return `<span class="workload-long-name"><span>${html(name.slice(0, split))}</span><span><bdi dir="ltr">${html(name.slice(split))}</bdi></span></span>`;
   }
 
+  function workloadImageUpdate(item) {
+    const evidence = item.docker?.image_update;
+    return evidence?.source === "local_tag" ? evidence : null;
+  }
+
   function workloadRow(item, rowIndex = -1) {
     const docker = item.platform === "docker";
     const project = docker ? composeProjectName(item) : "";
@@ -878,6 +927,11 @@
       scope.push(html(item.kind || "Kubernetes"), html(item.namespace || "Cluster wide"));
     }
     if (item.connection) scope.push(html(item.connection));
+    const imageUpdate = workloadImageUpdate(item);
+    const registryUpdate = workloadRegistryImageResult(item)?.status === "update_available";
+    const imageStatus = registryUpdate
+      ? `<span class="workload-image-update" title="At the registry check, this tag pointed to a different image for this container’s platform">Update available</span>`
+      : imageUpdate ? `<span class="workload-image-update" title="At discovery, this tag pointed to a different image on this Docker host">Image differs</span>` : "";
     const runtime = item.docker;
     const evidence = [];
     if (runtime?.oom_killed) evidence.push("OOM killed");
@@ -891,7 +945,7 @@
     const detail = evidence.join(" · ");
     return `<tr class="clickable" ${rowIndex >= 0 ? `aria-rowindex="${rowIndex + 2}"` : ""} data-workload="${encoded}" data-metric-key="${html(selectionKey)}">
       <td class="workload-select-cell"><label class="workload-select-control" title="Select ${html(item.name)}"><input type="checkbox" data-select-workload="${html(selectionKey)}" data-request="${encoded}" aria-label="Select ${html(item.name)}" ${state.selectedWorkloads.has(selectionKey) ? "checked" : ""}></label></td>
-      <td class="workload-identity"><a class="workload-name" href="${overviewHref}" aria-label="Open overview for ${html(item.name)}" title="${html(item.name)}">${workloadNameMarkup(workloadDisplayName(item, project))}</a><div class="workload-scope">${scope.join(' <span aria-hidden="true">/</span> ')}</div></td>
+      <td class="workload-identity"><a class="workload-name" href="${overviewHref}" aria-label="Open overview for ${html(item.name)}" title="${html(item.name)}">${workloadNameMarkup(workloadDisplayName(item, project))}</a><div class="workload-scope-line">${imageStatus}<div class="workload-scope">${scope.join(' <span aria-hidden="true">/</span> ')}</div></div></td>
       <td class="workload-state"><span class="workload-state-label ${statusBucket(item)}" title="${html([stateText, dockerWorkloadStateDetail(item)].filter(Boolean).join(" · "))}">${html(visibleState.charAt(0).toUpperCase() + visibleState.slice(1))}</span>${detail ? `<div class="cell-subtitle" title="${html(detail)}">${html(detail)}</div>` : ""}</td>
       <td data-metric-cell="cpu">${metricCPUCell(metric)}</td>
       <td data-metric-cell="memory">${metricMemoryCell(metric)}</td>
@@ -903,32 +957,86 @@
     return window.matchMedia("(max-width: 650px)").matches ? WORKLOAD_ROW_HEIGHT_NARROW : WORKLOAD_ROW_HEIGHT;
   }
 
+  function workloadItemOffset(row) {
+    return state.workloadRows[row]?.itemIndex ?? state.workloadViewItems.length;
+  }
+
+  function workloadPixelOffset(row, rowHeight) {
+    // Each preceding row is either a workload or a shorter disclosure header.
+    const items = workloadItemOffset(row);
+    return items * rowHeight + (row - items) * WORKLOAD_GROUP_HEIGHT;
+  }
+
+  function workloadRowAtOffset(offset, rowHeight) {
+    let low = 0;
+    let high = state.workloadRows.length;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (workloadPixelOffset(middle, rowHeight) <= offset) low = middle;
+      else high = middle - 1;
+    }
+    return low;
+  }
+
+  function workloadHiddenSelection(items) {
+    if (!state.selectedWorkloads.size) return "";
+    const count = items.reduce((total, item) => total + Number(state.selectedWorkloads.has(metricKey(item))), 0);
+    return count ? `${count.toLocaleString()} selected` : "";
+  }
+
+  function workloadRunningHeader(group, index) {
+    const open = !state.workloadCollapsedGroups.has(group.key);
+    const title = group.project || "Standalone containers";
+    return `<tr class="workload-running-header" aria-rowindex="${index + 2}"><td colspan="6">
+      <button type="button" class="workload-exited-toggle workload-running-toggle" data-action="toggle-running-workloads" data-group="${html(group.key)}" aria-expanded="${open}">
+        <span class="workload-exited-chevron" aria-hidden="true"></span>
+        <span class="workload-running-identity"><span class="workload-running-name" title="${html(title)}">${html(title)}</span>
+          <span class="workload-running-connection" title="${html(group.connection)}">${html(group.connection)}</span></span>
+        <span class="workload-exited-count">${group.items.length.toLocaleString()} running</span>
+        ${group.updates ? `<span class="workload-image-update" title="Running containers with a registry-confirmed image update">${group.updates.toLocaleString()} ${group.updates === 1 ? "update" : "updates"}</span>` : ""}
+        <span class="workload-exited-selection">${open ? "" : workloadHiddenSelection(group.items)}</span>
+      </button>
+    </td></tr>`;
+  }
+
   function workloadWindowRows(start, end, groupStart, groupEnd) {
     const rowHeight = workloadRowHeight();
     start = Math.max(groupStart, Math.min(start, groupEnd));
     end = Math.max(start, Math.min(end, groupEnd));
+    const height = row => workloadPixelOffset(row, rowHeight);
     const rows = [];
-    if (start > groupStart) rows.push(workloadSpacerRow((start - groupStart) * rowHeight));
+    if (start > groupStart) rows.push(workloadSpacerRow(height(start) - height(groupStart)));
     for (let index = start; index < end; index += 1) {
-      const rowIndex = index + Number(index >= state.workloadMainCount);
-      rows.push(workloadRow(state.workloadViewItems[index], rowIndex));
+      const { group, itemIndex } = state.workloadRows[index];
+      const rowIndex = index + Number(index >= state.workloadMainRowCount);
+      rows.push(group ? workloadRunningHeader(group, rowIndex) : workloadRow(state.workloadViewItems[itemIndex], rowIndex));
     }
-    if (end < groupEnd) rows.push(workloadSpacerRow((groupEnd - end) * rowHeight));
+    if (end < groupEnd) rows.push(workloadSpacerRow(height(groupEnd) - height(end)));
     return rows.join("");
   }
 
   function workloadTableRowCount() {
-    return 1 + state.workloadViewItems.length + Number(state.workloadExitedItems.length > 0);
+    return 1 + state.workloadRows.length + Number(state.workloadExitedItems.length > 0);
   }
 
-  function updateWorkloadExitedSelection() {
+  function updateWorkloadGroupSelection() {
     const target = document.getElementById("workload-exited-selection");
     if (!target) return;
-    const selectedCount = !state.workloadExitedOpen && state.selectedWorkloads.size
-      ? state.workloadExitedItems.filter(item => state.selectedWorkloads.has(metricKey(item))).length
-      : 0;
-    const label = selectedCount ? `${selectedCount.toLocaleString()} selected` : "";
-    if (target.textContent !== label) target.textContent = label;
+    target.textContent = state.workloadExitedOpen ? "" : workloadHiddenSelection(state.workloadExitedItems);
+    const main = document.getElementById("workload-main-rows");
+    for (const toggle of main.querySelectorAll('.workload-running-toggle[aria-expanded="false"]')) {
+      const group = state.workloadRunningGroups.get(toggle.dataset.group);
+      if (group) toggle.querySelector(".workload-exited-selection").textContent = workloadHiddenSelection(group.items);
+    }
+  }
+
+  function toggleRunningWorkloads(button) {
+    const key = button.dataset.group;
+    if (!state.workloadRunningGroups.has(key)) return;
+    if (!state.workloadCollapsedGroups.delete(key)) state.workloadCollapsedGroups.add(key);
+    button.focus({ preventScroll: true });
+    setWorkloadViewItems(filteredWorkloads());
+    updateWorkloadWindow(true);
   }
 
   function toggleExitedWorkloads(button) {
@@ -940,7 +1048,7 @@
     const viewport = document.getElementById("workload-table-scroll");
     const table = viewport.querySelector(".workload-table");
     const rowHeight = workloadRowHeight();
-    const mainHeight = state.workloadMainCount * rowHeight;
+    const mainHeight = workloadPixelOffset(state.workloadMainRowCount, rowHeight);
     const firstExitedBottom = table.tHead.offsetHeight + mainHeight + button.offsetHeight + rowHeight;
     if (firstExitedBottom > viewport.scrollTop + viewport.clientHeight) {
       viewport.scrollTop = mainHeight;
@@ -1048,29 +1156,29 @@
       if (!exitedCount && document.activeElement === exitedToggle) viewport.focus({ preventScroll: true });
       exitedHeader.hidden = !exitedCount;
       exitedBody.hidden = !exitedCount || !state.workloadExitedOpen;
-      exitedHeader.rows[0].setAttribute("aria-rowindex", String(state.workloadMainCount + 2));
+      exitedHeader.rows[0].setAttribute("aria-rowindex", String(state.workloadMainRowCount + 2));
       exitedToggle.setAttribute("aria-expanded", String(state.workloadExitedOpen));
       const exitedCountLabel = document.getElementById("workload-exited-count");
       const countLabel = exitedCount.toLocaleString();
       if (exitedCountLabel.textContent !== countLabel) exitedCountLabel.textContent = countLabel;
-      updateWorkloadExitedSelection();
+      document.getElementById("workload-exited-selection").textContent = state.workloadExitedOpen ? "" : workloadHiddenSelection(state.workloadExitedItems);
     }
     const rowHeight = workloadRowHeight();
-    const itemCount = state.workloadViewItems.length;
-    const mainHeight = state.workloadMainCount * rowHeight;
+    const rowCount = state.workloadRows.length;
+    const mainHeight = workloadPixelOffset(state.workloadMainRowCount, rowHeight);
     const dividerHeight = exitedHeader.offsetHeight;
     const rowOffset = position => position - Math.min(dividerHeight, Math.max(0, position - mainHeight));
     const viewportHeight = Math.max(rowHeight, viewport.clientHeight - table.tHead.offsetHeight);
-    const firstVisible = Math.min(itemCount, Math.floor(rowOffset(viewport.scrollTop) / rowHeight));
-    const visibleEnd = Math.min(itemCount, Math.ceil(rowOffset(viewport.scrollTop + viewportHeight) / rowHeight));
+    const firstVisible = workloadRowAtOffset(rowOffset(viewport.scrollTop), rowHeight);
+    const visibleEnd = Math.min(rowCount, workloadRowAtOffset(rowOffset(viewport.scrollTop + viewportHeight - 1), rowHeight) + 1);
     const range = document.getElementById("workload-result-range");
-    if (range) range.textContent = workloadResultRange(firstVisible, visibleEnd, itemCount);
+    if (range) range.textContent = workloadResultRange(workloadItemOffset(firstVisible), workloadItemOffset(visibleEnd), state.workloadViewItems.length);
     const currentStart = Number(body.dataset.windowStart);
     const currentEnd = Number(body.dataset.windowEnd);
     if (!force && !modelChanged && body.dataset.rowHeight === String(rowHeight)
         && firstVisible >= currentStart && visibleEnd <= currentEnd) return;
     const start = Math.max(0, firstVisible - WORKLOAD_OVERSCAN);
-    const end = Math.min(itemCount, visibleEnd + WORKLOAD_OVERSCAN);
+    const end = Math.min(rowCount, visibleEnd + WORKLOAD_OVERSCAN);
     const signature = `${state.workloadViewVersion}:${start}:${end}:${rowHeight}`;
     if (!force && body.dataset.window === signature) return;
     body.dataset.window = signature;
@@ -1082,9 +1190,12 @@
     const focusedRow = table.contains(focused) && focused.closest("[data-metric-key]");
     const controls = "input, a, button";
     const controlIndex = focusedRow ? [...focusedRow.querySelectorAll(controls)].indexOf(focused) : -1;
-    body.innerHTML = workloadWindowRows(start, end, 0, state.workloadMainCount);
-    exitedBody.innerHTML = workloadWindowRows(start, end, state.workloadMainCount, itemCount);
-    if (controlIndex >= 0) {
+    body.innerHTML = workloadWindowRows(start, end, 0, state.workloadMainRowCount);
+    exitedBody.innerHTML = workloadWindowRows(start, end, state.workloadMainRowCount, rowCount);
+    if (focused?.matches(".workload-running-toggle")) {
+      const toggle = [...body.querySelectorAll(".workload-running-toggle")].find(button => button.dataset.group === focused.dataset.group);
+      (toggle || viewport).focus({ preventScroll: true });
+    } else if (controlIndex >= 0) {
       const replacement = [...table.querySelectorAll("[data-metric-key]")].find(row => row.dataset.metricKey === focusedRow.dataset.metricKey);
       replacement?.querySelectorAll(controls)[controlIndex]?.focus({ preventScroll: true });
     }

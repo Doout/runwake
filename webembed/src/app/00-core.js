@@ -46,6 +46,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     workloadViewItems: [],
     workloadViewVersion: 0,
     workloadMainCount: 0,
+    workloadMainRowCount: 0,
+    workloadRows: [],
+    workloadRunningGroups: new Map(),
+    workloadCollapsedGroups: new Set(),
     workloadExitedItems: [],
     workloadExitedScope: "",
     workloadExitedOpen: false,
@@ -53,6 +57,9 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     workloadMetricsLoading: false,
     workloadMetricsLoaded: false,
     workloadBrowseMode: "auto",
+    workloadImageCheck: null,
+    workloadImageCheckResults: new Map(),
+    workloadImageCheckSummary: null,
     watchtowerConnectionID: "",
     activityRenderID: 0,
     topologyRenderID: 0,
@@ -78,6 +85,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   };
 
   const WORKLOAD_STREAM_RENDER_MS = 100;
+  const WORKLOAD_GROUP_HEIGHT = 44;
   const WORKLOAD_ROW_HEIGHT = 68;
   const WORKLOAD_ROW_HEIGHT_NARROW = 108;
   const WORKLOAD_OVERSCAN = 8;
@@ -170,6 +178,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const response = await fetch(path, { credentials: "same-origin", ...options, headers });
     if (response.status === 401) {
       state.authenticated = false;
+      clearWorkloadImageChecks();
       void refreshAuth();
       throw new AuthenticationRequired("authentication required");
     }
@@ -178,7 +187,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const body = type.includes("application/json") ? await response.json() : await response.text();
     if (!response.ok) {
       const message = typeof body === "object" && body?.error ? body.error : String(body || response.statusText);
-      throw new Error(message);
+      const error = new Error(message);
+      error.status = response.status;
+      error.retryAfter = response.headers.get("Retry-After");
+      throw error;
     }
     return body;
   }
@@ -294,6 +306,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       state.workloadCachedConnections = new Set(state.connections
         .map(connection => connection.id)
         .filter(id => !Object.hasOwn(errors, id)));
+      pruneWorkloadImageCheckResults();
       return state.workloads;
     }
     state.workloadErrors = { ...state.workloadErrors };
@@ -308,6 +321,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       .filter(item => !selected.has(item.connection_id) || failed.has(item.connection_id))
       .concat(incoming)
       .sort(compareWorkloads);
+    pruneWorkloadImageCheckResults();
     return state.workloads;
   }
   async function loadCachedWorkloads(connectionFilter = []) {
@@ -365,6 +379,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     stopActivityStream();
     stopMetricStream();
     stopWorkloadStream();
+    stopWorkloadImageCheck();
     stopTopologyLayout();
     stopResourceInventory();
     const route = routeInfo();
@@ -420,6 +435,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const response = await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" });
     if (!response.ok) throw new Error("Could not sign out. Try again.");
     state.authenticated = false;
+    clearWorkloadImageChecks();
     state.meta = null;
     await refreshAuth();
   }
@@ -429,6 +445,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     stopActivityStream();
     stopMetricStream();
     stopWorkloadStream();
+    clearWorkloadImageChecks();
     stopTopologyLayout();
     closeModal();
     const setup = Boolean(status.setup_required);

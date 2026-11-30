@@ -279,11 +279,13 @@ type ContainerSummary struct {
 }
 
 type ContainerInspect struct {
-	ID           string `json:"Id"`
-	Name         string `json:"Name"`
-	RestartCount int    `json:"RestartCount"`
-	Created      string `json:"Created"`
-	Config       struct {
+	Image                   string           `json:"Image"`
+	ImageManifestDescriptor *imageDescriptor `json:"ImageManifestDescriptor"`
+	ID                      string           `json:"Id"`
+	Name                    string           `json:"Name"`
+	RestartCount            int              `json:"RestartCount"`
+	Created                 string           `json:"Created"`
+	Config                  struct {
 		Image        string              `json:"Image"`
 		Hostname     string              `json:"Hostname"`
 		Tty          bool                `json:"Tty"`
@@ -532,6 +534,18 @@ func (c *Client) StreamWorkloads(ctx context.Context, connectionID, connectionNa
 	if err != nil {
 		return err
 	}
+	if len(containers) == 0 {
+		return ctx.Err()
+	}
+	// Discovery must still finish when the optional image endpoints stall.
+	imageCtx, cancelImages := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelImages()
+	var images *localImages
+	imageListReady := make(chan struct{})
+	go func() {
+		images = c.localImageEvidence(imageCtx)
+		close(imageListReady)
+	}()
 	type result struct {
 		workload model.Workload
 		err      error
@@ -544,13 +558,16 @@ func (c *Client) StreamWorkloads(ctx context.Context, connectionID, connectionNa
 		go func() {
 			defer wg.Done()
 			sem <- struct{}{}
+			defer func() { <-sem }()
 			inspect, err := c.Inspect(ctx, summary.ID)
-			<-sem
 			if err != nil {
 				results <- result{err: err}
 				return
 			}
-			results <- result{workload: dockerWorkload(summary, inspect, connectionID, connectionName)}
+			workload := dockerWorkload(summary, inspect, connectionID, connectionName)
+			<-imageListReady
+			workload.Docker.ImageUpdate = images.compare(inspect)
+			results <- result{workload: workload}
 		}()
 	}
 	go func() {
@@ -625,6 +642,7 @@ func dockerWorkload(summary ContainerSummary, inspect ContainerInspect, connecti
 
 func dockerWorkloadDetails(inspect ContainerInspect, labels map[string]string, state string) *model.DockerWorkload {
 	details := &model.DockerWorkload{
+		ImageID:                inspect.Image,
 		State:                  state,
 		OOMKilled:              inspect.State.OOMKilled,
 		ComposeProject:         labels["com.docker.compose.project"],
@@ -636,6 +654,9 @@ func dockerWorkloadDetails(inspect ContainerInspect, labels map[string]string, s
 		DependsOn:              composeDependencies(labels["com.docker.compose.depends_on"]),
 		Hostname:               inspect.Config.Hostname,
 		NetworkMode:            inspect.HostConfig.NetworkMode,
+	}
+	if descriptor := inspect.ImageManifestDescriptor; descriptor != nil {
+		details.ImageManifestID = descriptor.Digest
 	}
 	if inspect.State.Health != nil {
 		details.Health = inspect.State.Health.Status

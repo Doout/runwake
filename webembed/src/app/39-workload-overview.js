@@ -19,8 +19,27 @@
     }
     const docker = workload.docker || {};
     const isContainer = String(workload.kind).toLowerCase() === "container";
+    const imageUpdate = workloadImageUpdate(workload);
+    const imageComparison = imageUpdate ? "At workload discovery, the local tag pointed to a different image on this Docker host."
+      : isContainer ? "No local image change evidence available." : "";
+    const registryCheck = workloadRegistryImageResult(workload);
+    const registryComparison = registryCheck?.status === "update_available"
+      ? "Update available. The tag pointed to a different image for this container’s platform."
+      : registryCheck?.status === "current" ? "The tag matched the running image for this container’s platform."
+        : registryCheck?.detail;
+    const registrySource = registryCheck?.registry_host
+      || (registryCheck?.source === "registry" && registryCheck.status !== "unknown" ? "Public registry" : "");
     const runtime = overviewFacts("Runtime", [
       ["Image", workload.images],
+      ["Image comparison", imageComparison],
+      ["Local tag", imageUpdate?.reference],
+      ["Container image ID", imageUpdate?.running_id],
+      ["Local tag image ID", imageUpdate?.available_id],
+      ["Registry check", registryComparison],
+      ["Registry source", registrySource],
+      ["Checked", overviewTime(registryCheck?.checked_at)],
+      ["Running image config ID", registryCheck?.running_id],
+      ["Registry image config ID", registryCheck?.registry_id],
       ["Health", docker.health],
       ["Exit code", docker.exit_code],
       ["Termination", docker.oom_killed ? "Out of memory" : ""],

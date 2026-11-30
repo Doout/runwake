@@ -222,7 +222,17 @@ type Workload struct {
 	Docker       *DockerWorkload   `json:"docker,omitempty"`
 }
 
+type DockerImageUpdate struct {
+	Source      string `json:"source"`
+	Reference   string `json:"reference"`
+	RunningID   string `json:"running_id"`
+	AvailableID string `json:"available_id"`
+}
+
 type DockerWorkload struct {
+	ImageID                string                    `json:"image_id,omitempty"`
+	ImageManifestID        string                    `json:"image_manifest_id,omitempty"`
+	ImageUpdate            *DockerImageUpdate        `json:"image_update,omitempty"`
 	State                  string                    `json:"state,omitempty"`
 	Health                 string                    `json:"health,omitempty"`
 	ExitCode               *int                      `json:"exit_code,omitempty"`

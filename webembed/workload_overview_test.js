@@ -12,7 +12,7 @@ const workload = {
   labels: { unlisted: "private-value" }, created_at: "0001-01-01T00:00:00Z",
 };
 const request = { connection_id: "cluster", kind: "Deployment", namespace: "dev", name: "queue", targets: [] };
-const state = { settings: {}, connections: [{ id: "cluster" }], metrics: new Map(), workloadErrors: {}, workloads: [], route: { path: "/activity" }, activityRenderID: 1 };
+const state = { settings: {}, connections: [{ id: "cluster" }], metrics: new Map(), selectedWorkloads: new Set(), workloadErrors: {}, workloads: [], route: { path: "/activity" }, activityRenderID: 1 };
 const overview = {};
 const requests = [];
 const context = vm.createContext({
@@ -25,7 +25,7 @@ const context = vm.createContext({
   resourceReturnParams: () => ({}),
   openResourceScope: () => "/resources",
 });
-for (const file of ["12-workload-support", "20-topology", "39-workload-overview", "40-activity-shell"]) {
+for (const file of ["10-workloads", "11-workload-image-checks", "12-workload-support", "20-topology", "39-workload-overview", "40-activity-shell"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "src/app", file + ".js"), "utf8"), context);
 }
 
@@ -35,9 +35,9 @@ async function run() {
   assert.match(overview.innerHTML, /queue-worker/);
   assert.match(overview.innerHTML, /1 of 2/);
   assert.match(overview.innerHTML, /No resource sample/);
-  assert.doesNotMatch(overview.innerHTML, /0001-|private-value|Compose project/);
+  assert.doesNotMatch(overview.innerHTML, /0001-|private-value|Compose project|Image comparison/);
 
-  const stopped = { connection_id: "docker", kind: "Container", name: "job", docker: { exit_code: 0, finished_at: "2026-10-19T12:00:00Z", mounts: [{ source: "/src", destination: "/data", read_only: true }] } };
+  const stopped = { connection_id: "docker", platform: "docker", kind: "Container", name: "job", docker: { exit_code: 0, finished_at: "2026-10-19T12:00:00Z", mounts: [{ source: "/src", destination: "/data", read_only: true }] } };
   state.metrics.set(context.metricKey(stopped), { cpu_percent: 0, memory_bytes: 1048576 });
   const detail = context.workloadOverview(stopped, stopped);
   assert.match(detail, /Exit code<\/dt><dd><span>0</);
@@ -45,6 +45,43 @@ async function run() {
   assert.match(detail, /1.00 MiB/);
   assert.match(detail, /\/src → \/data \(read-only\)/);
   assert.match(detail, /Finished/);
+  assert.match(detail, /No local image change evidence available/);
+  assert.doesNotMatch(context.workloadRow(stopped), /Image differs/);
+
+  const running = {
+    ...stopped, name: "queue", connection: "Production", state: "running",
+    docker: { state: "running", image_update: {
+      source: "local_tag", reference: "registry/queue:stable", running_id: "sha256:running", available_id: "sha256:available",
+    } },
+  };
+  const row = context.workloadRow(running);
+  assert.match(row, /class="workload-image-update"[^>]*>Image differs<\/span>/);
+  assert.match(row, /class="workload-scope">Production/);
+  const comparison = context.workloadOverview(running, running);
+  assert.match(comparison, /At workload discovery, the local tag pointed to a different image on this Docker host/);
+  assert.match(comparison, /Local tag<\/dt><dd><span>registry\/queue:stable/);
+  assert.match(comparison, /Container image ID<\/dt><dd><span>sha256:running/);
+  assert.match(comparison, /Local tag image ID<\/dt><dd><span>sha256:available/);
+
+  const checkedContainer = { ...running, uid: "b".repeat(64), images: ["ghcr.io/app/queue:stable"] };
+  const { key } = context.workloadImageCheckIdentity(checkedContainer);
+  const registryResult = {
+    status: "update_available", source: "registry", registry_host: "ghcr.io",
+    reference: "ghcr.io/app/queue:stable", checked_at: "2026-11-29T14:00:00Z",
+    running_id: "sha256:one", registry_id: "sha256:two",
+  };
+  state.workloadImageCheckResults = new Map([[key, { uids: new Set([checkedContainer.uid]), result: registryResult }]]);
+  assert.match(context.workloadRow(checkedContainer), />Update available<\/span>/);
+  assert.doesNotMatch(context.workloadRow({ ...checkedContainer, uid: "c".repeat(64) }), />Update available<\/span>/);
+  const checkedOverview = context.workloadOverview(checkedContainer, checkedContainer);
+  assert.match(checkedOverview, /Registry check<\/dt><dd><span>Update available/);
+  assert.match(checkedOverview, /Registry source<\/dt><dd><span>ghcr.io/);
+  assert.match(checkedOverview, /Registry image config ID<\/dt><dd><span>sha256:two/);
+  assert.match(checkedOverview, /On this Docker host|on this Docker host/);
+  registryResult.status = "unknown";
+  registryResult.detail = "Registry check unavailable for this tag.";
+  assert.doesNotMatch(context.workloadRow(checkedContainer), />Update available<\/span>/);
+  assert.match(context.workloadOverview(checkedContainer, checkedContainer), /Registry check unavailable/);
 
   assert.match(context.workloadOverview(request, null), /not found/);
   assert.match(context.workloadOverview(request, null, true), /Looking up/);

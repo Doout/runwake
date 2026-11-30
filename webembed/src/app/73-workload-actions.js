@@ -6,8 +6,10 @@
     "confirm-delete-selected-containers",
     "open-selected-logs",
     "refresh-workloads",
+    "check-workload-images",
     "load-workload-metrics",
     "show-workload-list",
+    "toggle-running-workloads",
     "toggle-exited-workloads",
     "filter-workload-state",
     "show-workload-overview",
@@ -42,6 +44,9 @@
         case "refresh-workloads":
           refreshWorkloads(state.filters.connection);
           break;
+        case "check-workload-images":
+          await checkWorkloadImages();
+          break;
         case "load-workload-metrics":
           loadWorkloadMetrics(state.workloadRenderID, state.filters.connection, true);
           break;
@@ -55,6 +60,9 @@
         case "show-workload-list":
           state.workloadBrowseMode = "list";
           updateWorkloadView(true);
+          break;
+        case "toggle-running-workloads":
+          toggleRunningWorkloads(target);
           break;
         case "toggle-exited-workloads":
           toggleExitedWorkloads(target);

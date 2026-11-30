@@ -21,6 +21,7 @@ let handleAction;
 const context = vm.createContext({
   state,
   WORKLOAD_SELECTION_LIMIT: 12,
+  WORKLOAD_GROUP_HEIGHT: 44,
   WORKLOAD_BULK_ACTION_LIMIT_MESSAGE: actionLimitMessage,
   URLSearchParams,
   toast(message) { notices.push(message); },
@@ -31,7 +32,7 @@ const context = vm.createContext({
   modalRoot: { querySelector() { return null; } },
   registerActionHandler(_domain, _actions, handler) { handleAction = handler; },
 });
-for (const file of ["10-workloads.js", "12-workload-support.js", "20-topology.js", "60-personal-workflows.js", "70-runtime-dialogs.js", "73-workload-actions.js"]) {
+for (const file of ["10-workloads.js", "11-workload-image-checks.js", "12-workload-support.js", "20-topology.js", "60-personal-workflows.js", "70-runtime-dialogs.js", "73-workload-actions.js"]) {
   vm.runInContext(read(file), context);
 }
 context.showModal = markup => { modals.push(markup); };
@@ -136,9 +137,89 @@ function checkExitedDisclosure() {
   state.selectedWorkloads.clear();
 }
 
+function checkGroupedSelectionAndOffsets() {
+  state.filters = { search: "", connection: [], namespace: [], status: "" };
+  state.workloadExitedScope = "";
+  state.selectedWorkloads.clear();
+  const container = (name, project, connection = "one", lifecycle = "running") => ({
+    ...item(name), connection_id: connection, connection, state: lifecycle,
+    docker: { state: lifecycle, compose_project: project },
+  });
+  const a = container("a", "alpha");
+  const b = container("b", "beta");
+  const c = container("c", "beta");
+  const d = container("d", "gamma");
+  const standalone = container("standalone", "");
+  const otherConnection = container("other", "alpha", "two");
+  const stopped = container("stopped", "alpha", "one", "exited");
+  const pod = { connection_id: "cluster", platform: "kubernetes", kind: "Pod", name: "pod", state: "Running" };
+  const items = [a, b, c, d, standalone, otherConnection, pod, stopped];
+  const names = () => Array.from(state.workloadViewItems, workload => workload.name);
+  context.setWorkloadViewItems(items);
+  assert.equal(state.workloadRunningGroups.size, 5, "projects are scoped to connections and standalone containers form a group");
+  assert.deepEqual(names(), ["a", "b", "c", "d", "standalone", "other", "pod"]);
+  assert.deepEqual(Array.from(state.workloadExitedItems, workload => workload.name), ["stopped"]);
+  assert.equal(state.workloadMainCount, 7);
+  assert.equal(state.workloadMainRowCount, 12);
+
+  state.workloadImageCheckResults = new Map();
+  b.docker.image_update = { source: "local_tag" };
+  const record = (workload, status) => {
+    const identity = context.workloadImageCheckIdentity(workload);
+    state.workloadImageCheckResults.set(identity.key, { uids: new Set([identity.uid]), result: { status, source: "registry" } });
+  };
+  record(a, "unknown");
+  record(c, "update_available");
+  record(d, "current");
+  context.setWorkloadViewItems(items);
+  const header = project => context.workloadRunningHeader(state.workloadRunningGroups.get(JSON.stringify(["one", project])), 0);
+  assert.match(header("beta"), /1 update</);
+  assert.doesNotMatch(header("alpha") + header("gamma"), /workload-image-update/);
+
+
+  state.selectedWorkloads.add(context.metricKey(b));
+  state.workloadSelectionAnchor = context.metricKey(b);
+  state.workloadCollapsedGroups.add(JSON.stringify(["one", "beta"]));
+  context.setWorkloadViewItems(items);
+  assert.match(header("beta"), /1 update</, "collapsed groups retain confirmed updates");
+  assert.equal(state.workloadSelectionAnchor, "", "collapsing a group clears its hidden anchor");
+  assert.equal(state.selectedWorkloads.has(context.metricKey(b)), true, "collapsing preserves selection");
+  assert.deepEqual(names(), ["a", "d", "standalone", "other", "pod"]);
+  select("a", true);
+  select("d", true, true);
+  assert.equal(state.selectedWorkloads.has(context.metricKey(c)), false, "range selection skips collapsed rows");
+  assert.equal(state.selectedWorkloads.has(context.metricKey(d)), true);
+
+  for (const height of [69, 104]) {
+    for (let row = 0; row <= state.workloadRows.length; row++) {
+      const offset = context.workloadPixelOffset(row, height);
+      assert.equal(context.workloadRowAtOffset(offset, height), row, `virtual row ${row} at height ${height}`);
+      if (row < state.workloadRows.length) assert.equal(context.workloadRowAtOffset(context.workloadPixelOffset(row + 1, height) - 1, height), row);
+    }
+  }
+  state.workloadExitedOpen = true;
+  context.setWorkloadViewItems(items);
+  assert.equal(names().at(-1), "stopped");
+  assert.equal(state.workloadCollapsedGroups.has(JSON.stringify(["one", "beta"])), true, "refresh preserves group disclosure");
+  state.filters.search = "alpha";
+  context.setWorkloadViewItems(items);
+  assert.equal(state.workloadCollapsedGroups.size, 0, "a new filter scope reveals matching rows");
+  state.filters.search = "";
+  const large = Array.from({ length: 1200 }, (_, index) => container(`large-${index}`, `project-${Math.floor(index / 200)}`));
+  context.setWorkloadViewItems(large);
+  assert.equal(state.workloadRows.length, 1206);
+  for (const height of [69, 104]) {
+    for (const row of [0, 1, 200, 201, 500, 1000, 1205, 1206]) {
+      assert.equal(context.workloadRowAtOffset(context.workloadPixelOffset(row, height), height), row, `large inventory row ${row}`);
+    }
+  }
+  state.selectedWorkloads.clear();
+}
+
 async function run() {
   await checkLifecycleOrder();
   checkExitedDisclosure();
+  checkGroupedSelectionAndOffsets();
   show("abcde");
   select("e", true);
   select("a", true);

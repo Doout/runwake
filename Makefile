@@ -76,6 +76,7 @@ check: format-check test vet lint
 	node webembed/event_log_window_test.js
 	node webembed/workload_discovery_test.js
 	node webembed/workload_selection_test.js
+	node webembed/workload_image_checks_test.js
 	node webembed/workload_overview_test.js
 	node webembed/docker_resources_test.js
 

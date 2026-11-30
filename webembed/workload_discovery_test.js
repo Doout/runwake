@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const source = fs.readFileSync(require("node:path").join(__dirname, "src/app/10-workloads.js"), "utf8");
+const imageChecks = fs.readFileSync(require("node:path").join(__dirname, "src/app/11-workload-image-checks.js"), "utf8");
 
 async function run(watchtowerConnectionID, cached = []) {
   const calls = [];
@@ -15,6 +16,7 @@ async function run(watchtowerConnectionID, cached = []) {
   };
   const context = vm.createContext({ state, AuthenticationRequired: class extends Error {} });
   vm.runInContext(source, context);
+  vm.runInContext(imageChecks, context);
   Object.assign(context, {
     stopWorkloadStream() {}, async loadConnections() {},
     async loadCachedWorkloads(ids) { calls.push(["cache", ...ids]); },

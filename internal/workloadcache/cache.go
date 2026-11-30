@@ -74,6 +74,7 @@ func cloneWorkloads(workloads []model.Workload) []model.Workload {
 			continue
 		}
 		docker := *workload.Docker
+		docker.ImageUpdate = clonePointer(docker.ImageUpdate)
 		docker.ExitCode = clonePointer(docker.ExitCode)
 		docker.StartedAt = clonePointer(docker.StartedAt)
 		docker.FinishedAt = clonePointer(docker.FinishedAt)

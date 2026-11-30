@@ -2,6 +2,12 @@
 
 Install one worker on each Docker host where you want automatic updates. The worker checks the registry for each enrolled container's existing image tag, pulls a new image when the digest changes and rolls through replacements one at a time. It uses the host's Docker socket and continues on its own schedule while Runwake is offline. The standard Runwake installation starts zero workers.
 
+## Check images in Workloads
+
+In **Workloads**, filter to one Direct Docker connection and choose **Check images**. This on-demand, read-only check compares running containers that match the current filters, including those in collapsed groups, with their configured tags on public Docker Hub or GitHub Container Registry (GHCR). Tags that Runwake cannot check, such as those on private registries, have an unknown result.
+
+**Image differs** means the tag pointed to a different image on the Docker host when Runwake discovered the container. **Update available** means the registry check confirmed that the configured tag points to a different image for the running container's platform. The results summary reports how many images were checked and how many have updates or could not be verified. Each running group shows the number of containers with a verified update when any are found.
+
 ## Configure a host
 
 From the Runwake checkout on the Docker host, choose a unique host identifier and generate its schedule. For example, `lab-west` produces the scope `runwake-lab-west`.

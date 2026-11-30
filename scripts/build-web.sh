@@ -13,6 +13,7 @@ trap 'rm -f "$APP_TEMP" "$STYLE_TEMP" "$INDEX_TEMP"' EXIT HUP INT TERM
 for source_file in \
   "$ROOT/webembed/src/app/00-core.js" \
   "$ROOT/webembed/src/app/10-workloads.js" \
+  "$ROOT/webembed/src/app/11-workload-image-checks.js" \
   "$ROOT/webembed/src/app/12-workload-support.js" \
   "$ROOT/webembed/src/app/13-watchtower.js" \
   "$ROOT/webembed/src/app/20-topology.js" \

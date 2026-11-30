@@ -13,6 +13,7 @@ import (
 
 	"github.com/Doout/runwake/internal/activity"
 	"github.com/Doout/runwake/internal/agent"
+	"github.com/Doout/runwake/internal/imageregistry"
 	"github.com/Doout/runwake/internal/metrics"
 	"github.com/Doout/runwake/internal/model"
 	"github.com/Doout/runwake/internal/provider"
@@ -39,6 +40,8 @@ type Config struct {
 }
 
 type Server struct {
+	registry              *imageregistry.Checker
+	registryChecks        chan struct{}
 	composeOperations     sync.Map
 	state                 *store.Store
 	secrets               *store.SecretStore
@@ -67,6 +70,7 @@ func New(config Config) (*Server, error) {
 		config.HTTPClient = &http.Client{Timeout: 8 * time.Second}
 	}
 	return &Server{
+		registry: imageregistry.New(), registryChecks: make(chan struct{}, 4),
 		state:                 config.State,
 		secrets:               config.Secrets,
 		factory:               config.Factory,
@@ -115,6 +119,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PATCH /api/v1/connections/{id}", s.handleConnectionUpdate)
 	api.HandleFunc("POST /api/v1/connections/{id}/test", s.handleConnectionTest)
 	api.HandleFunc("DELETE /api/v1/connections/{id}", s.handleConnectionDelete)
+	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/check-image", s.handleDockerImageCheck)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/start", s.handleDockerContainerStart)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/stop", s.handleDockerContainerStop)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/restart", s.handleDockerContainerRestart)

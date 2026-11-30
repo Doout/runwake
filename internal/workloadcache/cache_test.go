@@ -16,12 +16,14 @@ func TestMemoryClonesSnapshots(t *testing.T) {
 		Images:       []string{"api:v1"},
 		Labels:       map[string]string{"tier": "api"},
 		Docker: &model.DockerWorkload{
-			DependsOn: []string{"db"},
-			Networks:  []model.DockerNetworkAttachment{{Name: "default", Aliases: []string{"api"}}},
+			ImageUpdate: &model.DockerImageUpdate{Reference: "api:v1"},
+			DependsOn:   []string{"db"},
+			Networks:    []model.DockerNetworkAttachment{{Name: "default", Aliases: []string{"api"}}},
 		},
 	}}
 
 	cache.Put("connection_one", input, observedAt)
+	input[0].Docker.ImageUpdate.Reference = "mutated"
 	input[0].Images[0] = "mutated"
 	input[0].Labels["tier"] = "mutated"
 	input[0].Docker.Networks[0].Aliases[0] = "mutated"
@@ -35,6 +37,7 @@ func TestMemoryClonesSnapshots(t *testing.T) {
 	}
 	if first.Workloads[0].Images[0] != "api:v1" ||
 		first.Workloads[0].Labels["tier"] != "api" ||
+		first.Workloads[0].Docker.ImageUpdate.Reference != "api:v1" ||
 		first.Workloads[0].Docker.Networks[0].Aliases[0] != "api" {
 		t.Fatalf("stored snapshot was mutated: %#v", first.Workloads[0])
 	}
