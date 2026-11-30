@@ -13,3 +13,25 @@ type DockerRegistryImageReader interface {
 func (p *dockerProvider) RegistryImageIdentity(ctx context.Context, containerID string) (imageregistry.Identity, error) {
 	return p.client.RegistryImageIdentity(ctx, containerID)
 }
+
+// DockerRegistryInventory discovers candidates without collecting log, metric,
+// mount or network details. Each ID is verified again by RegistryImageIdentity.
+type DockerRegistryInventory interface {
+	RunningDockerContainerIDs(ctx context.Context) ([]string, error)
+}
+
+func (p *dockerProvider) RunningDockerContainerIDs(ctx context.Context) ([]string, error) {
+	containers, err := p.client.ListContainers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(containers))
+	for _, container := range containers {
+		if container.State == "running" {
+			ids = append(ids, container.ID)
+		}
+	}
+	return ids, nil
+}
+
+func (p *dockerProvider) CloseIdleConnections() { p.client.CloseIdleConnections() }

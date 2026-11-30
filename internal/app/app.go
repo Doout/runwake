@@ -43,11 +43,12 @@ type ServerConfig struct {
 }
 
 type RunningServer struct {
-	URL      string
-	HTTP     *http.Server
-	Listener net.Listener
-	Server   *server.Server
-	cancel   context.CancelFunc
+	URL             string
+	HTTP            *http.Server
+	Listener        net.Listener
+	Server          *server.Server
+	cancel          context.CancelFunc
+	imageChecksDone chan struct{}
 }
 
 func DefaultDataDir() string {
@@ -140,7 +141,11 @@ func Start(ctx context.Context, config ServerConfig) (*RunningServer, error) {
 		},
 	}
 	baseURL := publicListenURL(listener.Addr())
-	running := &RunningServer{URL: baseURL, HTTP: httpServer, Listener: listener, Server: appServer, cancel: cancel}
+	running := &RunningServer{URL: baseURL, HTTP: httpServer, Listener: listener, Server: appServer, cancel: cancel, imageChecksDone: make(chan struct{})}
+	go func() {
+		defer close(running.imageChecksDone)
+		appServer.RunImageCheckSchedules(serverCtx, strings.TrimSpace(os.Getenv("RUNWAKE_ENABLE_IMAGE_CHECKS")))
+	}()
 	go func() {
 		if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			config.Logger.Error("Runwake server stopped", "error", err)
@@ -236,6 +241,13 @@ func (r *RunningServer) Shutdown(ctx context.Context) error {
 	}
 	r.cancel()
 	err := r.HTTP.Shutdown(ctx)
+	if r.imageChecksDone != nil {
+		select {
+		case <-r.imageChecksDone:
+		case <-ctx.Done():
+			err = errors.Join(err, ctx.Err())
+		}
+	}
 	if err == nil {
 		return nil
 	}

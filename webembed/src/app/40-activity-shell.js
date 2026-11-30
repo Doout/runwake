@@ -222,7 +222,7 @@
     if (!state.settings && view !== "resources") pending.push(loadSettings());
     if (!state.connections.length) pending.push(loadConnections());
     if (request.targets.length < 2 && !state.workloads.some(item => matchesWorkloadRequest(item, request))) pending.push(loadWorkloads([request.connection_id]));
-    if (!pending.length) return;
+    if (!pending.length && view !== "overview") return;
     const results = await Promise.allSettled(pending);
     const failure = results.find(result => result.status === "rejected")?.reason;
     if (renderID !== state.activityRenderID || state.route !== route) return;
@@ -239,6 +239,13 @@
     if (meta) meta.innerHTML = activityMetaHTML(request, connection, workload);
     if (tabs) tabs.outerHTML = workloadViewTabs(request, view, workload);
     if (view === "activity") updateLogTargetOptions(null, logTargetProfile(request, workload));
+    if (!overview || !workload || !connection || !directDockerConnection(connection) || !workloadImageCheckIdentity(workload)) return;
+    const schedule = workloadImageSchedules.get(connection.id);
+    if (schedule && schedule.updatedAt === connection.updated_at && schedule.refreshAt > Date.now()) return;
+    await loadWorkloadImageSchedule(connection);
+    if (renderID === state.activityRenderID && state.route === route) {
+      overview.innerHTML = workloadOverview(request, workload, false, failure?.message);
+    }
   }
 
   function activityView(params) {

@@ -40,6 +40,9 @@ func (s *Server) handleDockerImageCheck(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadGateway, "Docker connection could not be opened")
 		return
 	}
+	if transport, closeIdle := runtime.(interface{ CloseIdleConnections() }); closeIdle {
+		defer transport.CloseIdleConnections()
+	}
 	reader, ok := runtime.(provider.DockerRegistryImageReader)
 	if !ok {
 		writeError(w, http.StatusNotImplemented, "image checks are unavailable for this connection")

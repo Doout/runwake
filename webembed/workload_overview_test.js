@@ -16,7 +16,7 @@ const state = { settings: {}, connections: [{ id: "cluster" }], metrics: new Map
 const overview = {};
 const requests = [];
 const context = vm.createContext({
-  state, navigation, URLSearchParams,
+  state, navigation, URLSearchParams, AbortController,
   html: value => String(value ?? "").replaceAll("<", "&lt;"),
   formatTime: value => value,
   AuthenticationRequired: class extends Error {},
@@ -91,6 +91,32 @@ async function run() {
   registryResult.detail = "Registry check unavailable for this tag.";
   assert.doesNotMatch(context.workloadRow(checkedContainer), />New build<\/span>/);
   assert.match(context.workloadOverview(checkedContainer, checkedContainer), /Registry check unavailable/);
+
+  const scheduledContainer = { ...checkedContainer, docker: { ...checkedContainer.docker, image_id: "sha256:scheduled" } };
+  const dockerRequest = { ...scheduledContainer, targets: [] };
+  const scheduleCalls = [];
+  state.workloads = [];
+  state.connections = [];
+  context.loadWorkloads = async ids => {
+    assert.deepEqual([...ids], ["docker"]);
+    state.workloads = [scheduledContainer];
+  };
+  context.loadConnections = async () => {
+    state.connections = [{ id: "docker", kind: "docker", mode: "direct" }, { id: "other", kind: "docker", mode: "direct" }];
+  };
+  context.api = async (path, options) => {
+    scheduleCalls.push(path);
+    assert.equal(options.method ?? "GET", "GET");
+    return { enabled: true, results: { [scheduledContainer.uid]: {
+      ...registryResult, status: "update_available", newer_tag: "v4", observed_image_id: "sha256:scheduled",
+    } } };
+  };
+  await context.hydrateActivityContext(dockerRequest, 1, "overview");
+  assert.deepEqual(scheduleCalls, ["/api/v1/connections/docker/docker/image-check-schedule"]);
+  assert.match(overview.innerHTML, /Registry check<\/dt><dd><span>New build/);
+  assert.match(overview.innerHTML, /Newer published tag<\/dt><dd><span>v4/);
+  await context.hydrateActivityContext(dockerRequest, 1, "overview");
+  assert.equal(scheduleCalls.length, 1);
 
   assert.match(context.workloadOverview(request, null), /not found/);
   assert.match(context.workloadOverview(request, null, true), /Looking up/);

@@ -28,13 +28,22 @@ function setup(workloads, api, connections = [connection("local")]) {
   const panel = {}, button = {}, status = {}, updateFilter = {};
   const notices = [];
   const elements = { "workload-image-check": panel, "workload-image-update-filter": updateFilter, "check-workload-images": button, "workload-image-check-status": status };
+  const timers = new Map();
+  let timerID = 0;
   let handleAction;
+  let clock = Date.parse("2026-11-29T14:00:00Z");
+  class TestDate extends Date { static now() { return clock; } }
   const context = vm.createContext({
     state, api, AbortController, setTimeout, clearTimeout, WORKLOAD_STREAM_RENDER_MS: 1,
+    Date: TestDate,
+    setInterval: callback => { timers.set(++timerID, callback); return timerID; },
+    clearInterval: id => timers.delete(id),
     AuthenticationRequired: class extends Error {},
     document: { getElementById: id => elements[id] },
     filterIncludes: (values, value) => !values.length || values.includes(value),
     composeProjectName: () => "", composeServiceName: () => "",
+    html: value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
+    formatTime: value => value,
     toast: message => notices.push(message),
     registerActionHandler: (_domain, actions, handler) => {
       assert(actions.includes("check-workload-images"));
@@ -46,7 +55,11 @@ function setup(workloads, api, connections = [connection("local")]) {
   }
   context.updateWorkloadView = () => {};
   const click = () => handleAction("check-workload-images", {});
-  return { context, state, panel, button, status, click, notices, updateFilter, toggleUpdates: () => handleAction("toggle-workload-image-updates", {}) };
+  return { context, state, panel, button, status, click, notices, updateFilter, elements, timers,
+    advanceClock: ms => { clock += ms; },
+    toggleUpdates: () => handleAction("toggle-workload-image-updates", {}),
+    toggleSchedule: connection => handleAction("toggle-workload-image-schedule", { target: { dataset: { connection } } }),
+  };
 }
 
 async function checkFilteredQueue() {
@@ -225,11 +238,171 @@ async function checkFilterChangeAndRetention() {
   assert.equal(state.workloadImageCheckSummary, null);
 }
 
+async function checkScheduledResultsAndControls() {
+  const item = container(1);
+  const stale = container(2);
+  const stopped = container(3, { state: "exited" });
+  const second = container(4, { connection_id: "remote" });
+  const calls = [];
+  let enabled = true;
+  let heldWrite;
+  let heldRead;
+  let holdRead = false;
+  const nextCheck = "2026-11-29T15:00:00Z";
+  let lastCheck = "2026-11-29T14:00:00Z";
+  const results = {
+    [item.uid]: registry(item, "update_available", { newer_tag: "v4" }),
+    [stale.uid]: registry(stale, "update_available", { observed_image_id: digest("d") }),
+    [stopped.uid]: registry(stopped, "update_available"),
+    [second.uid]: registry(second, "update_available"),
+  };
+  const { context, state, elements, timers, updateFilter, toggleUpdates, toggleSchedule, click, advanceClock } = setup(
+    [item, stale, stopped, second],
+    async (request, options) => {
+      const method = options.method || "GET";
+      calls.push([method, request]);
+      if (method === "POST") return registry(item, "current", { checked_at: "2026-11-29T14:05:00Z" });
+      if (request.includes("/remote/")) return { enabled: false, results: {} };
+      if (method === "PUT") await new Promise(resolve => {
+        heldWrite = () => { enabled = JSON.parse(options.body).enabled; resolve(); };
+      });
+      if (method === "GET" && holdRead) await new Promise(resolve => { heldRead = { resolve, signal: options.signal }; });
+      return enabled
+        ? { enabled, last_checked_at: lastCheck, next_check_at: nextCheck, results: { ...results } }
+        : { enabled, results: {} };
+    },
+    [connection("local"), connection("remote"), connection("agent", "agent"), { id: "cluster", kind: "kubernetes" }],
+  );
+  const disclosure = elements["workload-image-schedules"] = { open: true };
+  const count = elements["workload-image-schedule-count"] = {};
+  const rows = elements["workload-image-schedule-rows"] = { dataset: {}, contains: () => false };
+  context.startWorkloadImageSchedulePolling();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["local", "remote"].map(id => ["GET", `/api/v1/connections/${id}/docker/image-check-schedule`]));
+  assert.equal(timers.size, 1);
+  assert.equal(disclosure.hidden, false);
+  assert.equal(count.textContent, "1 on");
+  assert.match(rows.innerHTML, /Turn off hourly image checks for local/);
+  assert.match(rows.innerHTML, /Turn on hourly image checks for remote/);
+  assert.match(rows.innerHTML, /Last check <time datetime="2026-11-29T14:00:00Z"/);
+  assert.match(rows.innerHTML, /Next check <time datetime="2026-11-29T15:00:00Z"/);
+  assert.equal(context.workloadRegistryImageResult(item).status, "update_available");
+  assert.equal(context.workloadRegistryImageResult(stale), null);
+  assert.equal(context.workloadRegistryImageResult(stopped), null);
+  assert.equal(context.workloadRegistryImageResult(second), null);
+  assert.equal(context.workloadRegistryImageResult({ ...item, images: ["nginx:stable"] }), null);
+  assert.equal(context.workloadRegistryImageResult(container(5)), null);
+  context.updateWorkloadImageCheckControls();
+  assert.equal(updateFilter.hidden, false);
+  await toggleUpdates();
+  assert.deepEqual(Array.from(context.workloadImageUpdateView(context.filteredWorkloads()), item => item.uid), [item.uid]);
+  await toggleUpdates();
+
+  state.filters.search = "v4";
+  assert.deepEqual(Array.from(context.filteredWorkloads(), item => item.uid), [item.uid]);
+  await click();
+  assert.equal(context.workloadRegistryImageResult(item).status, "current");
+  lastCheck = "2026-11-29T15:00:00Z";
+  results[item.uid] = registry(item, "update_available", { checked_at: lastCheck });
+  advanceClock(60 * 60 * 1000);
+  for (const tick of timers.values()) tick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(context.workloadRegistryImageResult(item).status, "update_available");
+
+  state.filters.connection = ["local"];
+  context.updateWorkloadImageCheckControls();
+  assert.equal(count.textContent, "On");
+  assert.doesNotMatch(rows.innerHTML, /remote/);
+  const saving = toggleSchedule("local");
+  await toggleSchedule("local");
+  assert.equal(calls.filter(([method]) => method === "PUT").length, 1);
+  assert.match(rows.innerHTML, /aria-disabled="true">Saving…/);
+  heldWrite();
+  await saving;
+  assert.equal(count.textContent, "Off");
+  assert.doesNotMatch(rows.innerHTML, /Next check/);
+  assert.match(rows.innerHTML, /Turn on hourly image checks for local/);
+  assert.equal(context.workloadRegistryImageResult(item).status, "current");
+
+  const enabling = toggleSchedule("local");
+  heldWrite();
+  await enabling;
+  assert.equal(count.textContent, "On");
+  assert.equal(context.workloadRegistryImageResult(item).status, "update_available");
+
+  holdRead = true;
+  state.connections[0].updated_at = "2026-11-29T16:00:00Z";
+  context.startWorkloadImageSchedulePolling();
+  assert.equal(context.workloadRegistryImageResult(item).status, "current");
+  context.clearWorkloadImageChecks();
+  assert.equal(timers.size, 0);
+  assert.equal(heldRead.signal.aborted, true);
+  heldRead.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(context.workloadRegistryImageResult(item), null);
+}
+
+async function checkSchedulePollingCadence() {
+  const ids = ["off", "due", "running", "failed", "later", "also-off"];
+  const pending = [];
+  const calls = [];
+  const { context, timers, advanceClock } = setup([], (request, { signal }) => new Promise((resolve, reject) => {
+    const id = request.split("/")[4];
+    calls.push(id);
+    pending.push({ id, resolve, reject, signal });
+  }), ids.map(id => connection(id)));
+  const statuses = {
+    off: { enabled: false },
+    due: { enabled: true, next_check_at: "2026-11-29T14:01:00Z" },
+    running: { enabled: true, running: true },
+    later: { enabled: true, next_check_at: "2026-11-29T15:00:00Z" },
+    "also-off": { enabled: false },
+  };
+  const flush = async () => {
+    for (const { id, resolve, reject } of pending.splice(0)) {
+      if (statuses[id]) resolve(statuses[id]);
+      else reject(new Error("Network error"));
+    }
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const tick = ms => {
+    advanceClock(ms);
+    for (const callback of timers.values()) callback();
+  };
+  context.startWorkloadImageSchedulePolling();
+  assert.deepEqual(calls, ids.slice(0, 4));
+  tick(0);
+  assert.equal(calls.length, 4);
+  await flush();
+  assert.deepEqual(calls, ids);
+  await flush();
+
+  tick(30000);
+  assert.deepEqual(calls.slice(6), ["running", "failed"]);
+  await flush();
+  tick(30000);
+  assert.deepEqual(calls.slice(8), ["due", "running", "failed"]);
+  await flush();
+  context.queueWorkloadImageScheduleReads([connection("later")], true);
+  assert.deepEqual(calls.slice(11), ["later"]);
+  await flush();
+  tick(9 * 60 * 1000);
+  assert.deepEqual(calls.slice(12), ["off", "due", "running", "failed"]);
+  await flush();
+  assert.deepEqual(calls.slice(16), ["also-off"]);
+  context.stopWorkloadImageSchedulePolling();
+  assert.equal(pending[0].signal.aborted, true);
+  await flush();
+  assert.equal(timers.size, 0);
+}
+
 async function run() {
   await checkFilteredQueue();
   await checkBoundsAndCancellation();
   await checkRateLimitAndMismatchedEvidence();
   await checkFilterChangeAndRetention();
+  await checkScheduledResultsAndControls();
+  await checkSchedulePollingCadence();
   console.log("workload image check queue checks passed");
 }
 

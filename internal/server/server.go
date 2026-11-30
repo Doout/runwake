@@ -40,7 +40,8 @@ type Config struct {
 }
 
 type Server struct {
-	registry              *imageregistry.Checker
+	imageSchedules        imageCheckScheduler
+	registry              imageRegistryChecker
 	registryChecks        chan struct{}
 	composeOperations     sync.Map
 	state                 *store.Store
@@ -119,6 +120,8 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PATCH /api/v1/connections/{id}", s.handleConnectionUpdate)
 	api.HandleFunc("POST /api/v1/connections/{id}/test", s.handleConnectionTest)
 	api.HandleFunc("DELETE /api/v1/connections/{id}", s.handleConnectionDelete)
+	api.HandleFunc("GET /api/v1/connections/{id}/docker/image-check-schedule", s.handleImageCheckSchedule)
+	api.HandleFunc("PUT /api/v1/connections/{id}/docker/image-check-schedule", s.handleImageCheckSchedule)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/check-image", s.handleDockerImageCheck)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/start", s.handleDockerContainerStart)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/stop", s.handleDockerContainerStop)

@@ -42,6 +42,7 @@
       .filter(id => !state.workloadCachedConnections.has(id) || state.workloadPendingConnections.has(id));
     state.workloadRefreshing = missingConnections.length > 0;
     state.workloadRefreshScope = missingConnections;
+    startWorkloadImageSchedulePolling();
     drawWorkloads();
     if (!state.connections.length) {
       state.workloadRefreshing = false;
@@ -101,7 +102,12 @@
       <section class="page workloads-page" aria-busy="${state.workloadRefreshing}">
         <header class="page-header workloads-header">
           <div><h1 class="page-title">Workloads</h1></div>
-          <div class="header-actions workload-header-actions">${state.connections.length ? `<button type="button" class="btn ghost workload-header-action" data-action="save-workload-view" aria-label="Save workload view" title="Save workload view"><span class="workload-action-symbol" aria-hidden="true">☆</span><span class="workload-action-label">Save view</span></button>` : ""}<button type="button" id="refresh-workloads" class="btn workload-header-action" data-action="refresh-workloads" aria-label="${html(workloadRefreshTitle())}" title="${html(workloadRefreshTitle())}" ${state.workloadRefreshing ? "disabled" : ""}><span class="workload-action-symbol workload-refresh-symbol" aria-hidden="true">↻</span><span class="workload-action-label">${html(workloadRefreshLabel())}</span></button><button type="button" class="btn ${state.connections.length ? "" : "primary"} workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection"><span class="workload-action-symbol" aria-hidden="true">＋</span><span class="workload-action-label">Add connection</span></button></div>
+          <div class="header-actions workload-header-actions">
+            ${state.connections.length ? `<button type="button" class="btn ghost workload-header-action" data-action="save-workload-view" aria-label="Save workload view" title="Save workload view"><span class="workload-action-symbol" aria-hidden="true">☆</span><span class="workload-action-label">Save view</span></button>` : ""}
+            <button type="button" id="refresh-workloads" class="btn workload-header-action" data-action="refresh-workloads" aria-label="${html(workloadRefreshTitle())}" title="${html(workloadRefreshTitle())}" ${state.workloadRefreshing ? "disabled" : ""}><span class="workload-action-symbol workload-refresh-symbol" aria-hidden="true">↻</span><span class="workload-action-label">${html(workloadRefreshLabel())}</span></button>
+            ${state.connections.length ? `<button type="button" id="check-workload-images" class="btn workload-header-image-check" data-action="check-workload-images" aria-describedby="workload-image-check-status" hidden>Check images</button>` : ""}
+            <button type="button" class="btn ${state.connections.length ? "" : "primary"} workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection"><span class="workload-action-symbol" aria-hidden="true">＋</span><span class="workload-action-label">Add connection</span></button>
+          </div>
         </header>
         <div id="watchtower-panel">${watchtowerPanel()}</div>
         <div id="workload-errors">${workloadErrorNotice()}</div>
@@ -122,10 +128,10 @@
             </details>
           </div>
           <div id="workload-image-check" class="workload-image-check">
-            <button type="button" id="check-workload-images" class="btn small" data-action="check-workload-images" aria-describedby="workload-image-check-status">Check images</button>
             <span id="workload-image-check-status" role="status" aria-live="polite"></span>
             <button type="button" id="workload-image-update-filter" class="btn small ghost" data-action="toggle-workload-image-updates" hidden>Show updates</button>
           </div>
+          ${workloadImageScheduleDisclosure()}
           ` : ""}
         <span id="workload-selection-announcement" class="sr-only" role="status" aria-live="polite"></span><div id="workload-content">${workloadContent(filtered)}</div>
       </section>`;
@@ -447,7 +453,7 @@
         }
         const group = groups.get(key);
         group.items.push(item);
-        if (state.workloadImageCheckResults?.size && hasRegistryImageUpdate(workloadRegistryImageResult(item))) group.updates++;
+        if (hasRegistryImageUpdate(workloadRegistryImageResult(item))) group.updates++;
       } else {
         main.push({ item });
       }
@@ -591,7 +597,7 @@
     const needle = filters.search.toLowerCase();
     const workloads = { running: [], other: [], terminal: [] };
     for (const item of state.workloads) {
-      const registry = needle && state.workloadImageCheckResults?.size ? workloadRegistryImageResult(item) : null;
+      const registry = needle ? workloadRegistryImageResult(item) : null;
       const haystack = [
         item.name,
         item.kind,

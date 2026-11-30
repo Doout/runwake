@@ -162,7 +162,7 @@ func (s *Store) SaveSettings(settings model.Settings) error {
 	settings = cloneSettings(settings)
 	previous := s.settings
 	s.settings = settings
-	if err := writeJSONAtomic(filepath.Join(s.dir, "settings.json"), settings, 0o600); err != nil {
+	if err := writeJSONAtomic(filepath.Join(s.dir, "settings.json"), settings); err != nil {
 		s.settings = previous
 		return err
 	}
@@ -245,7 +245,7 @@ func (s *Store) writeConnectionsLocked() error {
 		values = append(values, c)
 	}
 	sort.Slice(values, func(i, j int) bool { return values[i].Name < values[j].Name })
-	return writeJSONAtomic(filepath.Join(s.dir, "connections.json"), values, 0o600)
+	return writeJSONAtomic(filepath.Join(s.dir, "connections.json"), values)
 }
 func (s *Store) writeSSHProfilesLocked() error {
 	values := make([]model.SSHProfile, 0, len(s.sshProfiles))
@@ -253,18 +253,18 @@ func (s *Store) writeSSHProfilesLocked() error {
 		values = append(values, profile)
 	}
 	sort.Slice(values, func(i, j int) bool { return values[i].Name < values[j].Name })
-	return writeJSONAtomic(filepath.Join(s.dir, "ssh_profiles.json"), values, 0o600)
+	return writeJSONAtomic(filepath.Join(s.dir, "ssh_profiles.json"), values)
 }
-func writeJSONAtomic(path string, value any, mode os.FileMode) error {
+func writeJSONAtomic(path string, value any) error {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), mode); err != nil {
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
 		return err
 	}
-	if err := os.Chmod(tmp, mode); err != nil {
+	if err := os.Chmod(tmp, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)

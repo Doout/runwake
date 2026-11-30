@@ -4,7 +4,7 @@ Install one worker on each Docker host where you want automatic updates. The wor
 
 ## Check images in Workloads
 
-In **Workloads**, filter to one Direct Docker connection and choose **Check images**. This on-demand, read-only check compares running containers that match the current filters, including those in collapsed groups, with their configured tags on public Docker Hub or GitHub Container Registry (GHCR). Runwake checks official `lscr.io/linuxserver/<image>` aliases through `ghcr.io/linuxserver/<image>`.
+In **Workloads**, filter to one Direct Docker connection and choose **Check images** next to **Refresh**. This on-demand, read-only check compares running containers that match the current filters, including those in collapsed groups, with their configured tags on public Docker Hub or GitHub Container Registry (GHCR). Runwake checks official `lscr.io/linuxserver/<image>` aliases through `ghcr.io/linuxserver/<image>`.
 
 The check follows the configured tag, including `latest`. For stable numeric tags such as `2`, `2.5`, or `v2.5.1`, Runwake also looks for newer published tags with the same `v` prefix convention. It compares the version components both tags share. For example, `v2` can show `v2 → v3.1.0` because the major version increased. Tags whose first number has four or more digits, such as `20260805`, are compared only with tags whose first number has the same number of digits. If the registry listing is incomplete, Runwake can still show the configured tag result and any newer tag it found. To adopt a newer tag, update the container's deployment. The automatic update worker follows the configured tag.
 
@@ -17,6 +17,16 @@ Workload rows show these image states.
 - **Local tag differs** means discovery found that the tag pointed to a different image on the Docker host. This can appear alongside a registry result.
 
 The results summary counts checked images, including how many have updates or could not be verified. Running groups count each container with a new build or a newer published tag once. When updates are available, choose **Show updates** to see those containers. Choose **Show all workloads** to restore the list with your other filters still applied. You can also search for a specific tag.
+
+### Hourly image checks
+
+In **Workloads**, expand **Hourly image checks** and choose **Turn on** for a Direct Docker connection. Checks are off by default and work in both Docker access modes. The panel shows the schedule status and the last and next check times when available. Select **Turn off** to stop the schedule.
+
+Runwake checks running containers on that connection every hour while the server is running, even with **Workloads** closed. Scheduled checks use the same public registry coverage as manual checks and cover the whole connection regardless of the workload filters. Runwake saves the latest scheduled results in its data directory and shows them in workload rows and **Show updates**. A more recent manual result takes precedence for the same running image.
+
+To opt in at server startup, set `RUNWAKE_ENABLE_IMAGE_CHECKS` to the exact ID of an existing Direct Docker connection. The standard Docker Compose configuration passes this variable through from the invoking environment. This initializes the schedule only when the connection has no saved setting. A saved setting, including **Turn off**, takes precedence. An ID that doesn't identify a Direct Docker connection logs a warning and startup continues. You can remove the variable after the first startup. Keep the Runwake data directory across restarts to retain the schedule and latest results.
+
+Hourly checks report available updates. The separate automatic update worker handles image pulls and container replacements for enrolled containers.
 
 ## Configure a host
 

@@ -61,6 +61,11 @@
 
   function bindWorkloadControls() {
     bindWorkloadViewport();
+    document.getElementById("workload-image-schedules")?.addEventListener("toggle", event => {
+      if (!event.currentTarget.open) return;
+      updateWorkloadImageScheduleControls();
+      queueWorkloadImageScheduleReads(visibleWorkloadImageScheduleConnections(), true);
+    });
     const search = document.getElementById("workload-search");
     if (search) search.addEventListener("input", debounce(() => {
       state.filters.search = search.value;

@@ -7,6 +7,7 @@
     "open-selected-logs",
     "refresh-workloads",
     "check-workload-images",
+    "toggle-workload-image-schedule",
     "toggle-workload-image-updates",
     "load-workload-metrics",
     "show-workload-list",
@@ -47,6 +48,9 @@
           break;
         case "check-workload-images":
           await checkWorkloadImages();
+          break;
+        case "toggle-workload-image-schedule":
+          await toggleWorkloadImageSchedule(target.dataset.connection);
           break;
         case "toggle-workload-image-updates":
           state.workloadUpdatesScope = state.workloadUpdatesScope ? "" : workloadImageCheckFilterKey();

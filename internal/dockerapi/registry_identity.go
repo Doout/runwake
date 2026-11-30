@@ -7,9 +7,9 @@ import (
 	"github.com/Doout/runwake/internal/imageregistry"
 )
 
+func (c *Client) CloseIdleConnections() { c.httpClient.CloseIdleConnections() }
+
 func (c *Client) RegistryImageIdentity(ctx context.Context, containerID string) (imageregistry.Identity, error) {
-	// The direct provider creates a short-lived Docker transport per check.
-	defer c.httpClient.CloseIdleConnections()
 	container, err := c.Inspect(ctx, containerID)
 	if err != nil {
 		return imageregistry.Identity{}, err

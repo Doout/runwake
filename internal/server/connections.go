@@ -244,6 +244,7 @@ func (s *Server) handleConnectionDelete(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.removeImageCheckSchedule(connection.ID)
 	s.workloads.Delete(connection.ID)
 	s.metrics.InvalidateSnapshot(connection.ID)
 	w.WriteHeader(http.StatusNoContent)
