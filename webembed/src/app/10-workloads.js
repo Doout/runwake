@@ -807,10 +807,10 @@
       </div>
       <div id="workload-table-scroll" class="table-wrap workload-table-scroll" tabindex="0" role="region" aria-label="Workload results">
         <table class="data-table workload-table" aria-rowcount="${workloadTableRowCount()}">
-          <thead><tr aria-rowindex="1"><th class="workload-select-heading"><span class="sr-only">Select</span></th><th>Workload</th><th>State</th><th>CPU</th><th>Memory</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <thead><tr aria-rowindex="1"><th class="workload-select-heading"><span class="sr-only">Select</span></th><th>Workload</th><th aria-label="Location or image">Scope</th><th>Routes</th><th>Updates</th><th>State</th><th>CPU</th><th>Memory</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody id="workload-main-rows">${workloadWindowRows(0, initialEnd, 0, state.workloadMainRowCount)}</tbody>
           <tbody id="workload-exited-header" class="workload-exited-header" ${state.workloadExitedItems.length ? "" : "hidden"}>
-            <tr aria-rowindex="${state.workloadMainRowCount + 2}"><td colspan="6">
+            <tr aria-rowindex="${state.workloadMainRowCount + 2}"><td colspan="9">
               <button type="button" id="workload-exited-toggle" class="workload-exited-toggle" data-action="toggle-exited-workloads" aria-expanded="${state.workloadExitedOpen}" aria-controls="workload-exited-rows">
                 <span class="workload-exited-chevron" aria-hidden="true"></span>
                 <span>Exited</span>
@@ -840,7 +840,7 @@
         <span><strong>${model.groups.length.toLocaleString()} ${html(model.groups.length === 1 ? model.singular : model.plural)}</strong><small>${items.length.toLocaleString()} workloads</small></span>
         <span class="workload-overview-actions"><span id="workload-selection-bar">${workloadSelectionBar()}</span><button type="button" class="table-text-action" data-action="show-workload-list">Show workloads</button></span>
       </div>
-      <div id="workload-overview-scroll" class="workload-overview-scroll">
+      <div id="workload-overview-scroll" class="workload-overview-scroll" tabindex="0" role="region" aria-label="Workload groups">
         <div class="workload-overview-columns" aria-hidden="true"><span>${html(model.heading)}</span><span>Workloads</span><span>State</span><span></span></div>
         <ul class="workload-group-list">
           ${model.groups.map(workloadOverviewRow).join("")}
@@ -894,7 +894,7 @@
       ? `${group.bad.toLocaleString()} failed${group.warn ? ` · ${group.warn.toLocaleString()} attention` : ""}`
       : group.warn ? `${group.warn.toLocaleString()} ${group.warn === 1 ? "needs" : "need"} attention`
         : `${group.good.toLocaleString()} ready`;
-    const label = `Open ${group.label}, ${group.count} workloads, ${stateText}`;
+    const label = `Open ${group.label}, ${group.detail}, ${group.count} workloads, ${stateText}`;
     return `<li>
       <button type="button" class="workload-group-row" data-action="open-workload-group" data-level="${html(group.level)}" data-connection="${html(group.connectionID)}" data-namespace="${html(group.namespace)}" data-search="${html(group.search)}" aria-label="${html(label)}">
         <span class="workload-group-name"><strong>${html(group.label)}</strong><small>${html(group.detail)}</small></span>
@@ -1036,8 +1036,8 @@
     if (imageUpdate) findings.push('<span class="workload-image-update" title="At discovery, this tag pointed to a different image on this Docker host">Local tag differs</span>');
     const secondary = imageReference || `<div class="workload-scope">${scope.join(' <span aria-hidden="true">/</span> ')}</div>`;
     const routes = workloadRowRoutes(item, workloadRouteLinks(item), overviewHref);
-    const imageFindings = findings.length ? `<div class="workload-image-findings">${findings.join('<span aria-hidden="true"> · </span>')}</div>` : "";
-    const metadata = routes ? `<div class="workload-route-metadata">${secondary}${imageFindings}</div>` : secondary + imageFindings;
+    const findingsTitle = [autoUpdate ? (autoUpdate.includes("Auto-update on") ? "Auto-update on" : "Auto-update paused") : "", release ? `${tag} → ${release}` : "", status, imageUpdate ? "Local tag differs" : ""].filter(Boolean).join(" · ");
+    const imageFindings = findings.length ? `<div class="workload-image-findings" title="${html(findingsTitle)}">${findings.join('<span aria-hidden="true"> · </span>')}</div>` : "";
     const runtime = item.docker;
     const evidence = [];
     if (runtime?.oom_killed) evidence.push("OOM killed");
@@ -1051,8 +1051,11 @@
     const detail = evidence.join(" · ");
     return `<tr class="clickable" ${rowIndex >= 0 ? `aria-rowindex="${rowIndex + 2}"` : ""} data-workload="${encoded}" data-metric-key="${html(selectionKey)}">
       <td class="workload-select-cell"><label class="workload-select-control" title="Select ${html(item.name)}"><input type="checkbox" data-select-workload="${html(selectionKey)}" data-request="${encoded}" aria-label="Select ${html(item.name)}" ${state.selectedWorkloads.has(selectionKey) ? "checked" : ""}></label></td>
-      <td class="workload-identity${grouped || routes ? " workload-image-identity" : ""}"><a class="workload-name" href="${overviewHref}" aria-label="Open overview for ${html(item.name)}" title="${html(item.name)}">${workloadNameMarkup(workloadDisplayName(item, project))}</a>${routes}${metadata}</td>
-      <td class="workload-state"><span class="workload-state-label ${statusBucket(item)}" title="${html([stateText, dockerWorkloadStateDetail(item)].filter(Boolean).join(" · "))}">${html(visibleState.charAt(0).toUpperCase() + visibleState.slice(1))}</span>${detail ? `<div class="cell-subtitle" title="${html(detail)}">${html(detail)}</div>` : ""}</td>
+      <td class="workload-identity${grouped || routes ? " workload-image-identity" : ""}"><a class="workload-name" href="${overviewHref}" aria-label="Open overview for ${html(item.name)}" title="${html(item.name)}">${workloadNameMarkup(workloadDisplayName(item, project))}</a></td>
+      <td class="workload-location" title="${html(imageReference ? reference : [project && !grouped ? project : "", !docker ? item.kind : "", !docker ? item.namespace || "Cluster wide" : "", item.connection].filter(Boolean).join(" / "))}">${secondary}</td>
+      <td class="workload-routes">${routes || "—"}</td>
+      <td class="workload-updates">${imageFindings || "—"}</td>
+      <td class="workload-state"><span class="workload-state-label ${statusBucket(item)}" title="${html([stateText, dockerWorkloadStateDetail(item)].filter(Boolean).join(" · "))}">${html(visibleState.charAt(0).toUpperCase() + visibleState.slice(1))}</span>${detail ? `<span class="workload-state-detail" title="${html(detail)}"> · ${html(detail)}</span>` : ""}</td>
       <td data-metric-cell="cpu">${metricCPUCell(metric)}</td>
       <td data-metric-cell="memory">${metricMemoryCell(metric)}</td>
       ${workloadActionCell(item, request, registry)}
@@ -1060,7 +1063,7 @@
   }
 
   function workloadRowHeight() {
-    return window.matchMedia("(max-width: 650px)").matches ? WORKLOAD_ROW_HEIGHT_NARROW : WORKLOAD_ROW_HEIGHT;
+    return WORKLOAD_ROW_HEIGHT;
   }
 
   function workloadItemOffset(row) {
@@ -1070,7 +1073,7 @@
   function workloadPixelOffset(row, rowHeight) {
     // Each preceding row is either a workload or a shorter disclosure header.
     const items = workloadItemOffset(row);
-    const groupHeight = rowHeight === WORKLOAD_ROW_HEIGHT_NARROW ? WORKLOAD_GROUP_HEIGHT_NARROW : WORKLOAD_GROUP_HEIGHT;
+    const groupHeight = WORKLOAD_GROUP_HEIGHT;
     return items * rowHeight + (row - items) * groupHeight;
   }
 
@@ -1102,7 +1105,7 @@
     const runningCount = group.metricKeys.length;
     const count = visibleCount < runningCount ? `${visibleCount.toLocaleString()} of ${runningCount.toLocaleString()}` : visibleCount.toLocaleString();
     return `<tr class="workload-running-header" data-running-group="${html(group.key)}" aria-rowindex="${index + 2}">
-    <td colspan="3" class="workload-running-summary">
+    <td colspan="6" class="workload-running-summary">
       <button type="button" class="workload-exited-toggle workload-running-toggle" data-action="toggle-running-workloads" data-group="${html(group.key)}" aria-expanded="${open}">
         <span class="workload-exited-chevron" aria-hidden="true"></span>
         <span class="workload-running-identity"><span class="workload-running-name" title="${html(title)}">${html(title)}</span>
@@ -1176,7 +1179,7 @@
   }
 
   function workloadSpacerRow(height) {
-    return `<tr class="workload-virtual-spacer" aria-hidden="true"><td colspan="6" style="height:${height}px"></td></tr>`;
+    return `<tr class="workload-virtual-spacer" aria-hidden="true"><td colspan="9" style="height:${height}px"></td></tr>`;
   }
 
   function workloadResultTotal(count) {

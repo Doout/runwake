@@ -26,8 +26,7 @@ const context = vm.createContext({
   navigation,
   WORKLOAD_SELECTION_LIMIT: 12,
   WORKLOAD_GROUP_HEIGHT: 44,
-  WORKLOAD_GROUP_HEIGHT_NARROW: 84,
-  WORKLOAD_ROW_HEIGHT_NARROW: 108,
+  WORKLOAD_ROW_HEIGHT: 48,
   WORKLOAD_BULK_ACTION_LIMIT_MESSAGE: actionLimitMessage,
   URLSearchParams,
   toast(message) { notices.push(message); },
@@ -198,9 +197,8 @@ function checkGroupedSelectionAndOffsets() {
   assert.equal(state.selectedWorkloads.has(context.metricKey(c)), false, "range selection skips collapsed rows");
   assert.equal(state.selectedWorkloads.has(context.metricKey(d)), true);
 
-  assert.equal(context.workloadPixelOffset(1, 68), 44);
-  assert.equal(context.workloadPixelOffset(1, 108), 84);
-  for (const height of [68, 108]) {
+  assert.equal(context.workloadPixelOffset(1, 48), 44);
+  for (const height of [48]) {
     for (let row = 0; row <= state.workloadRows.length; row++) {
       const offset = context.workloadPixelOffset(row, height);
       assert.equal(context.workloadRowAtOffset(offset, height), row, `virtual row ${row} at height ${height}`);
@@ -218,7 +216,7 @@ function checkGroupedSelectionAndOffsets() {
   const large = Array.from({ length: 1200 }, (_, index) => container(`large-${index}`, `project-${Math.floor(index / 200)}`));
   context.setWorkloadViewItems(large);
   assert.equal(state.workloadRows.length, 1206);
-  for (const height of [68, 108]) {
+  for (const height of [48]) {
     for (const row of [0, 1, 200, 201, 500, 1000, 1205, 1206]) {
       assert.equal(context.workloadRowAtOffset(context.workloadPixelOffset(row, height), height), row, `large inventory row ${row}`);
     }

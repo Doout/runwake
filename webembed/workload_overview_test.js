@@ -75,6 +75,8 @@ async function run() {
   assert.match(routedRow, /class="workload-select-control".*data-select-workload=/);
   assert.match(routedRow, /class="workload-logs-link"/);
   assert.match(routedRow, /Local tag differs/);
+  assert.match(routedRow, /<td class="workload-identity[^>]*">[^]*?<\/td>\s*<td class="workload-location"[^>]*>[^]*?<\/td>\s*<td class="workload-routes">[^]*?<\/td>\s*<td class="workload-updates">/);
+  assert.equal((routedRow.match(/<td\b/g) || []).length, 9);
   assert.doesNotMatch(routedRow, /queue-api\.example/);
   const routesOverview = context.workloadOverview(routed, routed);
   assert.match(routesOverview, /<h2>Routes<\/h2>/);
