@@ -4739,8 +4739,12 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
               ${connectionFilterButton("agents", "Agents", !remoteAgents)}
             </div>
           </div>
-          <div class="connection-registry-head" aria-hidden="true"><span>Runtime</span><span>Route</span><span>State</span><span>Last contact</span><span>Actions</span></div>
-          <div class="connection-registry-body">${filtered.length ? filtered.map(connectionRegistryRow).join("") : `<div class="connection-filter-empty">No connections match this view.</div>`}</div>
+          ${filtered.length ? `<div class="connection-registry-scroll" role="region" aria-label="Connection inventory" tabindex="0">
+            <div class="connection-registry-table" role="table" aria-label="Connections">
+              <div class="connection-registry-head" role="row"><span role="columnheader">Runtime</span><span role="columnheader">Access</span><span role="columnheader">Route</span><span role="columnheader">State</span><span role="columnheader">Last contact</span><span role="columnheader">Actions</span></div>
+              <div class="connection-registry-body" role="rowgroup">${filtered.map(connectionRegistryRow).join("")}</div>
+            </div>
+          </div>` : `<div class="connection-filter-empty">No connections match this view.</div>`}
         </section>` : connectionOnboarding()}
     </section>`, "connections");
   }
@@ -4766,25 +4770,35 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     </button>`;
   }
 
-  function connectionRegistryRow(item) {
+  function connectionRegistryDetails(item) {
     const status = item.status || { state: "configured" };
-    const scope = connectionScope(item);
     const route = item.mode === "agent"
       ? ((item.deployment?.mode === "temporary" || item.agent?.run_mode === "temporary") ? "Temporary agent" : item.ssh ? "SSH-managed agent" : "Remote agent")
       : item.ssh && item.http_proxy ? "SSH + HTTP proxy" : item.ssh ? "SSH" : item.http_proxy ? "HTTP proxy" : "Direct";
     const access = item.kind === "docker"
       ? (item.access_mode === "manage" ? "Manage containers" : "View only")
       : "View only";
-    const kindLabel = item.kind === "kubernetes" ? "Kubernetes" : "Docker";
-    const symbol = item.kind === "kubernetes" ? "K" : "D";
-    const contact = item.mode === "agent" ? (status.last_seen ? relativeTime(status.last_seen) : "Waiting") : "On demand";
+    return {
+      kind: item.kind === "kubernetes" ? "Kubernetes" : "Docker",
+      access,
+      route,
+      scope: connectionScope(item),
+      status: status.state || "configured",
+      message: status.message,
+      contact: item.mode === "agent" ? (status.last_seen ? relativeTime(status.last_seen) : "Waiting") : "On demand",
+    };
+  }
+
+  function connectionRegistryRow(item) {
+    const details = connectionRegistryDetails(item);
     const menuID = `connection-actions-${item.id}`;
-    return `<article class="connection-registry-row">
-      <div class="connection-runtime"><span class="connection-mark" aria-hidden="true">${symbol}</span><span><strong>${html(item.name)}</strong><small>${html(kindLabel)} · ${html(route)} · ${html(access)}</small></span></div>
-      <div class="connection-route" title="${html(scope)}"><strong>${html(scope)}</strong>${status.message ? `<small>${html(status.message)}</small>` : ""}</div>
-      <span class="status ${connectionStatusClass(status.state)}">${html(status.state || "configured")}</span>
-      <span class="connection-contact">${html(contact)}</span>
-      <div class="connection-row-actions">
+    return `<div class="connection-registry-row" role="row">
+      <div class="connection-runtime" role="rowheader"><span class="connection-mark" role="img" aria-label="${details.kind}" title="${details.kind}">${details.kind[0]}</span><button type="button" class="registry-record-name" data-action="view-connection-details" data-id="${html(item.id)}" aria-haspopup="dialog" title="${html(item.name)}">${html(item.name)}</button></div>
+      <span class="connection-access" role="cell">${details.access}</span>
+      <div class="connection-route" role="cell" title="${html(`${details.route} · ${details.scope}`)}"><span>${details.route}</span><strong> · ${html(details.scope)}</strong></div>
+      <div role="cell"><span class="status ${connectionStatusClass(details.status)}"${details.message ? ` title="${html(details.message)}"` : ""}>${html(details.status)}</span></div>
+      <span class="connection-contact" role="cell">${html(details.contact)}</span>
+      <div class="connection-row-actions" role="cell">
         <div class="connection-action-menu">
           <button type="button" class="connection-menu-trigger" data-action="toggle-connection-menu" aria-label="Actions for ${html(item.name)}" aria-haspopup="menu" aria-controls="${html(menuID)}" aria-expanded="false">
             <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.4"></circle><circle cx="10" cy="10" r="1.4"></circle><circle cx="16" cy="10" r="1.4"></circle></svg>
@@ -4799,7 +4813,21 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           </div>
         </div>
       </div>
-    </article>`;
+    </div>`;
+  }
+
+  function showConnectionRegistryDetails(item) {
+    const details = connectionRegistryDetails(item);
+    showRegistryRecordDetails(item.name, [
+      ["Runtime", details.kind], ["Access", details.access], ["Route", details.route], ["Target", details.scope],
+      ["State", details.status], ["Last contact", details.contact],
+      ...(details.message ? [["Status message", details.message]] : []),
+    ]);
+  }
+
+  function showRegistryRecordDetails(name, fields) {
+    showModal(`<div class="modal-header"><h2 class="modal-title">${html(name)}</h2><button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close">×</button></div>
+      <div class="modal-body"><dl>${fields.map(([label, value]) => `<div><dt>${html(label)}</dt><dd>${html(value)}</dd></div>`).join("")}</dl></div>`, "registry-record-modal");
   }
 
   function closeConnectionMenus(restoreFocus = false) {
@@ -4813,8 +4841,6 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         state.workloadPendingMenuFocus = restoreFocus && state.workloadViewPending ? menu.id : "";
       }
       menu.hidden = true;
-      field.classList.remove("opens-up");
-      field.classList.remove("aligns-right");
       trigger?.setAttribute("aria-expanded", "false");
       if (restoreFocus) trigger?.focus();
     });
@@ -4840,7 +4866,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     });
   }
 
-  function positionWorkloadActionMenu(menu) {
+  function positionConnectionActionMenu(menu) {
     const bounds = menu.parentElement.getBoundingClientRect();
     const gap = 6;
     const margin = 8;
@@ -4861,13 +4887,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     closeConnectionMenus();
     if (!open) return;
     menu.hidden = false;
-    if (field.classList.contains("workload-action-menu")) {
-      positionWorkloadActionMenu(menu);
-    } else {
-      const bounds = field.getBoundingClientRect();
-      const roomBelow = window.innerHeight - bounds.bottom;
-      field.classList.toggle("opens-up", roomBelow < 210 && bounds.top > roomBelow);
-    }
+    positionConnectionActionMenu(menu);
     trigger.setAttribute("aria-expanded", "true");
     if (focusFirst) requestAnimationFrame(() => menu.querySelector('[role="menuitem"]')?.focus());
   }
@@ -5019,7 +5039,12 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           <div><h2>SSH profiles</h2></div>
           <span>${profiles.length} saved</span>
         </div>
-        ${profiles.length ? `<div class="ssh-profile-list">${profiles.map(sshProfileRow).join("")}</div>` : `
+        ${profiles.length ? `<div class="ssh-profile-list" role="region" aria-label="SSH profile inventory" tabindex="0">
+          <div class="ssh-profile-table" role="table" aria-label="SSH profiles">
+            <div class="ssh-profile-columns" role="row"><span role="columnheader">Profile</span><span role="columnheader">Target</span><span role="columnheader">Authentication</span><span role="columnheader">Host verification</span><span role="columnheader">Jump host</span><span role="columnheader">Actions</span></div>
+            <div role="rowgroup">${profiles.map(sshProfileRow).join("")}</div>
+          </div>
+        </div>` : `
           <div class="ssh-profile-empty">
             <span class="ssh-profile-empty-mark" aria-hidden="true">SSH</span>
             <div><strong>No SSH profiles yet</strong><p>Create one here or while adding a connection.</p></div>
@@ -5029,15 +5054,33 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     </section>`, "settings");
   }
 
+  function sshProfileRegistryDetails(profile) {
+    return {
+      target: sshProfileTarget(profile),
+      auth: profile.has_private_key ? "Stored key" : "SSH agent or default key",
+      verification: profile.host_key_policy === "strict" ? "Known host required" : "Trust first use",
+      jumpHost: profile.proxy_jump,
+    };
+  }
+
   function sshProfileRow(profile) {
-    const auth = profile.has_private_key ? "Stored key" : "SSH agent or default key";
-    const verification = profile.host_key_policy === "strict" ? "Known host required" : "Trust first use";
-    return `<article class="ssh-profile-row">
-      <span class="ssh-profile-mark" aria-hidden="true">S</span>
-      <div class="ssh-profile-identity"><strong>${html(profile.name)}</strong><small class="mono">${html(sshProfileTarget(profile))}</small></div>
-      <div class="ssh-profile-meta"><span>${auth}</span><span>${verification}</span>${profile.proxy_jump ? `<span>via ${html(profile.proxy_jump)}</span>` : ""}</div>
-      <div class="ssh-profile-actions"><button type="button" class="btn small" data-action="test-ssh-profile" data-id="${html(profile.id)}">Test</button><button type="button" class="btn small danger" data-action="delete-ssh-profile" data-id="${html(profile.id)}">Remove</button></div>
-    </article>`;
+    const details = sshProfileRegistryDetails(profile);
+    return `<div class="ssh-profile-row" role="row">
+      <div class="ssh-profile-identity" role="rowheader"><span class="ssh-profile-mark" aria-hidden="true">S</span><button type="button" class="registry-record-name" data-action="view-ssh-profile-details" data-id="${html(profile.id)}" aria-haspopup="dialog" title="${html(profile.name)}">${html(profile.name)}</button></div>
+      <span class="ssh-profile-value mono" role="cell" title="${html(details.target)}">${html(details.target)}</span>
+      <span class="ssh-profile-value" role="cell">${details.auth}</span>
+      <span class="ssh-profile-value" role="cell">${details.verification}</span>
+      <span class="ssh-profile-value mono" role="cell"${details.jumpHost ? ` title="${html(details.jumpHost)}"` : ""}>${html(details.jumpHost || "—")}</span>
+      <div class="ssh-profile-actions" role="cell"><button type="button" class="btn small" data-action="test-ssh-profile" data-id="${html(profile.id)}">Test</button><button type="button" class="btn small danger" data-action="delete-ssh-profile" data-id="${html(profile.id)}">Remove</button></div>
+    </div>`;
+  }
+
+  function showSSHProfileRegistryDetails(profile) {
+    const details = sshProfileRegistryDetails(profile);
+    showRegistryRecordDetails(profile.name, [
+      ["Target", details.target], ["Authentication", details.auth], ["Host verification", details.verification],
+      ...(details.jumpHost ? [["Jump host", details.jumpHost]] : []),
+    ]);
   }
 
   function sshProfileTarget(profile) {
@@ -9655,6 +9698,7 @@ current-context: runwake-openshift
     "add-connection-kind",
     "filter-connections",
     "toggle-connection-menu",
+    "view-connection-details",
     "edit-connection",
     "save-connection-edit",
     "view-connection-workloads",
@@ -9664,6 +9708,7 @@ current-context: runwake-openshift
     "settings-tab",
     "manage-ssh-profiles",
     "add-ssh-profile",
+    "view-ssh-profile-details",
     "save-ssh-profile",
     "save-inline-ssh-profile",
     "cancel-inline-ssh",
@@ -9699,6 +9744,11 @@ current-context: runwake-openshift
         case "toggle-connection-menu":
           toggleConnectionMenu(target.closest(".connection-action-menu"));
           break;
+        case "view-connection-details": {
+          const connection = state.connections.find(item => item.id === target.dataset.id);
+          if (connection) showConnectionRegistryDetails(connection);
+          break;
+        }
         case "edit-connection": {
           const connection = state.connections.find(item => item.id === target.dataset.id);
           if (connection) showEditConnection(connection);
@@ -9738,6 +9788,11 @@ current-context: runwake-openshift
           navigate("/settings");
           break;
         case "add-ssh-profile": showSSHProfileModal(); break;
+        case "view-ssh-profile-details": {
+          const profile = state.sshProfiles.find(item => item.id === target.dataset.id);
+          if (profile) showSSHProfileRegistryDetails(profile);
+          break;
+        }
         case "save-ssh-profile": await saveSSHProfile(); break;
         case "save-inline-ssh-profile": await saveInlineSSHProfile(); break;
         case "cancel-inline-ssh": {
@@ -10590,10 +10645,15 @@ current-context: runwake-openshift
     showTopologyContextMenu(node, event.clientX, event.clientY);
   });
 
-  document.addEventListener("scroll", () => closeTopologyContextMenu(), true);
+  document.addEventListener("scroll", event => {
+    closeTopologyContextMenu();
+    if (state.route?.path !== "/connections" || event.target.closest?.(".connection-menu")) return;
+    const menu = document.querySelector(".connection-registry .connection-menu:not([hidden])");
+    if (menu) closeConnectionMenus();
+  }, true);
   window.addEventListener("resize", () => {
     closeTopologyContextMenu();
-    if (workloadActionMenuOpen()) closeConnectionMenus(true);
+    if (workloadActionMenuOpen() || document.querySelector(".connection-registry .connection-menu:not([hidden])")) closeConnectionMenus(true);
     if (state.route?.path === "/workloads") updateWorkloadWindow();
   });
 

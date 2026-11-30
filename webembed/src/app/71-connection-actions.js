@@ -3,6 +3,7 @@
     "add-connection-kind",
     "filter-connections",
     "toggle-connection-menu",
+    "view-connection-details",
     "edit-connection",
     "save-connection-edit",
     "view-connection-workloads",
@@ -12,6 +13,7 @@
     "settings-tab",
     "manage-ssh-profiles",
     "add-ssh-profile",
+    "view-ssh-profile-details",
     "save-ssh-profile",
     "save-inline-ssh-profile",
     "cancel-inline-ssh",
@@ -47,6 +49,11 @@
         case "toggle-connection-menu":
           toggleConnectionMenu(target.closest(".connection-action-menu"));
           break;
+        case "view-connection-details": {
+          const connection = state.connections.find(item => item.id === target.dataset.id);
+          if (connection) showConnectionRegistryDetails(connection);
+          break;
+        }
         case "edit-connection": {
           const connection = state.connections.find(item => item.id === target.dataset.id);
           if (connection) showEditConnection(connection);
@@ -86,6 +93,11 @@
           navigate("/settings");
           break;
         case "add-ssh-profile": showSSHProfileModal(); break;
+        case "view-ssh-profile-details": {
+          const profile = state.sshProfiles.find(item => item.id === target.dataset.id);
+          if (profile) showSSHProfileRegistryDetails(profile);
+          break;
+        }
         case "save-ssh-profile": await saveSSHProfile(); break;
         case "save-inline-ssh-profile": await saveInlineSSHProfile(); break;
         case "cancel-inline-ssh": {

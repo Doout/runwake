@@ -166,39 +166,6 @@
   .connection-footer-actions .btn, .connection-footer-actions .button-gate { flex: 1; }
   .connection-footer-actions .button-gate .btn { width: 100%; }
 }
-@container (max-width: 980px) {
-  .connection-registry-head,
-  .connection-registry-row { grid-template-columns: minmax(170px, 1fr) minmax(0, 1.1fr) minmax(112px, .55fr) max-content; }
-  .connection-registry-head > :nth-child(4),
-  .connection-registry-row > :nth-child(4) { display: none; }
-}
-
-@container (max-width: 760px) {
-  .connection-registry-head,
-  .connection-registry-row { grid-template-columns: minmax(180px, 1fr) minmax(112px, auto) max-content; }
-  .connection-registry-head > :nth-child(2),
-  .connection-registry-row > :nth-child(2) { display: none; }
-}
-
-@container (max-width: 560px) {
-  .connection-registry-head { display: none; }
-  .connection-registry-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 11px;
-    align-items: start;
-  }
-  .connection-registry-row > .connection-route,
-  .connection-registry-row > .connection-contact { display: none; }
-  .connection-registry-row > .connection-runtime { grid-column: 1; grid-row: 1; }
-  .connection-registry-row > .status { grid-column: 1 / -1; grid-row: 2; justify-self: start; margin-left: 45px; }
-  .connection-row-actions {
-    min-width: 0;
-    grid-column: 2;
-    grid-row: 1;
-    justify-content: flex-end;
-  }
-}
-
 @media (max-width: 1100px) {
   .topology-map { grid-template-columns: minmax(170px, .66fr) minmax(280px, 1.1fr) minmax(240px, .9fr); gap: 36px; }
   .log-commandbar { flex-wrap: wrap; }
@@ -216,8 +183,6 @@
   .connection-status-strip { overflow-x: auto; }
   .settings-security-layout { grid-template-columns: 1fr; }
   .settings-security-layout > label:last-child { grid-column: auto; }
-  .ssh-profile-row { grid-template-columns: 36px minmax(0, 1fr) auto; }
-  .ssh-profile-meta { grid-column: 2 / -1; }
   .log-scope-bar { align-items: stretch; flex-direction: column; gap: 8px; }
   .log-scope-controls { width: 100%; }
   .log-scope-controls label,
@@ -301,9 +266,6 @@
   .ssh-profile-editor-grid,
   .http-proxy-fields { grid-template-columns: 1fr; }
   .ssh-profile-summary { padding-left: 0; border-left: 0; }
-  .ssh-profile-row { grid-template-columns: 36px minmax(0, 1fr); }
-  .ssh-profile-meta,
-  .ssh-profile-actions { grid-column: 2; justify-content: flex-start; }
   .ssh-profile-empty { grid-template-columns: auto minmax(0, 1fr); }
   .ssh-profile-empty .btn { grid-column: 1 / -1; }
   .log-commandbar { align-items: stretch; }

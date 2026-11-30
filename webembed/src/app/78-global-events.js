@@ -75,10 +75,15 @@
     showTopologyContextMenu(node, event.clientX, event.clientY);
   });
 
-  document.addEventListener("scroll", () => closeTopologyContextMenu(), true);
+  document.addEventListener("scroll", event => {
+    closeTopologyContextMenu();
+    if (state.route?.path !== "/connections" || event.target.closest?.(".connection-menu")) return;
+    const menu = document.querySelector(".connection-registry .connection-menu:not([hidden])");
+    if (menu) closeConnectionMenus();
+  }, true);
   window.addEventListener("resize", () => {
     closeTopologyContextMenu();
-    if (workloadActionMenuOpen()) closeConnectionMenus(true);
+    if (workloadActionMenuOpen() || document.querySelector(".connection-registry .connection-menu:not([hidden])")) closeConnectionMenus(true);
     if (state.route?.path === "/workloads") updateWorkloadWindow();
   });
 
