@@ -1,4 +1,5 @@
 .compose-operation-modal { width: min(600px, 100%); }
+.compose-operation-modal .modal-copy { overflow-wrap: anywhere; }
 .compose-operation-modal .modal-body { overflow-y: auto; min-height: 0; }
 .compose-operation-options { display: flex; gap: 6px; margin-bottom: 16px; }
 .compose-operation-options [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }

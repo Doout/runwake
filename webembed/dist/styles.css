@@ -849,11 +849,14 @@ details.disclosure[open] summary { margin-bottom: 16px; }
   line-height: inherit;
   text-underline-offset: 4px;
 }
+.activity-header .activity-meta-link { max-width: 100%; overflow-wrap: anywhere; text-align: left; }
 .activity-meta-link:hover { border-bottom-color: currentColor; color: var(--text); }
 .activity-meta-link:focus-visible { border-bottom-color: currentColor; color: var(--text); outline: 2px solid var(--accent); outline-offset: 3px; }
 .topology-page { width: min(1480px, 100%); }
 .topology-header { margin-bottom: 16px; padding-bottom: 17px; border-bottom: 1px solid var(--border); }
-.topology-header-actions { display: flex; align-items: center; gap: 8px; }
+.topology-header > div { min-width: 0; }
+.topology-header :is(.activity-title, .activity-meta > *) { overflow-wrap: anywhere; }
+.topology-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .topology-page-focused .topology-header { margin-bottom: 0; }
 .topology-page-focused .view-tabs { margin-bottom: 16px; }
 .topology-controls {
@@ -2888,6 +2891,7 @@ kbd {
   #workload-view-tabs .view-tab { padding-inline: 0; font-size: 13px; flex-shrink: 0; }
 }
 .compose-operation-modal { width: min(600px, 100%); }
+.compose-operation-modal .modal-copy { overflow-wrap: anywhere; }
 .compose-operation-modal .modal-body { overflow-y: auto; min-height: 0; }
 .compose-operation-options { display: flex; gap: 6px; margin-bottom: 16px; }
 .compose-operation-options [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
