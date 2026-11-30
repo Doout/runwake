@@ -1266,11 +1266,16 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .saved-view-button:hover { border-color: var(--border-strong); color: var(--text); }
 #workload-selection-bar { display: inline-flex; flex: none; }
 .log-menu-field.workload-selection-bar { width: auto; position: relative; }
-.log-menu-trigger.workload-selection-trigger { min-height: 28px; width: auto; white-space: nowrap; font-family: inherit; }
-.log-menu.workload-selection-menu { left: auto; overflow-y: auto; width: min(280px, calc(100vw - 24px)); min-width: 0; padding: 8px; }
-.workload-selection-actions { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
-.workload-selection-actions .btn { width: 100%; }
-.workload-selection-note { color: var(--muted); font-size: var(--font-size-label); line-height: 1.35; }
+.log-menu-trigger.workload-selection-trigger { min-height: 28px; width: 120px; white-space: nowrap; font-family: inherit; }
+.log-menu.workload-selection-menu { left: auto; overflow-y: auto; width: min(260px, calc(100vw - 24px)); min-width: 0; padding: 8px; }
+.workload-selection-heading { padding: 4px 10px 8px; color: var(--muted); font-size: var(--font-size-label); font-weight: 600; }
+.workload-selection-actions { display: flex; flex-direction: column; align-items: stretch; }
+.workload-selection-action { min-height: 34px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; text-align: left; }
+.workload-selection-action:hover:not(:disabled), .workload-selection-action:focus-visible { background: var(--surface-3); outline: 0; }
+.workload-selection-action.danger { color: var(--red); }
+.workload-selection-action:disabled { opacity: .5; cursor: not-allowed; }
+.workload-selection-divider { height: 1px; margin: 5px 2px; background: var(--border); }
+.workload-selection-note { padding: 6px 10px; color: var(--muted); font-size: var(--font-size-label); line-height: 1.35; }
 .workload-overview-actions { display: inline-flex; align-items: center; gap: 8px; }
 .workload-empty-selection:not(:empty) { justify-content: flex-end; margin-bottom: 8px; }
 .bulk-runtime-targets { max-height: 210px; margin: 16px 0 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); list-style: none; overflow: auto; }
@@ -2932,7 +2937,7 @@ kbd {
   .log-events-toggle,
   .log-focus-choice,
   .log-format-choice { min-height: 36px; }
-  .workload-selection-actions .btn { min-height: 44px; }
+  .workload-selection-action { min-height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

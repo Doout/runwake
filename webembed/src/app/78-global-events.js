@@ -170,8 +170,8 @@
     const logMenuField = event.target.closest?.(".log-menu-field");
     if (logMenuField) {
       const menu = logMenuField.querySelector(".log-menu");
-      const options = [...logMenuField.querySelectorAll(".log-menu-option")].filter(item => !item.hidden);
-      const option = event.target.closest(".log-menu-option");
+      const options = [...logMenuField.querySelectorAll(".log-menu-option, .workload-selection-action")].filter(item => !item.hidden && !item.disabled);
+      const option = event.target.closest(".log-menu-option, .workload-selection-action");
       const optionIndex = options.indexOf(option);
       const menuSearch = event.target.closest("[data-log-menu-search]");
       if (event.key === "Escape" && menu && !menu.hidden) {

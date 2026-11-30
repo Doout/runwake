@@ -149,7 +149,7 @@
   function focusLogMenuSearch(field, initialValue = "") {
     const search = field?.querySelector("[data-log-menu-search]");
     if (!search) {
-      const options = [...(field?.querySelectorAll(".log-menu-option") || [])].filter(option => !option.hidden);
+      const options = [...(field?.querySelectorAll(".log-menu-option, .workload-selection-action") || [])].filter(option => !option.hidden && !option.disabled);
       const needle = String(initialValue || "").toLowerCase();
       const match = needle
         ? options.find(option => String(option.dataset.search || option.textContent || "").trim().toLowerCase().startsWith(needle))

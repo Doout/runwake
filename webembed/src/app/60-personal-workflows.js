@@ -162,10 +162,10 @@
 
   function openSelectedLogs() {
     const selectedItems = selectedWorkloadItems();
-    if (selectedItems.length < 2) return toast("Select at least two workloads.", "error");
+    if (!selectedItems.length) return toast("Select at least one workload.", "error");
     if (selectedItems.length > WORKLOAD_SELECTION_LIMIT) return toast(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE, "error");
     const targets = selectedItems.map(item => ({ connection_id: item.connection_id, kind: item.kind, namespace: item.namespace || "", name: item.name }));
-    navigate(`/activity?${new URLSearchParams({ targets: JSON.stringify(targets) }).toString()}`);
+    navigate(`/activity?${activityQuery(targets.length === 1 ? targets[0] : { targets })}`);
   }
 
   function showHandoffModal() {

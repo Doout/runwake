@@ -685,10 +685,11 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const includesDocker = selectedItems.some(item => item.platform === "docker");
     const overLimit = selected > WORKLOAD_SELECTION_LIMIT;
     const disabled = overLimit ? "disabled" : "";
+    const containerLabel = selected === 1 ? "container" : "containers";
     const runtimeActions = everySelectionIsManageable
-      ? `<button type="button" class="btn small" data-action="restart-selected-containers" ${disabled}>Restart ${selected}</button><button type="button" class="btn ghost danger small" data-action="delete-selected-containers" ${disabled}>Delete ${selected}</button>`
+      ? `<button type="button" class="workload-selection-action" data-action="restart-selected-containers" ${disabled}>Restart ${containerLabel}…</button>`
       : includesDocker ? `<span class="workload-selection-note">Runtime actions require managed Docker containers only.</span>` : "";
-    return `<div class="log-menu-field workload-selection-bar"><button type="button" class="log-menu-trigger table-text-action workload-selection-trigger" data-action="toggle-log-menu" aria-haspopup="dialog" aria-controls="workload-selection-menu" aria-expanded="false">${selected.toLocaleString()} selected <span class="log-menu-chevron" aria-hidden="true"></span></button><div id="workload-selection-menu" class="log-menu workload-selection-menu" role="dialog" aria-label="Selected workload actions" hidden><div class="workload-selection-actions"><button type="button" class="btn primary small" data-action="open-selected-logs" ${disabled}>Open merged logs</button>${runtimeActions}${overLimit ? `<span class="workload-selection-note">${html(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE)}</span>` : ""}<button type="button" class="btn ghost small" data-action="clear-workload-selection">Clear selection</button></div></div></div>`;
+    return `<div class="log-menu-field workload-selection-bar"><button type="button" class="log-menu-trigger table-text-action workload-selection-trigger" data-action="toggle-log-menu" aria-haspopup="dialog" aria-controls="workload-selection-menu" aria-expanded="false" aria-label="${selected.toLocaleString()} ${selected === 1 ? "workload" : "workloads"} selected"><span>${selected.toLocaleString()} selected</span><span class="log-menu-chevron" aria-hidden="true"></span></button><div id="workload-selection-menu" class="log-menu workload-selection-menu" role="dialog" aria-label="Selected workload actions" hidden><div class="workload-selection-heading">${selected.toLocaleString()} ${selected === 1 ? "workload" : "workloads"} selected</div><div class="workload-selection-actions"><button type="button" class="workload-selection-action" data-action="open-selected-logs" ${disabled}>${selected === 1 ? "View logs" : "Open merged logs"}</button>${runtimeActions}${overLimit ? `<span class="workload-selection-note">${html(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE)}</span>` : ""}<button type="button" class="workload-selection-action" data-action="clear-workload-selection">Clear selection</button>${everySelectionIsManageable ? `<div class="workload-selection-divider"></div><button type="button" class="workload-selection-action danger" data-action="delete-selected-containers" ${disabled}>Delete ${containerLabel}…</button>` : ""}</div></div></div>`;
   }
 
   function selectedWorkloadItems() {
@@ -4279,7 +4280,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   function focusLogMenuSearch(field, initialValue = "") {
     const search = field?.querySelector("[data-log-menu-search]");
     if (!search) {
-      const options = [...(field?.querySelectorAll(".log-menu-option") || [])].filter(option => !option.hidden);
+      const options = [...(field?.querySelectorAll(".log-menu-option, .workload-selection-action") || [])].filter(option => !option.hidden && !option.disabled);
       const needle = String(initialValue || "").toLowerCase();
       const match = needle
         ? options.find(option => String(option.dataset.search || option.textContent || "").trim().toLowerCase().startsWith(needle))
@@ -7501,10 +7502,10 @@ current-context: runwake-openshift
 
   function openSelectedLogs() {
     const selectedItems = selectedWorkloadItems();
-    if (selectedItems.length < 2) return toast("Select at least two workloads.", "error");
+    if (!selectedItems.length) return toast("Select at least one workload.", "error");
     if (selectedItems.length > WORKLOAD_SELECTION_LIMIT) return toast(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE, "error");
     const targets = selectedItems.map(item => ({ connection_id: item.connection_id, kind: item.kind, namespace: item.namespace || "", name: item.name }));
-    navigate(`/activity?${new URLSearchParams({ targets: JSON.stringify(targets) }).toString()}`);
+    navigate(`/activity?${activityQuery(targets.length === 1 ? targets[0] : { targets })}`);
   }
 
   function showHandoffModal() {
@@ -9127,8 +9128,8 @@ current-context: runwake-openshift
     const logMenuField = event.target.closest?.(".log-menu-field");
     if (logMenuField) {
       const menu = logMenuField.querySelector(".log-menu");
-      const options = [...logMenuField.querySelectorAll(".log-menu-option")].filter(item => !item.hidden);
-      const option = event.target.closest(".log-menu-option");
+      const options = [...logMenuField.querySelectorAll(".log-menu-option, .workload-selection-action")].filter(item => !item.hidden && !item.disabled);
+      const option = event.target.closest(".log-menu-option, .workload-selection-action");
       const optionIndex = options.indexOf(option);
       const menuSearch = event.target.closest("[data-log-menu-search]");
       if (event.key === "Escape" && menu && !menu.hidden) {

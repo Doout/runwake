@@ -228,7 +228,7 @@
   .log-events-toggle,
   .log-focus-choice,
   .log-format-choice { min-height: 36px; }
-  .workload-selection-actions .btn { min-height: 44px; }
+  .workload-selection-action { min-height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

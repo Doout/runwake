@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const navigation = require("./dist/navigation.js");
 
 const read = file => fs.readFileSync(path.join(__dirname, "src/app", file), "utf8");
 const state = {
@@ -20,6 +21,7 @@ const actionLimitMessage = "Select 12 or fewer workloads to use bulk actions.";
 let handleAction;
 const context = vm.createContext({
   state,
+  navigation,
   WORKLOAD_SELECTION_LIMIT: 12,
   WORKLOAD_GROUP_HEIGHT: 44,
   WORKLOAD_BULK_ACTION_LIMIT_MESSAGE: actionLimitMessage,
@@ -32,7 +34,7 @@ const context = vm.createContext({
   modalRoot: { querySelector() { return null; } },
   registerActionHandler(_domain, _actions, handler) { handleAction = handler; },
 });
-for (const file of ["10-workloads.js", "11-workload-image-checks.js", "12-workload-support.js", "20-topology.js", "60-personal-workflows.js", "70-runtime-dialogs.js", "73-workload-actions.js"]) {
+for (const file of ["10-workloads.js", "11-workload-image-checks.js", "12-workload-support.js", "20-topology.js", "40-activity-shell.js", "60-personal-workflows.js", "70-runtime-dialogs.js", "73-workload-actions.js"]) {
   vm.runInContext(read(file), context);
 }
 context.showModal = markup => { modals.push(markup); };
@@ -216,10 +218,84 @@ function checkGroupedSelectionAndOffsets() {
   state.selectedWorkloads.clear();
 }
 
+async function checkSelectionMenu() {
+  const managed = { ...item("managed"), kind: "Container" };
+  const viewOnly = { ...item("view-only"), connection_id: "two" };
+  const pod = { ...item("pod"), platform: "kubernetes", kind: "Pod" };
+  const missingID = { ...item("missing-id"), uid: "" };
+  const connection = { id: "two", kind: "docker", mode: "direct", access_mode: "view" };
+  state.connections.push(connection);
+  state.workloads = [managed, viewOnly, pod, missingID];
+  const choose = (...workloads) => {
+    state.selectedWorkloads = new Set(workloads.map(context.metricKey));
+    return context.workloadSelectionBar();
+  };
+  const actionIDs = markup => Array.from(markup.matchAll(/data-action="([^"]+)"/g), match => match[1]);
+  const selectionActions = ["toggle-log-menu", "open-selected-logs", "clear-workload-selection"];
+
+  assert.equal(choose(), "");
+  const single = choose(managed);
+  assert.match(single, /aria-label="1 workload selected"/);
+  assert.match(single, /aria-controls="workload-selection-menu"[^>]*aria-expanded="false"/);
+  assert.match(single, /id="workload-selection-menu"[^>]*role="dialog"[^>]*hidden/);
+  assert.match(single, /View logs/);
+  assert.match(single, /Restart container…/);
+  assert.match(single, /Delete container…/);
+  assert.match(single, /Clear selection/);
+  assert.deepEqual(actionIDs(single), [
+    "toggle-log-menu", "open-selected-logs", "restart-selected-containers",
+    "clear-workload-selection", "delete-selected-containers",
+  ]);
+
+  const mixed = choose(managed, pod);
+  assert.match(mixed, /aria-label="2 workloads selected"/);
+  assert.match(mixed, /Open merged logs/);
+  assert.deepEqual(actionIDs(mixed), selectionActions, "a mixed selection cannot use Docker runtime actions");
+  assert.deepEqual(actionIDs(choose(viewOnly)), selectionActions, "view-only connections cannot use runtime actions");
+  assert.deepEqual(actionIDs(choose(missingID)), selectionActions, "runtime actions require a container ID");
+  assert.deepEqual(actionIDs(choose(pod)), selectionActions, "Kubernetes selections offer logs and clearing");
+  assert.deepEqual(actionIDs(choose(managed, item("gone"))), selectionActions, "stale selections cannot use runtime actions");
+  connection.access_mode = "manage";
+  const manageablePair = choose(managed, viewOnly);
+  assert.match(manageablePair, /Restart containers…/);
+  assert.match(manageablePair, /Delete containers…/);
+  connection.mode = "agent";
+  assert.deepEqual(actionIDs(choose(viewOnly)), selectionActions, "indirect connections cannot use runtime actions");
+
+  choose(managed);
+  await handleAction("open-selected-logs", {});
+  const logsRoute = new URL(routes.pop(), "http://localhost");
+  assert.equal(logsRoute.pathname, "/activity");
+  assert.equal(logsRoute.searchParams.has("targets"), false);
+  assert.equal(logsRoute.searchParams.get("connection_id"), managed.connection_id);
+  assert.equal(logsRoute.searchParams.get("kind"), managed.kind);
+  assert.equal(logsRoute.searchParams.get("name"), managed.name);
+
+  await handleAction("delete-selected-containers", {});
+  assert.match(modals.pop(), /Delete 1 container\?/);
+  assert.equal(state.selectedWorkloads.size, 1, "opening the delete confirmation preserves selection");
+
+  let focused = false;
+  const announcement = {};
+  context.document.getElementById = id => {
+    if (id === "workload-search") return { focus(options) { focused = options.preventScroll; } };
+    if (id === "workload-selection-announcement") return announcement;
+    return null;
+  };
+  await handleAction("clear-workload-selection", {});
+  assert.equal(state.selectedWorkloads.size, 0);
+  assert.equal(announcement.textContent, "0 workloads selected");
+  assert.equal(focused, true, "clearing the selection returns focus to search without scrolling");
+  assert.deepEqual(modals, [], "clearing selection does not show a runtime confirmation");
+  context.document.getElementById = () => null;
+  state.connections.pop();
+}
+
 async function run() {
   await checkLifecycleOrder();
   checkExitedDisclosure();
   checkGroupedSelectionAndOffsets();
+  await checkSelectionMenu();
   show("abcde");
   select("e", true);
   select("a", true);
@@ -262,6 +338,13 @@ async function run() {
   assert.equal(checkbox.checked, true);
   assert.equal(state.workloadSelectionAnchor, key("a"));
 
+  const overLimitMenu = context.workloadSelectionBar();
+  assert.match(overLimitMenu, /Select 12 or fewer workloads to use bulk actions/);
+  for (const action of ["open-selected-logs", "restart-selected-containers", "delete-selected-containers"]) {
+    assert.match(overLimitMenu, new RegExp(`data-action="${action}"[^>]*\\bdisabled\\b`));
+  }
+  assert.doesNotMatch(overLimitMenu, /data-action="clear-workload-selection"[^>]*\bdisabled\b/);
+
   await handleAction("open-selected-logs", {});
   await handleAction("restart-selected-containers", {});
   await handleAction("delete-selected-containers", {});
@@ -303,7 +386,7 @@ async function run() {
   state.workloads = state.workloads.filter(workload => workload.name !== "o");
   context.updateWorkloadSelectionBar({ announce: false });
   assert.equal(renders, 2, "removed inventory updates the selected count");
-  assert.match(selectionBar.markup, /11 selected/);
+  assert.match(selectionBar.markup, /11 workloads selected/);
   console.log("Workload range selection tests passed");
 }
 
