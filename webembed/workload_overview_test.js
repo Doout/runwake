@@ -9,15 +9,15 @@ const navigation = require("./dist/navigation.js");
 const workload = {
   connection_id: "cluster", kind: "Deployment", namespace: "dev", name: "queue",
   images: ["registry/queue:2"], desired: 2, ready: 1, containers: ["queue-worker"],
-  labels: { unlisted: "private-value" }, created_at: "0001-01-01T00:00:00Z",
+  labels: { unlisted: "private-value", "homepage.href": "https://kubernetes.example" }, created_at: "0001-01-01T00:00:00Z",
 };
 const request = { connection_id: "cluster", kind: "Deployment", namespace: "dev", name: "queue", targets: [] };
 const state = { settings: {}, connections: [{ id: "cluster" }], metrics: new Map(), selectedWorkloads: new Set(), workloadErrors: {}, workloads: [], route: { path: "/activity" }, activityRenderID: 1 };
 const overview = {};
 const requests = [];
 const context = vm.createContext({
-  state, navigation, URLSearchParams, AbortController,
-  html: value => String(value ?? "").replaceAll("<", "&lt;"),
+  state, navigation, URL, URLSearchParams, AbortController,
+  html: value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
   formatTime: value => value,
   AuthenticationRequired: class extends Error {},
   document: { getElementById: id => id === "workload-overview" ? overview : null },
@@ -25,7 +25,7 @@ const context = vm.createContext({
   resourceReturnParams: () => ({}),
   openResourceScope: () => "/resources",
 });
-for (const file of ["10-workloads", "11-workload-image-checks", "12-workload-support", "14-workload-image-updates", "15-workload-auto-updates", "20-topology", "39-workload-overview", "40-activity-shell"]) {
+for (const file of ["10-workloads", "11-workload-image-checks", "12-workload-support", "14-workload-image-updates", "15-workload-auto-updates", "16-container-route-links", "20-topology", "39-workload-overview", "40-activity-shell"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "src/app", file + ".js"), "utf8"), context);
 }
 
@@ -35,7 +35,8 @@ async function run() {
   assert.match(overview.innerHTML, /queue-worker/);
   assert.match(overview.innerHTML, /1 of 2/);
   assert.match(overview.innerHTML, /No resource sample/);
-  assert.doesNotMatch(overview.innerHTML, /0001-|private-value|Compose project|Image comparison/);
+  assert.doesNotMatch(overview.innerHTML, /0001-|private-value|Compose project|Image comparison|kubernetes\.example/);
+  assert.doesNotMatch(context.workloadRow(workload), /kubernetes\.example/);
 
   const stopped = { connection_id: "docker", platform: "docker", kind: "Container", name: "job", docker: { exit_code: 0, finished_at: "2026-10-19T12:00:00Z", mounts: [{ source: "/src", destination: "/data", read_only: true }] } };
   state.metrics.set(context.metricKey(stopped), { cpu_percent: 0, memory_bytes: 1048576 });
@@ -62,6 +63,26 @@ async function run() {
   assert.match(comparison, /Local tag<\/dt><dd><span>registry\/queue:stable/);
   assert.match(comparison, /Container image ID<\/dt><dd><span>sha256:running/);
   assert.match(comparison, /Local tag image ID<\/dt><dd><span>sha256:available/);
+
+  const routed = { ...running, labels: {
+    "homepage.href": "https://queue.example/dashboard?view=jobs&mode=live",
+    "traefik.http.routers.queue-api.rule": "Host(`queue-api.example`) && PathPrefix(`/api`)",
+    "traefik.http.routers.queue-api.tls": "true",
+  } };
+  const routedRow = context.workloadRow(routed);
+  assert.match(routedRow, /href="https:\/\/queue\.example\/dashboard\?view=jobs&amp;mode=live"[^>]* target="_blank" rel="noopener noreferrer"><span>queue\.example\/dashboard<\/span>/);
+  assert.match(routedRow, /class="workload-more-routes" href="#\/activity\?[^"]*view=overview[^"]*"[^>]*>\+1<\/a>/);
+  assert.match(routedRow, /class="workload-select-control".*data-select-workload=/);
+  assert.match(routedRow, /class="workload-logs-link"/);
+  assert.match(routedRow, /Local tag differs/);
+  assert.doesNotMatch(routedRow, /queue-api\.example/);
+  const routesOverview = context.workloadOverview(routed, routed);
+  assert.match(routesOverview, /<h2>Routes<\/h2>/);
+  assert.match(routesOverview, /href="https:\/\/queue-api\.example\/api"/);
+  assert.match(routesOverview, />https:\/\/queue\.example\/dashboard\?view=jobs&amp;mode=live</);
+  const unsafeRoute = { ...running, labels: { "homepage.href": "javascript:alert(1)" } };
+  assert.doesNotMatch(context.workloadRow(unsafeRoute), /workload-route-link|javascript:/);
+  assert.doesNotMatch(context.workloadOverview(unsafeRoute, unsafeRoute), /<h2>Routes<\/h2>|javascript:/);
 
   const checkedContainer = { ...running, uid: "b".repeat(64), images: ["ghcr.io/app/queue:stable"] };
   state.connections.push({ id: "docker", kind: "docker", mode: "direct" });

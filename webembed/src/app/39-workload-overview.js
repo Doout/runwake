@@ -74,8 +74,10 @@
     ].filter(([, value]) => value !== undefined && value !== null && value !== "") : [];
     const measuredAt = overviewTime(sample?.timestamp);
     const metricsURL = `#/activity?${activityQuery(request, { view: "metrics" })}`;
+    const routes = workloadRouteLinks(workload);
+    const routeSection = routes.length ? `<section class="overview-section overview-routes"><h2>Routes</h2><ul>${routes.map(({ url }) => `<li>${workloadRouteLink(url)}</li>`).join("")}</ul></section>` : "";
     return `${error ? `<p class="overview-message" role="status">Workload details unavailable · ${html(error)}</p>` : ""}
       <section class="overview-usage"><header><h2>Resource usage</h2><a href="${html(metricsURL)}">Live metrics <span aria-hidden="true">→</span></a></header>
       ${readings.length ? `<dl class="overview-readings">${readings.map(([label, value]) => `<div><dt>${html(label)}</dt><dd>${html(value)}</dd></div>`).join("")}</dl>${measuredAt ? `<p>Sampled ${html(measuredAt)}</p>` : ""}` : `<p>${html(sample?.error || "No resource sample available.")}</p>`}
-      </section><div class="overview-columns">${runtime}${placement}</div>`;
+      </section>${routeSection}<div class="overview-columns">${runtime}${placement}</div>`;
   }

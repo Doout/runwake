@@ -277,8 +277,20 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .workload-table :is(a, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .workload-image-identity .workload-name { -webkit-line-clamp: 1; }
 .workload-image-identity .workload-long-name > :first-child { -webkit-line-clamp: 1; }
+.workload-row-routes { display: flex; align-items: baseline; gap: 8px; font-size: var(--font-size-data); line-height: 20px; }
+.workload-route-link, .workload-more-routes { color: var(--accent); }
+.workload-route-link { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; gap: 4px; text-decoration: none; }
+.workload-route-link > :first-child, .workload-more-routes { text-decoration: underline; text-underline-offset: 2px; }
+.workload-route-link > :last-child { flex: none; }
+.workload-route-link:hover, .workload-more-routes:hover { color: var(--accent-text); }
+.workload-row-routes .workload-route-link > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workload-more-routes { flex: none; }
+.workload-route-metadata { display: flex; align-items: baseline; gap: 8px; }
+.workload-route-metadata > * { min-width: 0; margin-top: 0; }
+.workload-route-metadata .workload-image-findings { max-width: 58%; }
 .workload-image-reference, .workload-image-findings { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .workload-image-reference { direction: rtl; text-align: left; margin-top: 2px; color: var(--text-soft); font: 12px/16px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.workload-route-metadata .workload-image-reference { margin-top: 0; }
 .workload-image-findings { color: var(--muted); font-size: var(--font-size-label); line-height: 16px; }
 .workload-image-findings .workload-image-status { color: var(--muted); }
 .workload-auto-update-state { color: var(--warning-text); font-weight: 620; }

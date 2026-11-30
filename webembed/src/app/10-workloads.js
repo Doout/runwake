@@ -948,6 +948,24 @@
     return evidence?.source === "local_tag" ? evidence : null;
   }
 
+  function workloadRouteLinks(item) {
+    return item.platform === "docker" && String(item.kind).toLowerCase() === "container" && item.labels
+      ? getContainerRouteLinks(item.labels) : [];
+  }
+
+  function workloadRouteLink(url, compact = false) {
+    const { host, pathname } = new URL(url);
+    const label = compact ? host + (pathname === "/" ? "" : pathname) : url;
+    return `<a class="workload-route-link" href="${html(url)}" title="${html(url)}" target="_blank" rel="noopener noreferrer"><span>${html(label)}</span><span aria-hidden="true">↗</span></a>`;
+  }
+
+  function workloadRowRoutes(item, routes, overviewHref) {
+    if (!routes.length) return "";
+    const additional = routes.length - 1;
+    const more = additional ? `<a class="workload-more-routes" href="${overviewHref}" aria-label="+${additional} more ${additional === 1 ? "route" : "routes"} for ${html(item.name)} in the overview" title="Show all routes in the overview">+${additional}</a>` : "";
+    return `<div class="workload-row-routes">${workloadRouteLink(routes[0].url, true)}${more}</div>`;
+  }
+
   function workloadRow(item, rowIndex = -1) {
     const docker = item.platform === "docker";
     const project = docker ? composeProjectName(item) : "";
@@ -978,6 +996,9 @@
     if (status) findings.push(`<span class="${registry?.status === "update_available" ? "workload-image-update" : "workload-image-status"}" title="${html(registry?.detail || status)}">${html(status)}</span>`);
     if (imageUpdate) findings.push('<span class="workload-image-update" title="At discovery, this tag pointed to a different image on this Docker host">Local tag differs</span>');
     const secondary = imageReference || `<div class="workload-scope">${scope.join(' <span aria-hidden="true">/</span> ')}</div>`;
+    const routes = workloadRowRoutes(item, workloadRouteLinks(item), overviewHref);
+    const imageFindings = findings.length ? `<div class="workload-image-findings">${findings.join('<span aria-hidden="true"> · </span>')}</div>` : "";
+    const metadata = routes ? `<div class="workload-route-metadata">${secondary}${imageFindings}</div>` : secondary + imageFindings;
     const runtime = item.docker;
     const evidence = [];
     if (runtime?.oom_killed) evidence.push("OOM killed");
@@ -991,7 +1012,7 @@
     const detail = evidence.join(" · ");
     return `<tr class="clickable" ${rowIndex >= 0 ? `aria-rowindex="${rowIndex + 2}"` : ""} data-workload="${encoded}" data-metric-key="${html(selectionKey)}">
       <td class="workload-select-cell"><label class="workload-select-control" title="Select ${html(item.name)}"><input type="checkbox" data-select-workload="${html(selectionKey)}" data-request="${encoded}" aria-label="Select ${html(item.name)}" ${state.selectedWorkloads.has(selectionKey) ? "checked" : ""}></label></td>
-      <td class="workload-identity${grouped ? " workload-image-identity" : ""}"><a class="workload-name" href="${overviewHref}" aria-label="Open overview for ${html(item.name)}" title="${html(item.name)}">${workloadNameMarkup(workloadDisplayName(item, project))}</a>${secondary}${findings.length ? `<div class="workload-image-findings">${findings.join('<span aria-hidden="true"> · </span>')}</div>` : ""}</td>
+      <td class="workload-identity${grouped || routes ? " workload-image-identity" : ""}"><a class="workload-name" href="${overviewHref}" aria-label="Open overview for ${html(item.name)}" title="${html(item.name)}">${workloadNameMarkup(workloadDisplayName(item, project))}</a>${routes}${metadata}</td>
       <td class="workload-state"><span class="workload-state-label ${statusBucket(item)}" title="${html([stateText, dockerWorkloadStateDetail(item)].filter(Boolean).join(" · "))}">${html(visibleState.charAt(0).toUpperCase() + visibleState.slice(1))}</span>${detail ? `<div class="cell-subtitle" title="${html(detail)}">${html(detail)}</div>` : ""}</td>
       <td data-metric-cell="cpu">${metricCPUCell(metric)}</td>
       <td data-metric-cell="memory">${metricMemoryCell(metric)}</td>
@@ -1258,9 +1279,15 @@
     } else if (controlIndex >= 0) {
       const replacement = [...table.querySelectorAll("[data-metric-key]")].find(row => row.dataset.metricKey === focusedRow.dataset.metricKey);
       const actionControl = focused.closest(".workload-row-actions") && (focused.dataset.action || "logs");
-      const next = actionControl
-        ? [...(replacement?.querySelectorAll(".workload-row-actions :is(button, a)") || [])].find(control => !control.disabled && (control.dataset.action || "logs") === actionControl)
-        : replacement?.querySelectorAll(controls)[controlIndex];
+      let next;
+      if (actionControl) {
+        next = [...(replacement?.querySelectorAll(".workload-row-actions :is(button, a)") || [])].find(control => !control.disabled && (control.dataset.action || "logs") === actionControl);
+      } else if (focused.closest(".workload-identity")) {
+        next = [...(replacement?.querySelectorAll(".workload-identity :is(a, button)") || [])].find(control =>
+          control.className === focused.className && (!control.matches("a") || control.href === focused.href));
+      } else {
+        next = replacement?.querySelectorAll(controls)[controlIndex];
+      }
       (next || replacement?.querySelector(".workload-name") || viewport).focus({ preventScroll: true });
     }
     table.setAttribute("aria-rowcount", String(workloadTableRowCount()));
