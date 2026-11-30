@@ -17,6 +17,7 @@ async function run(watchtowerConnectionID, cached = []) {
   const context = vm.createContext({ state, AuthenticationRequired: class extends Error {} });
   vm.runInContext(source, context);
   vm.runInContext(imageChecks, context);
+  vm.runInContext(fs.readFileSync(require("node:path").join(__dirname, "src/app/15-workload-auto-updates.js"), "utf8"), context);
   Object.assign(context, {
     stopWorkloadStream() {}, async loadConnections() {},
     async loadCachedWorkloads(ids) { calls.push(["cache", ...ids]); },

@@ -43,6 +43,7 @@
     state.workloadRefreshing = missingConnections.length > 0;
     state.workloadRefreshScope = missingConnections;
     startWorkloadImageSchedulePolling();
+    startWorkloadAutoUpdatePolling();
     drawWorkloads();
     if (!state.connections.length) {
       state.workloadRefreshing = false;
@@ -132,6 +133,7 @@
             <button type="button" id="workload-image-update-filter" class="btn small ghost" data-action="toggle-workload-image-updates" hidden>Show updates</button>
           </div>
           ${workloadImageScheduleDisclosure()}
+          ${workloadAutoUpdateDisclosure()}
           ` : ""}
         <span id="workload-selection-announcement" class="sr-only" role="status" aria-live="polite"></span><div id="workload-content">${workloadContent(filtered)}</div>
       </section>`;
@@ -140,6 +142,7 @@
     bindWorkloadControls();
     updateNamespaceOptions();
     updateWorkloadImageCheckControls(matches);
+    updateWorkloadAutoUpdateControls();
   }
 
   function savedWorkloadViews() {
@@ -161,7 +164,7 @@
     const runtimeActions = everySelectionIsManageable
       ? `<button type="button" class="workload-selection-action" data-action="restart-selected-containers" ${disabled}>Restart ${containerLabel}…</button>`
       : includesDocker ? `<span class="workload-selection-note">Runtime actions require managed Docker containers only.</span>` : "";
-    return `<div class="log-menu-field workload-selection-bar"><button type="button" class="log-menu-trigger table-text-action workload-selection-trigger" data-action="toggle-log-menu" aria-haspopup="dialog" aria-controls="workload-selection-menu" aria-expanded="false" aria-label="${selected.toLocaleString()} ${selected === 1 ? "workload" : "workloads"} selected"><span>${selected.toLocaleString()} selected</span><span class="log-menu-chevron" aria-hidden="true"></span></button><div id="workload-selection-menu" class="log-menu workload-selection-menu" role="dialog" aria-label="Selected workload actions" hidden><div class="workload-selection-heading">${selected.toLocaleString()} ${selected === 1 ? "workload" : "workloads"} selected</div><div class="workload-selection-actions"><button type="button" class="workload-selection-action" data-action="open-selected-logs" ${disabled}>${selected === 1 ? "View logs" : "Open merged logs"}</button>${runtimeActions}${overLimit ? `<span class="workload-selection-note">${html(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE)}</span>` : ""}<button type="button" class="workload-selection-action" data-action="clear-workload-selection">Clear selection</button>${everySelectionIsManageable ? `<div class="workload-selection-divider"></div><button type="button" class="workload-selection-action danger" data-action="delete-selected-containers" ${disabled}>Delete ${containerLabel}…</button>` : ""}</div></div></div>`;
+    return `<div class="log-menu-field workload-selection-bar"><button type="button" class="log-menu-trigger table-text-action workload-selection-trigger" data-action="toggle-log-menu" aria-haspopup="dialog" aria-controls="workload-selection-menu" aria-expanded="false" aria-label="${selected.toLocaleString()} ${selected === 1 ? "workload" : "workloads"} selected"><span>${selected.toLocaleString()} selected</span><span class="log-menu-chevron" aria-hidden="true"></span></button><div id="workload-selection-menu" class="log-menu workload-selection-menu" role="dialog" aria-label="Selected workload actions" hidden><div class="workload-selection-heading">${selected.toLocaleString()} ${selected === 1 ? "workload" : "workloads"} selected</div><div class="workload-selection-actions"><button type="button" class="workload-selection-action" data-action="open-selected-logs" ${disabled}>${selected === 1 ? "View logs" : "Open merged logs"}</button>${workloadAutoUpdateSelectionAction(selectedItems, disabled)}${runtimeActions}${overLimit ? `<span class="workload-selection-note">${html(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE)}</span>` : ""}<button type="button" class="workload-selection-action" data-action="clear-workload-selection">Clear selection</button>${everySelectionIsManageable ? `<div class="workload-selection-divider"></div><button type="button" class="workload-selection-action danger" data-action="delete-selected-containers" ${disabled}>Delete ${containerLabel}…</button>` : ""}</div></div></div>`;
   }
 
   function selectedWorkloadItems() {
@@ -503,6 +506,7 @@
     state.workloadViewPending = false;
     const matches = filteredWorkloads();
     updateWorkloadImageCheckControls(matches);
+    updateWorkloadAutoUpdateControls();
     const items = workloadImageUpdateView(matches);
     setWorkloadViewItems(items);
     const displayMode = workloadDisplayMode(items);
@@ -876,7 +880,9 @@
 
   function workloadActionCell(item, request, registry) {
     const logs = `<a class="workload-logs-link" href="#/activity?${html(activityQuery(request))}" aria-label="Open logs for ${html(item.name)}">Logs</a>`;
-    if (item.platform !== "docker" || !canManageDockerConnection(item.connection_id) || !item.uid) {
+    const manageable = item.platform === "docker" && canManageDockerConnection(item.connection_id) && item.uid;
+    const autoUpdateAction = workloadAutoUpdateRowAction(item);
+    if (!manageable && !autoUpdateAction) {
       return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}</div></td>`;
     }
     const menuID = `workload-actions-${item.connection_id}-${item.uid}`;
@@ -887,10 +893,11 @@
           <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.4"></circle><circle cx="10" cy="10" r="1.4"></circle><circle cx="16" cy="10" r="1.4"></circle></svg>
         </button>
         <div id="${html(menuID)}" class="connection-menu" role="menu" aria-label="${html(item.name)} runtime actions" hidden>
-          ${lifecycleAction ? `<button type="button" role="menuitem" data-action="${lifecycleAction}-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" data-name="${html(item.name)}">${lifecycleAction === "start" ? "Start" : "Stop"} container</button>` : ""}
+          ${autoUpdateAction}
+          ${manageable ? `${lifecycleAction ? `<button type="button" role="menuitem" data-action="${lifecycleAction}-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" data-name="${html(item.name)}">${lifecycleAction === "start" ? "Start" : "Stop"} container</button>` : ""}
           <button type="button" role="menuitem" data-action="restart-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" data-name="${html(item.name)}">Restart container</button>
           <div class="connection-menu-separator" role="separator"></div>
-          <button type="button" class="danger" role="menuitem" data-action="delete-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" data-name="${html(item.name)}">Delete container</button>
+          <button type="button" class="danger" role="menuitem" data-action="delete-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" data-name="${html(item.name)}">Delete container</button>` : ""}
         </div>
       </div>
     </div></td>`;
@@ -948,6 +955,8 @@
     const release = registry?.newer_tag;
     const imageReference = grouped && reference ? `<div class="workload-image-reference" title="${html(reference)}"><bdi>${html(reference)}</bdi></div>` : "";
     const findings = [];
+    const autoUpdate = workloadAutoUpdateMarker(item);
+    if (autoUpdate) findings.push(autoUpdate);
     if (release) findings.push(`<span class="workload-image-update" title="Newer published tag: ${html(release)}">${html(tag)} → ${html(release)}</span>`);
     if (status) findings.push(`<span class="${registry?.status === "update_available" ? "workload-image-update" : "workload-image-status"}" title="${html(registry?.detail || status)}">${html(status)}</span>`);
     if (imageUpdate) findings.push('<span class="workload-image-update" title="At discovery, this tag pointed to a different image on this Docker host">Local tag differs</span>');

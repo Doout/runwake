@@ -28,6 +28,8 @@ In **Workloads**, use the row checkboxes to select individual workloads. Shift-c
 
 Open the selection menu from the count in the results header. Choose **View logs** for one workload, **Open merged logs** for multiple workloads, or **Clear selection**. Restart and delete are available when every selected workload is a managed Docker container. Bulk actions support up to 12 workloads at a time.
 
+Choose **Manage auto-updates…** from the selection menu to opt eligible containers on one Direct Docker connection into automatic updates. With **Hourly image checks** on, Runwake can apply new builds of each enrolled container’s current tag. [Set up Runwake auto-updates](docs/container-updates.md#enable-runwake-auto-updates)
+
 ## Quick start
 
 Run locally in your browser:
@@ -95,8 +97,6 @@ shared deployments behind HTTPS. These commands run the container as root so
 it can access the selected Docker socket without a host-specific group ID.
 The socket is a privileged host capability even with a read-only bind mount.
 Only expose it to images you trust.
-
-To enroll individual containers for scheduled image updates, follow the [automatic Docker updates guide](docs/container-updates.md#configure-a-host).
 
 ### Opening the macOS app
 

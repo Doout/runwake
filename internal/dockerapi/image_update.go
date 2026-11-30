@@ -27,6 +27,7 @@ import (
 type ImageUpdateTarget struct {
 	Reference, ObservedID, CandidateReference, ConfigID, ManifestID, Source string
 	Platform                                                                imageregistry.Platform
+	Automatic                                                               bool
 }
 
 type fields map[string]json.RawMessage
@@ -148,10 +149,15 @@ func referencesContainer(ref, name, id string) bool {
 	return ref == name || len(ref) >= 12 && strings.HasPrefix(id, ref)
 }
 
-func (c *Client) checkDependents(ctx context.Context, v updateInspect) error {
+func (c *Client) checkDependents(ctx context.Context, v updateInspect, automatic bool) error {
 	items, err := c.ListContainers(ctx)
 	if err != nil {
 		return err
+	}
+	if automatic {
+		if err := checkWatchtowerOwnership(v, hasExternalWatchtower(items)); err != nil {
+			return err
+		}
 	}
 	name := strings.TrimPrefix(v.Name, "/")
 	for _, item := range items {
@@ -354,6 +360,9 @@ func (c *Client) updateContainerImage(ctx context.Context, id string, t ImageUpd
 	if t.CandidateReference == "" {
 		t.CandidateReference = t.Reference
 	}
+	if t.Automatic && (t.Source != "registry" || t.CandidateReference != t.Reference) {
+		return "", errors.New("automatic updates require a verified build of the configured tag")
+	}
 	oldRef, newRef := localTagKey(t.Reference), localTagKey(t.CandidateReference)
 	if newRef == "" || oldRef[:strings.LastIndexByte(oldRef, ':')] != newRef[:strings.LastIndexByte(newRef, ':')] {
 		return "", errors.New("update requires a tag from the running repository")
@@ -375,6 +384,11 @@ func (c *Client) updateContainerImage(ctx context.Context, id string, t ImageUpd
 	}
 	if err = supportedUpdate(old, server); err != nil {
 		return "", err
+	}
+	if t.Automatic {
+		if err = supportedAutomaticUpdate(old); err != nil {
+			return "", err
+		}
 	}
 	identity, err := c.RegistryImageIdentity(ctx, id)
 	if err != nil {
@@ -401,7 +415,7 @@ func (c *Client) updateContainerImage(ctx context.Context, id string, t ImageUpd
 	default:
 		return "", errors.New("unsupported image update source")
 	}
-	if err = c.checkDependents(ctx, old); err != nil {
+	if err = c.checkDependents(ctx, old, t.Automatic); err != nil {
 		return "", err
 	}
 	platform := p.OS + "/" + p.Architecture
@@ -420,6 +434,11 @@ func (c *Client) updateContainerImage(ctx context.Context, id string, t ImageUpd
 	}
 	if err = supportedUpdate(old, server); err != nil {
 		return "", err
+	}
+	if t.Automatic {
+		if err = supportedAutomaticUpdate(old); err != nil {
+			return "", err
+		}
 	}
 	name := strings.TrimPrefix(old.Name, "/")
 	if name == "" || old.Image != t.ObservedID || old.ContainerInspect.Config.Image != t.Reference {
@@ -518,7 +537,7 @@ func (c *Client) updateContainerImage(ctx context.Context, id string, t ImageUpd
 	if live.Name != old.Name || live.State.StartedAt != old.State.StartedAt || !reflect.DeepEqual(live.ContainerInspect, old.ContainerInspect) || !reflect.DeepEqual(live.NetworkSettings, old.NetworkSettings) || !reflect.DeepEqual(live.HostConfig, old.HostConfig) || !reflect.DeepEqual(live.Config, old.Config) {
 		return "", fmt.Errorf("%w: container changed during image staging", ErrImageUpdateStale)
 	}
-	if err = c.checkDependents(ctx, live); err != nil {
+	if err = c.checkDependents(ctx, live, t.Automatic); err != nil {
 		return "", err
 	}
 	stopAttempt = true

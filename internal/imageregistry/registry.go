@@ -69,6 +69,11 @@ type Result struct {
 }
 type reference struct{ host, repo, tag string }
 
+func SupportsMutableTag(raw string) bool {
+	_, ok := parseReference(raw)
+	return ok
+}
+
 func parseReference(raw string) (reference, bool) {
 	if raw == "" || len(raw) > 384 || strings.Contains(raw, "@") || strings.HasPrefix(raw, "sha256:") || bareID.MatchString(raw) {
 		return reference{}, false

@@ -46,6 +46,11 @@ The server applies a Content Security Policy that allows scripts and fonts from 
 
 ## Automatic image updates
 
+Runwake can replace individually enrolled containers after an hourly check
+verifies a new build of their configured tag. Replacement requires **Manage
+containers** access. Changing the connection to **View only** pauses Runwake
+auto-updates. [Runwake auto-update settings](container-updates.md#enable-runwake-auto-updates)
+
 The optional Watchtower worker runs on the Docker host with access to the
 Docker socket. Its scope and enrollment labels control which containers it
 selects. The worker acts independently of the Runwake server and its

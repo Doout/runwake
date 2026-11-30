@@ -50,7 +50,7 @@ function setup(workloads, api, connections = [connection("local")]) {
       handleAction = handler;
     },
   });
-  for (const file of ["10-workloads", "11-workload-image-checks", "14-workload-image-updates", "73-workload-actions"]) {
+  for (const file of ["10-workloads", "11-workload-image-checks", "14-workload-image-updates", "15-workload-auto-updates", "73-workload-actions"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "src/app", file + ".js"), "utf8"), context);
   }
   context.updateWorkloadView = () => {};

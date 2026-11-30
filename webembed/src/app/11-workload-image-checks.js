@@ -4,6 +4,7 @@
   const WORKLOAD_IMAGE_SCHEDULE_CONCURRENCY = 4;
   const workloadImageSchedules = new Map();
   let workloadImageSchedulePolling = null;
+  let workloadImageScheduleFocusID = "";
 
   function directDockerConnection(connection) {
     return connection.kind === "docker" && connection.mode === "direct";
@@ -201,6 +202,8 @@
     stopWorkloadImageCheck();
     stopWorkloadImageSchedulePolling();
     workloadImageSchedules.clear();
+    stopWorkloadAutoUpdatePolling();
+    workloadAutoUpdates.clear();
     state.workloadImageCheckResults.clear();
     state.workloadUpdatesScope = "";
     state.workloadImageCheckSummary = null;
@@ -210,7 +213,7 @@
     return `<details id="workload-image-schedules" class="workload-image-schedules" hidden>
       <summary>Hourly image checks <span id="workload-image-schedule-count"></span></summary>
       <div class="workload-image-schedule-body">
-        <p>Runwake checks public image tags hourly, even when this page is closed. Checks only report updates.</p>
+        <p>Runwake checks public image tags hourly, even when this page is closed. Turning on checks also resumes Runwake auto-updates for enrolled containers.</p>
         <div id="workload-image-schedule-rows"></div>
       </div>
     </details>`;
@@ -243,16 +246,17 @@
     </div>`;
   }
 
-  function visibleWorkloadImageScheduleConnections() {
+  function visibleWorkloadImageScheduleConnections(includeFocused = false) {
     return state.connections.filter(connection => directDockerConnection(connection)
-      && filterIncludes(state.filters.connection, connection.id)
-      && (!state.watchtowerConnectionID || connection.id === state.watchtowerConnectionID));
+      && ((includeFocused && connection.id === workloadImageScheduleFocusID)
+        || (filterIncludes(state.filters.connection, connection.id)
+          && (!state.watchtowerConnectionID || connection.id === state.watchtowerConnectionID))));
   }
 
   function updateWorkloadImageScheduleControls() {
     const disclosure = document.getElementById("workload-image-schedules");
     if (!disclosure) return;
-    const connections = visibleWorkloadImageScheduleConnections();
+    const connections = visibleWorkloadImageScheduleConnections(true);
     disclosure.hidden = !connections.length;
     if (!connections.length) return;
     const statuses = connections.map(connection => workloadImageSchedules.get(connection.id)?.status);
@@ -329,6 +333,12 @@
     try {
       status = await api(workloadImageSchedulePath(id), { method: "PUT", body: JSON.stringify({ enabled: !status.enabled }) });
       entry.loadError = false;
+      const autoUpdateEntry = workloadAutoUpdates.get(id);
+      if (autoUpdateEntry?.status) {
+        autoUpdateEntry.reading?.abort();
+        autoUpdateEntry.reading = null;
+        applyWorkloadAutoUpdateStatus(autoUpdateEntry, { ...autoUpdateEntry.status, schedule_enabled: status.enabled });
+      }
     } catch (error) {
       if (!(error instanceof AuthenticationRequired)) entry.saveError = true;
     } finally {
@@ -340,6 +350,7 @@
   function stopWorkloadImageSchedulePolling() {
     if (workloadImageSchedulePolling) clearInterval(workloadImageSchedulePolling.timer);
     workloadImageSchedulePolling = null;
+    workloadImageScheduleFocusID = "";
     for (const entry of workloadImageSchedules.values()) {
       entry.reading?.abort();
       entry.reading = null;

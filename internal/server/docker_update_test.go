@@ -89,3 +89,107 @@ func TestImageUpdateRequiresLiveIdentityManageAndConfirmation(t *testing.T) {
 		t.Fatal(w.Code, engine.restarted)
 	}
 }
+
+type manualPolicyResolver struct{ scheduleChecker }
+
+func (r *manualPolicyResolver) ResolveUpdate(_ context.Context, _ string, id imageregistry.Identity, tag, _ string) (string, string, error) {
+	candidate := strings.TrimSuffix(id.Reference, ":stable") + ":" + tag
+	return candidate, "sha256:" + strings.Repeat("d", 64), nil
+}
+
+func TestManualUpdateEnrollmentFollowsOnlyOriginalTag(t *testing.T) {
+	for _, tag := range []string{"stable", "v2"} {
+		t.Run(tag, func(t *testing.T) {
+			s, state, _, _ := newTestServer(t, "")
+			conn := model.Connection{ID: "host", Name: "host", Kind: model.ConnectionDocker, Mode: model.ModeDirect, AccessMode: model.AccessManage, Docker: &model.DockerConnection{Endpoint: "unix:///tmp/test.sock"}}
+			if err := state.SaveConnection(conn); err != nil {
+				t.Fatal(err)
+			}
+			oldID, newID := strings.Repeat("a", 64), strings.Repeat("b", 64)
+			ref, image := "nginx:stable", "sha256:"+strings.Repeat("1", 64)
+			engine := &autoEnrollmentTestProvider{ids: map[string]string{oldID: "web"}}
+			engine.live = imageregistry.Identity{Running: true, ObservedID: image, Reference: ref}
+			s.factory, s.registry = engine, &manualPolicyResolver{}
+			h := signedInHandler(t, s)
+			autoEnrollmentTestRequest(t, h, http.MethodPut, http.StatusOK, true, oldID)
+			body, err := json.Marshal(imageUpdateRequest{Confirmed: true, Reference: ref, ObservedID: image, Tag: tag, Config: "sha256:" + strings.Repeat("2", 64), Source: "registry"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/connections/host/docker/containers/"+oldID+"/update", strings.NewReader(string(body))))
+			if w.Code != http.StatusOK {
+				t.Fatal(w.Code, w.Body.String())
+			}
+			policy := autoEnrollmentTestRequest(t, h, http.MethodGet, http.StatusOK, false)
+			if tag == "stable" {
+				if len(policy.Enrolled) != 1 || policy.Enrolled[newID].Reference != ref {
+					t.Fatalf("policy did not transfer: %+v", policy.Enrolled)
+				}
+			} else if len(policy.Enrolled) != 0 || !strings.Contains(w.Body.String(), "tag changed") {
+				t.Fatalf("tag change should end enrollment: %+v %s", policy.Enrolled, w.Body)
+			}
+		})
+	}
+}
+
+type schedulerVerificationRuntime struct{ autoEnrollmentTestProvider }
+
+func (p *schedulerVerificationRuntime) ProviderFor(model.Connection) (provider.Provider, error) {
+	return p, nil
+}
+func (p *schedulerVerificationRuntime) AutoUpdateIdentity(context.Context, string) (imageregistry.Identity, string, error) {
+	return p.live, "web", nil
+}
+
+type changedRegistryTarget struct{ scheduleChecker }
+
+func (r *changedRegistryTarget) ResolveUpdate(_ context.Context, _ string, _ imageregistry.Identity, _, _ string) (string, string, error) {
+	return "nginx:v2", "sha256:" + strings.Repeat("d", 64), nil
+}
+
+func TestScheduledUpdatesRequireVerifiedSameTagAndFreshIdentity(t *testing.T) {
+	s, state, _, _ := newTestServer(t, "")
+	conn := model.Connection{ID: "host", Name: "host", Kind: model.ConnectionDocker, Mode: model.ModeDirect, AccessMode: model.AccessManage, Docker: &model.DockerConnection{Endpoint: "unix:///tmp/test.sock"}}
+	if err := state.SaveConnection(conn); err != nil {
+		t.Fatal(err)
+	}
+	conn, _ = state.GetConnection(conn.ID)
+	oldID := strings.Repeat("a", 64)
+	image := "sha256:" + strings.Repeat("1", 64)
+	engine := &schedulerVerificationRuntime{}
+	engine.ids = map[string]string{oldID: "web"}
+	engine.live = imageregistry.Identity{Running: true, ObservedID: image, Reference: "nginx:stable"}
+	s.factory, s.registry = engine, &changedRegistryTarget{}
+	h := signedInHandler(t, s)
+	autoEnrollmentTestRequest(t, h, http.MethodPut, http.StatusOK, true, oldID)
+	target := "sha256:" + strings.Repeat("2", 64)
+	result := imageregistry.Result{Status: "current", Source: "registry", ObservedID: image, Reference: engine.live.Reference, NewerTag: "v2", NewerTagImageID: target}
+	apply := func() {
+		s.applyScheduledImageUpdates(context.Background(), conn, map[string]imageregistry.Result{oldID: result})
+	}
+	apply()
+	policy := autoEnrollmentTestRequest(t, h, http.MethodGet, http.StatusOK, false)
+	if policy.Enrolled[oldID].LastAttemptAt != nil {
+		t.Fatal("newer tag triggered automatic update attempt")
+	}
+	result.Status, result.RegistryID = "update_available", target
+	result.Source = "local_tag"
+	apply()
+	policy = autoEnrollmentTestRequest(t, h, http.MethodGet, http.StatusOK, false)
+	if policy.Enrolled[oldID].LastAttemptAt != nil {
+		t.Fatal("local image triggered automatic update attempt")
+	}
+	result.Source = "registry"
+	apply()
+	policy = autoEnrollmentTestRequest(t, h, http.MethodGet, http.StatusOK, false)
+	if policy.Enrolled[oldID].Status != "failed" || !strings.Contains(policy.Enrolled[oldID].Detail, "registry target changed") {
+		t.Fatal(policy.Enrolled)
+	}
+	engine.live.ObservedID = "sha256:" + strings.Repeat("f", 64)
+	apply()
+	policy = autoEnrollmentTestRequest(t, h, http.MethodGet, http.StatusOK, false)
+	if len(engine.appliedTargets) != 0 || !strings.Contains(policy.Enrolled[oldID].Detail, "running image changed") {
+		t.Fatal(engine.appliedTargets, policy.Enrolled)
+	}
+}

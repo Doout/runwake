@@ -49,7 +49,7 @@ const context = vm.createContext({
   routeInfo: () => ({ path: "/workloads" }),
   toast: message => toasts.push(message),
 });
-for (const file of ["10-workloads", "11-workload-image-checks", "14-workload-image-updates"]) {
+for (const file of ["10-workloads", "11-workload-image-checks", "14-workload-image-updates", "15-workload-auto-updates"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "src/app", file + ".js"), "utf8"), context);
 }
 context.updateWorkloadView = () => {};

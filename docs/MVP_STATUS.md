@@ -38,7 +38,7 @@ Runwake focuses on live workload visibility and explicitly enabled Docker operat
 - current CPU, working-set memory, limits, network and block I/O, and process count from Docker stats;
 - read-only access by default, with an explicit per-connection opt-in for container start, stop, restart, and force-delete;
 - previewed start, stop, and restart of existing Compose project or service containers, with ordering from discovered in-scope dependencies;
-- optional per-host Watchtower worker with explicit container enrollment. The **Automatic updates** view shows observed configuration and lets a managed connection stop or start the worker;
+- optional per-host Watchtower worker with explicit container enrollment. The **Watchtower updates** view shows observed configuration and lets a managed connection stop or start the worker;
 
 ### Runtime behavior
 

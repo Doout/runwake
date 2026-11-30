@@ -24,7 +24,7 @@ Runwake checks running containers on that connection every hour while the server
 
 To opt in at server startup, set `RUNWAKE_ENABLE_IMAGE_CHECKS` to the exact ID of an existing Direct Docker connection. The standard Docker Compose configuration passes this variable through from the invoking environment. This initializes the schedule only when the connection has no saved setting. A saved setting, including **Turn off**, takes precedence. An ID that doesn't identify a Direct Docker connection logs a warning and startup continues. You can remove the variable after the first startup. Keep the Runwake data directory across restarts to retain the schedule and latest results.
 
-Hourly checks report available updates. Use **Update** to apply an individual update, or enroll containers in the automatic update worker to apply updates on its own schedule.
+Hourly checks report available updates for all running containers on the connection. Automatic replacement requires separate enrollment for each container.
 
 ## Update a container in Workloads
 
@@ -42,7 +42,23 @@ The update requires a supported Linux container with a verifiable image platform
 
 For externally managed Compose services, choosing a newer tag changes the running container. Update the image tag in the owning Compose file to keep that version on future deployments.
 
-## Configure a host
+## Enable Runwake auto-updates
+
+In **Workloads**, select up to 12 containers on one Direct Docker connection and open **Manage auto-updates…** from the selected count. For one container, use the same action in the row’s runtime actions menu. Review the listed containers and choose **Enable auto-updates**. Turn on **Hourly image checks** for that connection to let Runwake apply updates.
+
+On a connection with **Manage containers** enabled, Runwake processes enrolled containers one at a time after a scheduled check finds a verified new registry build of the configured tag. For example, an enrolled `app:2.5` can receive a new build of `2.5`. Choose a newer published tag or a build already on the Docker host through the manual **Update** action. Automatic replacement uses the same configuration preservation and rollback behavior as a manual update and can briefly interrupt service.
+
+Eligible containers must be running on a verifiable Linux platform and use a mutable Docker Hub or GHCR tag or a supported LinuxServer alias. Runwake also applies the manual replacement restrictions and excludes its own container, recognized Watchtower workers, and containers explicitly enabled for Watchtower. If Runwake detects another active Watchtower worker on the host, the container must have `com.centurylinklabs.watchtower.enable: "false"` to qualify. Runwake's scoped Watchtower template uses explicit enrollment labels, so it can update separate containers without that extra label.
+
+The **Runwake auto-updates** panel shows saved enrollments and the latest attempt when available. Turning off hourly checks or setting the connection to **View only** pauses saved enrollments. To opt out, open **Manage auto-updates…** and choose **Turn off auto-updates** for the listed enrolled containers. An update already underway can finish or roll back before you can change its enrollment.
+
+Runwake carries enrollment forward when its replacement keeps the same image reference. Switching to a newer tag in the manual **Update** dialog ends enrollment. Enroll the replacement to follow its new tag. If another tool replaces the container, use **Manage…** in **Runwake auto-updates** to remove the old enrollment, then enroll the replacement if you want it updated automatically.
+
+## External Watchtower worker
+
+Watchtower runs on the Docker host with its own schedule and container labels. Manage its enrollment through the owning Compose project.
+
+### Configure a host
 
 Install one worker on each Docker host where you want automatic updates. The worker follows each enrolled container's configured tag, pulls a new image when the digest changes, and replaces containers one at a time. It uses the host's Docker socket and continues on its own schedule while Runwake is offline. The standard Runwake installation starts zero workers.
 
@@ -58,7 +74,7 @@ Use a scope dedicated to this worker. Watchtower removes other Watchtower instan
 
 The default is one check every 24 hours, with a repeatable UTC offset derived from the host identifier. To check every six hours with checks spread across the first 30 minutes of each interval, run `scripts/configure-updates.sh lab-west 6 30 > updates.env` and reapply the worker. Supported intervals are 1, 2, 3, 4, 6, 8, 12 and 24 hours. Set the jitter window to zero to align checks to the beginning of the interval. The generated env file records the exact six-field UTC cron schedule.
 
-## Enroll a container
+### Enroll a container
 
 Add both labels to the service in its owning Compose project, then apply that project's normal deployment. Docker stores labels when it creates a container. Use the same image tag you want the worker to follow.
 
@@ -86,9 +102,9 @@ volumes:
 
 Test application-level data migrations separately. Services sharing another container's network namespace can lose connectivity when the owning container is replaced. Update those services together through their owning project.
 
-## Inspect, pause or remove
+### Inspect, pause or remove
 
-Open **Connections → Automatic updates** in Runwake to inspect the discovered worker and enrollment labels. On a connection that permits container changes, you can stop or start the worker. Setting a connection to read-only limits Runwake's controls. To suspend scheduled updates, stop the worker itself.
+Open **Connections → Watchtower updates** in Runwake to inspect the discovered worker and enrollment labels. On a connection that permits container changes, you can stop or start the worker. Setting a connection to read-only limits Runwake's controls. To suspend scheduled updates, stop the worker itself.
 
 ```sh
 docker compose --env-file updates.env -f deploy/compose.updates.yaml --profile updates logs --tail 100
@@ -98,7 +114,7 @@ docker compose --env-file updates.env -f deploy/compose.updates.yaml --profile u
 
 To withdraw one application, remove its enable label and reapply its project. To remove the worker, run the same Compose command with `down`. To roll back an application, first suspend its updates, then deploy its previous known-good digest from its owning project.
 
-## Verify the worker
+### Verify the worker
 
 Run `scripts/test-update-worker.sh` to check the default profile, required scope and staggered schedule. Run `scripts/test-update-worker.sh --dind` against a Docker development context to check a real registry tag change in a disposable nested Docker Engine. This test starts a privileged fixture, creates its own registry and removes the fixture and its anonymous volumes on exit.
 

@@ -76,9 +76,16 @@
       moreOptions.querySelector("summary").focus();
     });
     document.getElementById("workload-image-schedules")?.addEventListener("toggle", event => {
-      if (!event.currentTarget.open) return;
+      if (!event.currentTarget.open) {
+        workloadImageScheduleFocusID = "";
+        updateWorkloadImageScheduleControls();
+        return;
+      }
       updateWorkloadImageScheduleControls();
-      queueWorkloadImageScheduleReads(visibleWorkloadImageScheduleConnections(), true);
+      queueWorkloadImageScheduleReads(visibleWorkloadImageScheduleConnections(true), true);
+    });
+    document.getElementById("workload-auto-updates")?.addEventListener("toggle", event => {
+      if (event.currentTarget.open) updateWorkloadAutoUpdateControls();
     });
     const search = document.getElementById("workload-search");
     if (search) search.addEventListener("input", debounce(() => {

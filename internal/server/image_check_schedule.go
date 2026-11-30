@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"hash/fnv"
@@ -46,15 +44,7 @@ func directDocker(c model.Connection) bool {
 }
 
 func dockerTargetFingerprint(c model.Connection) string {
-	// Include all transport configuration. The schedule file contains only its hash.
-	target := struct {
-		Docker *model.DockerConnection
-		SSH    *model.SSHConnection
-		Proxy  *model.HTTPProxyConnection
-	}{c.Docker, c.SSH, c.HTTPProxy}
-	data, _ := json.Marshal(target)
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	return store.DockerTargetFingerprint(c)
 }
 
 func freshSchedule(c model.Connection, enabled bool) store.ImageCheckSchedule {
@@ -266,10 +256,11 @@ func (s *Server) runDueImageChecks(ctx context.Context, c model.Connection, now 
 
 	results, checkErr := s.scanImageChecks(runCtx, c)
 	s.imageSchedules.mu.Lock()
-	defer s.imageSchedules.mu.Unlock()
-	entry.cancelRun = nil
+
 	current, exists := s.state.GetConnection(c.ID)
 	if runCtx.Err() != nil || !exists || !current.UpdatedAt.Equal(c.UpdatedAt) {
+		entry.cancelRun = nil
+		s.imageSchedules.mu.Unlock()
 		return
 	}
 	finished := time.Now().UTC()
@@ -283,12 +274,14 @@ func (s *Server) runDueImageChecks(ctx context.Context, c model.Connection, now 
 	if checkErr != nil {
 		data.Error = checkErr.Error()
 	}
-	if err := s.state.SaveImageCheckSchedule(c.ID, data); err != nil {
-		s.logger.Error("could not persist hourly image checks", "connection", c.ID, "error", err)
+	saveErr := s.state.SaveImageCheckSchedule(c.ID, data)
+	if saveErr != nil {
+		s.logger.Error("could not persist hourly image checks", "connection", c.ID, "error", saveErr)
 		// Back off in memory even when persistence is temporarily unavailable.
 		data.Error = "Could not persist hourly image checks."
 	}
 	entry.state = data
+	s.imageSchedules.mu.Unlock()
 	updates := 0
 	for _, result := range results {
 		if result.Status == "update_available" || result.NewerTag != "" {
@@ -296,6 +289,14 @@ func (s *Server) runDueImageChecks(ctx context.Context, c model.Connection, now 
 		}
 	}
 	s.logger.Info("hourly image checks completed", "connection", c.ID, "checked", len(results), "updates", updates, "last_checked_at", finished, "next_check_at", next, "error", data.Error)
+	// Use only findings from this run. Persist observations before acting, and
+	// keep the run cancelable until all its enrolled updates have finished.
+	if saveErr == nil && c.CanManageDocker() {
+		s.applyScheduledImageUpdates(runCtx, c, results)
+	}
+	s.imageSchedules.mu.Lock()
+	entry.cancelRun = nil
+	s.imageSchedules.mu.Unlock()
 }
 
 func (s *Server) scanImageChecks(ctx context.Context, c model.Connection) (map[string]imageregistry.Result, error) {

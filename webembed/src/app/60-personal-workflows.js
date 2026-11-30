@@ -362,6 +362,14 @@
         const row = [...document.querySelectorAll(".workload-table [data-metric-key]")].find(item => item.dataset.metricKey === key);
         const update = row?.querySelector(".workload-update-button:not(:disabled)");
         (update || row?.querySelector(".workload-name") || document.getElementById("workload-search"))?.focus({ preventScroll: true });
+      } else if (returnTarget && routeInfo().path === "/workloads") {
+        const menuID = returnTarget.getAttribute("aria-controls");
+        if (menuID === "workload-selection-menu" || menuID?.startsWith("workload-actions-")) {
+          const trigger = document.getElementById(menuID)?.previousElementSibling;
+          (trigger || document.getElementById("workload-search"))?.focus({ preventScroll: true });
+        } else if (returnTarget.dataset.action === "manage-enrolled-auto-update") {
+          document.getElementById("workload-auto-updates")?.querySelector("summary")?.focus({ preventScroll: true });
+        }
       }
     });
   }

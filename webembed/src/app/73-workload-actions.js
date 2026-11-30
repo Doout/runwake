@@ -9,6 +9,10 @@
     "check-workload-images",
     "toggle-workload-image-schedule",
     "toggle-workload-image-updates",
+    "manage-selected-auto-updates",
+    "manage-container-auto-updates",
+    "manage-enrolled-auto-update",
+    "show-auto-update-hourly-checks",
     "load-workload-metrics",
     "show-workload-list",
     "toggle-running-workloads",
@@ -55,6 +59,14 @@
         case "toggle-workload-image-updates":
           state.workloadUpdatesScope = state.workloadUpdatesScope ? "" : workloadImageCheckFilterKey();
           updateWorkloadView(true);
+          break;
+        case "manage-selected-auto-updates":
+        case "manage-container-auto-updates":
+        case "manage-enrolled-auto-update":
+          showWorkloadAutoUpdateConfirmation(action, target);
+          break;
+        case "show-auto-update-hourly-checks":
+          showAutoUpdateHourlyChecks(target.dataset.connection);
           break;
         case "load-workload-metrics":
           loadWorkloadMetrics(state.workloadRenderID, state.filters.connection, true);

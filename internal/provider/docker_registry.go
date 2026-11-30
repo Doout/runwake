@@ -46,3 +46,19 @@ type DockerImageUpdater interface {
 func (p *dockerProvider) UpdateContainerImage(ctx context.Context, id string, target dockerapi.ImageUpdateTarget) (string, error) {
 	return p.client.UpdateContainerImage(ctx, id, target)
 }
+
+type DockerAutoUpdateInspector interface {
+	AutoUpdateIdentity(ctx context.Context, containerID string) (imageregistry.Identity, string, error)
+}
+
+type DockerAutoUpdateBatchInspector interface {
+	AutoUpdateIdentities(ctx context.Context, containerIDs []string) (map[string]dockerapi.AutoUpdateContainer, error)
+}
+
+func (p *dockerProvider) AutoUpdateIdentity(ctx context.Context, id string) (imageregistry.Identity, string, error) {
+	return p.client.AutoUpdateIdentity(ctx, id)
+}
+
+func (p *dockerProvider) AutoUpdateIdentities(ctx context.Context, ids []string) (map[string]dockerapi.AutoUpdateContainer, error) {
+	return p.client.AutoUpdateIdentities(ctx, ids)
+}

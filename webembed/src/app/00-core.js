@@ -382,6 +382,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     stopWorkloadStream();
     stopWorkloadImageCheck();
     stopWorkloadImageSchedulePolling();
+    stopWorkloadAutoUpdatePolling();
     stopTopologyLayout();
     stopResourceInventory();
     const route = routeInfo();

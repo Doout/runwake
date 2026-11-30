@@ -34,7 +34,7 @@ const context = vm.createContext({
   modalRoot: { querySelector() { return null; } },
   registerActionHandler(_domain, _actions, handler) { handleAction = handler; },
 });
-for (const file of ["10-workloads.js", "11-workload-image-checks.js", "12-workload-support.js", "14-workload-image-updates.js", "20-topology.js", "40-activity-shell.js", "60-personal-workflows.js", "70-runtime-dialogs.js", "73-workload-actions.js"]) {
+for (const file of ["10-workloads.js", "11-workload-image-checks.js", "12-workload-support.js", "14-workload-image-updates.js", "15-workload-auto-updates.js", "20-topology.js", "40-activity-shell.js", "60-personal-workflows.js", "70-runtime-dialogs.js", "73-workload-actions.js"]) {
   vm.runInContext(read(file), context);
 }
 context.showModal = markup => { modals.push(markup); };

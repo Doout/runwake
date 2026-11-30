@@ -73,6 +73,14 @@ func (s *Store) SaveConnection(c model.Connection) error {
 	}
 	c.UpdatedAt = now
 	previous, existed := s.connections[c.ID]
+	if existed && previous.Kind == model.ConnectionDocker &&
+		(previous.Kind != c.Kind || previous.Mode != c.Mode || DockerTargetFingerprint(previous) != DockerTargetFingerprint(c)) {
+		// A transport change must revoke the old opt-ins, including if the
+		// connection is pointed back at the previous target before the next scan.
+		if err := s.removeAutoUpdatePolicy(c.ID); err != nil {
+			return fmt.Errorf("revoke automatic update enrollments before retargeting: %w", err)
+		}
+	}
 	s.connections[c.ID] = cloneConnection(c)
 	if err := s.writeConnectionsLocked(); err != nil {
 		if existed {
@@ -96,6 +104,8 @@ func (s *Store) DeleteConnection(id string) error {
 		s.connections[id] = previous
 		return err
 	}
+	// A recreated connection has a new creation timestamp and cannot reuse the policy.
+	_ = s.removeAutoUpdatePolicy(id)
 	return nil
 }
 func (s *Store) ListSSHProfiles() []model.SSHProfile {
