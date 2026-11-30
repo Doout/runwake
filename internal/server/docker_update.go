@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
@@ -89,7 +90,81 @@ func (s *Server) handleDockerUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	result, failure := s.replaceDockerImage(r.Context(), conn, engine, id, req, nil)
+	verify, cancel := context.WithTimeout(r.Context(), 35*time.Second)
+	var item dockerapi.AutoUpdateContainer
+	var inspectErr error
+	if inspector, ok := engine.(provider.DockerManualUpdateInspector); ok {
+		item, inspectErr = inspector.ManualUpdateIdentity(verify, id)
+	} else {
+		item.Identity, inspectErr = engine.RegistryImageIdentity(verify, id)
+	}
+	cancel()
+	live := item.Identity
+	if inspectErr != nil || !live.Running || live.Reference != req.Reference || live.ObservedID != req.ObservedID {
+		writeError(w, http.StatusConflict, "The container or running image changed or could not be verified. Refresh the inventory.")
+		return
+	}
+	if req.Source == "local_tag" && req.Tag != configuredImageTag(live.Reference) {
+		writeError(w, http.StatusConflict, "The local tag differs from the configured image")
+		return
+	}
+	attempt := store.ScheduledUpdateAttempt{Trigger: store.UpdateTriggerManual, ContainerID: id, WorkloadName: item.Name, ComposeProject: item.ComposeProject,
+		Reference: live.Reference, PreviousDigest: live.ObservedID, PreviousDigestType: "docker_image_id", AttemptedDigest: req.Config, AttemptedDigestType: "oci_config_digest"}
+	if imageIDDigest.MatchString(live.ConfigID) {
+		attempt.PreviousDigest, attempt.PreviousDigestType = live.ConfigID, "oci_config_digest"
+	} else if imageIDDigest.MatchString(live.ManifestID) {
+		attempt.PreviousDigest, attempt.PreviousDigestType = live.ManifestID, "oci_manifest_digest"
+	}
+	if req.Source == "local_tag" && imageIDDigest.MatchString(live.ManifestID) {
+		attempt.AttemptedDigestType = "oci_manifest_digest"
+	}
+	// Resolve once and retain only a registry-verified reference in history.
+	var resolved *dockerapi.ImageUpdateTarget
+	var verificationFailure *updateFailure
+	if req.Source == "registry" {
+		if resolver, ok := s.registry.(imageUpdateResolver); ok {
+			select {
+			case s.registryChecks <- struct{}{}:
+				ctx, done := context.WithTimeout(r.Context(), 35*time.Second)
+				candidate, manifest, err := resolver.ResolveUpdate(ctx, conn.ID, live, req.Tag, req.Config)
+				done()
+				<-s.registryChecks
+				if err != nil {
+					verificationFailure = &updateFailure{status: http.StatusConflict, message: "The selected registry target changed or could not be verified for this platform. Check the image again."}
+				} else {
+					resolved = &dockerapi.ImageUpdateTarget{CandidateReference: candidate, ConfigID: req.Config, ManifestID: manifest}
+					if candidate != live.Reference {
+						attempt.AttemptedReference = candidate
+					}
+				}
+			default:
+				w.Header().Set("Retry-After", "2")
+				writeError(w, http.StatusTooManyRequests, "Image checks are busy")
+				return
+			}
+		} else {
+			writeError(w, http.StatusNotImplemented, "Registry update verification is unavailable")
+			return
+		}
+	}
+	attemptID, err := s.state.StartScheduledUpdateAttempt(conn, attempt)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not persist the update attempt. No replacement was started.")
+		return
+	}
+	var result imageUpdateResponse
+	failure := verificationFailure
+	if failure == nil {
+		result, failure = s.replaceDockerImage(r.Context(), conn, engine, id, req, &live, false, resolved)
+	}
+	if err := s.state.FinishScheduledUpdateAttempt(attemptID, updateCompletion(result, failure)); err != nil {
+		s.logger.Warn("could not finish manual update history", "connection", conn.ID, "container", id, "error", err)
+		if failure == nil {
+			result.Warning = strings.TrimSpace(result.Warning + " The update was applied, but its history could not be saved.")
+		} else {
+			failure.message += " The update history could not be saved."
+		}
+	}
 	if failure != nil {
 		if failure.status == http.StatusTooManyRequests {
 			w.Header().Set("Retry-After", "2")
@@ -101,12 +176,11 @@ func (s *Server) handleDockerUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 // The caller holds the endpoint mutation lock through verification, replacement and policy transfer.
-func (s *Server) replaceDockerImage(ctx context.Context, conn model.Connection, engine provider.DockerImageUpdater, id string, req imageUpdateRequest, verified *imageregistry.Identity) (imageUpdateResponse, *updateFailure) {
+func (s *Server) replaceDockerImage(ctx context.Context, conn model.Connection, engine provider.DockerImageUpdater, id string, req imageUpdateRequest, verified *imageregistry.Identity, automatic bool, resolved *dockerapi.ImageUpdateTarget) (imageUpdateResponse, *updateFailure) {
 	verify, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	var live imageregistry.Identity
 	var err error
-	automatic := verified != nil
 	if automatic {
 		live = *verified
 	} else {
@@ -115,25 +189,32 @@ func (s *Server) replaceDockerImage(ctx context.Context, conn model.Connection, 
 	if err != nil || !live.Running || live.Reference != req.Reference || live.ObservedID != req.ObservedID {
 		return imageUpdateResponse{}, &updateFailure{status: http.StatusConflict, message: "The container or running image changed or could not be verified. Refresh the inventory."}
 	}
+	if !automatic && verified != nil && (live.ConfigID != verified.ConfigID || live.ManifestID != verified.ManifestID || !reflect.DeepEqual(live.Platform, verified.Platform)) {
+		return imageUpdateResponse{}, &updateFailure{status: http.StatusConflict, message: "The container or running image changed or could not be verified. Refresh the inventory."}
+	}
 	target := dockerapi.ImageUpdateTarget{Reference: live.Reference, ObservedID: live.ObservedID, Platform: live.Platform, Source: req.Source, CandidateReference: live.Reference, Automatic: automatic}
 	if req.Source == "registry" {
-		resolver, ok := s.registry.(imageUpdateResolver)
-		if !ok {
-			return imageUpdateResponse{}, &updateFailure{status: http.StatusNotImplemented, message: "Registry update verification is unavailable"}
+		if resolved != nil {
+			target.CandidateReference, target.ConfigID, target.ManifestID = resolved.CandidateReference, resolved.ConfigID, resolved.ManifestID
+		} else {
+			resolver, ok := s.registry.(imageUpdateResolver)
+			if !ok {
+				return imageUpdateResponse{}, &updateFailure{status: http.StatusNotImplemented, message: "Registry update verification is unavailable"}
+			}
+			select {
+			case s.registryChecks <- struct{}{}:
+			default:
+				return imageUpdateResponse{}, &updateFailure{status: http.StatusTooManyRequests, message: "Image checks are busy"}
+			}
+			candidate, manifest, resolveErr := resolver.ResolveUpdate(verify, conn.ID, live, req.Tag, req.Config)
+			<-s.registryChecks
+			if resolveErr != nil || (automatic && (candidate != live.Reference || !imageIDDigest.MatchString(manifest))) {
+				return imageUpdateResponse{}, &updateFailure{status: http.StatusConflict, message: "The selected registry target changed or could not be verified for this platform. Check the image again."}
+			}
+			target.CandidateReference = candidate
+			target.ConfigID = req.Config
+			target.ManifestID = manifest
 		}
-		select {
-		case s.registryChecks <- struct{}{}:
-		default:
-			return imageUpdateResponse{}, &updateFailure{status: http.StatusTooManyRequests, message: "Image checks are busy"}
-		}
-		candidate, manifest, resolveErr := resolver.ResolveUpdate(verify, conn.ID, live, req.Tag, req.Config)
-		<-s.registryChecks
-		if resolveErr != nil || (automatic && (candidate != live.Reference || !imageIDDigest.MatchString(manifest))) {
-			return imageUpdateResponse{}, &updateFailure{status: http.StatusConflict, message: "The selected registry target changed or could not be verified for this platform. Check the image again."}
-		}
-		target.CandidateReference = candidate
-		target.ConfigID = req.Config
-		target.ManifestID = manifest
 	} else {
 		if automatic || req.Tag != configuredImageTag(live.Reference) {
 			return imageUpdateResponse{}, &updateFailure{status: http.StatusConflict, message: "The local tag differs from the configured image"}

@@ -118,12 +118,26 @@ func (s *Server) applyScheduledImageUpdate(ctx context.Context, c model.Connecti
 		failure = &updateFailure{message: inspectErr.Error(), historyDetail: "Could not verify automatic update eligibility."}
 	} else {
 		req := imageUpdateRequest{Reference: finding.Reference, ObservedID: finding.ObservedID, Tag: configuredImageTag(finding.Reference), Config: finding.RegistryID, Source: "registry"}
-		response, failure = s.replaceDockerImage(ctx, c, engine, id, req, &item.Identity)
+		response, failure = s.replaceDockerImage(ctx, c, engine, id, req, &item.Identity, true, nil)
 	}
-	completion := store.ScheduledUpdateCompletion{Outcome: store.ScheduledUpdateUpdated, Detail: "Applied the verified build of the configured tag.", ReplacementContainerID: response.ContainerID}
+	completion := updateCompletion(response, failure)
 	currentID := response.ContainerID
 	if failure != nil {
 		currentID = id
+	}
+	finishErr := s.state.FinishScheduledUpdateAttempt(attemptID, completion)
+	policyStatus := "updated"
+	if failure != nil {
+		policyStatus = "failed"
+	}
+	policyErr := s.recordAutoUpdate(c, currentID, finding.Reference, policyStatus, completion.Detail)
+	s.logger.Info("automatic container update", "connection", c.ID, "container", id, "replacement", response.ContainerID, "status", completion.Outcome, "detail", completion.Detail)
+	return errors.Join(finishErr, policyErr)
+}
+
+func updateCompletion(response imageUpdateResponse, failure *updateFailure) store.ScheduledUpdateCompletion {
+	completion := store.ScheduledUpdateCompletion{Outcome: store.ScheduledUpdateUpdated, Detail: "Applied the verified image.", ReplacementContainerID: response.ContainerID}
+	if failure != nil {
 		completion.Outcome, completion.Detail = store.ScheduledUpdateFailed, failure.message
 		if failure.historyOutcome != "" {
 			completion.Outcome = failure.historyOutcome
@@ -134,14 +148,7 @@ func (s *Server) applyScheduledImageUpdate(ctx context.Context, c model.Connecti
 	} else if response.historyDetail != "" {
 		completion.Detail = response.historyDetail
 	}
-	finishErr := s.state.FinishScheduledUpdateAttempt(attemptID, completion)
-	policyStatus := "updated"
-	if failure != nil {
-		policyStatus = "failed"
-	}
-	policyErr := s.recordAutoUpdate(c, currentID, finding.Reference, policyStatus, completion.Detail)
-	s.logger.Info("automatic container update", "connection", c.ID, "container", id, "replacement", response.ContainerID, "status", completion.Outcome, "detail", completion.Detail)
-	return errors.Join(finishErr, policyErr)
+	return completion
 }
 
 func inspectScheduledUpdate(ctx context.Context, engine provider.DockerImageUpdater, id, enrolledProject string) (dockerapi.AutoUpdateContainer, error) {

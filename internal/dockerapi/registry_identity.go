@@ -3,9 +3,19 @@ package dockerapi
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/Doout/runwake/internal/imageregistry"
 )
+
+// ManualUpdateIdentity reads metadata without applying automatic enrollment rules.
+func (c *Client) ManualUpdateIdentity(ctx context.Context, id string) (AutoUpdateContainer, error) {
+	container, err := c.Inspect(ctx, id)
+	if err != nil || container.ID != id {
+		return AutoUpdateContainer{}, errors.New("could not verify the Docker container")
+	}
+	return AutoUpdateContainer{Identity: c.registryImageIdentity(ctx, container), Name: strings.TrimPrefix(container.Name, "/"), ComposeProject: container.Config.Labels["com.docker.compose.project"]}, nil
+}
 
 func (c *Client) CloseIdleConnections() { c.httpClient.CloseIdleConnections() }
 

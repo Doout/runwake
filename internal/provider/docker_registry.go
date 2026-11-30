@@ -43,6 +43,14 @@ type DockerImageUpdater interface {
 	UpdateContainerImage(ctx context.Context, containerID string, target dockerapi.ImageUpdateTarget) (string, error)
 }
 
+type DockerManualUpdateInspector interface {
+	ManualUpdateIdentity(ctx context.Context, containerID string) (dockerapi.AutoUpdateContainer, error)
+}
+
+func (p *dockerProvider) ManualUpdateIdentity(ctx context.Context, id string) (dockerapi.AutoUpdateContainer, error) {
+	return p.client.ManualUpdateIdentity(ctx, id)
+}
+
 func (p *dockerProvider) UpdateContainerImage(ctx context.Context, id string, target dockerapi.ImageUpdateTarget) (string, error) {
 	return p.client.UpdateContainerImage(ctx, id, target)
 }

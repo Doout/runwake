@@ -283,3 +283,143 @@ func TestScheduledUpdateRecordsDockerRecovery(t *testing.T) {
 		})
 	}
 }
+
+type manualHistoryRuntime struct {
+	imageUpdateEngine
+	apply func(dockerapi.ImageUpdateTarget) (string, error)
+}
+
+func (p *manualHistoryRuntime) ProviderFor(model.Connection) (provider.Provider, error) {
+	return p, nil
+}
+func (p *manualHistoryRuntime) ManualUpdateIdentity(context.Context, string) (dockerapi.AutoUpdateContainer, error) {
+	return dockerapi.AutoUpdateContainer{Identity: p.live, Name: "web", ComposeProject: "shop"}, nil
+}
+func (p *manualHistoryRuntime) UpdateContainerImage(_ context.Context, _ string, target dockerapi.ImageUpdateTarget) (string, error) {
+	return p.apply(target)
+}
+
+type manualFailureResolver struct{ scheduleChecker }
+
+func (*manualFailureResolver) ResolveUpdate(context.Context, string, imageregistry.Identity, string, string) (string, string, error) {
+	return "", "", errors.New("sensitive registry response")
+}
+
+func TestManualUpdateHistoryEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, tag          string
+		manifest, fail             bool
+		wantType, wantPreviousType string
+		status                     int
+	}{
+		{"registry changed tag", "registry", "v2", false, false, "oci_config_digest", "oci_config_digest", 200},
+		{"local classic", "local_tag", "stable", false, false, "oci_config_digest", "oci_config_digest", 200},
+		{"local manifest", "local_tag", "stable", true, false, "oci_manifest_digest", "oci_manifest_digest", 200},
+		{"registry verification failed", "registry", "v2", false, true, "oci_config_digest", "oci_config_digest", 409},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, state, _, _ := newTestServer(t, "")
+			conn := model.Connection{ID: "host", Name: "host", Kind: model.ConnectionDocker, Mode: model.ModeDirect, AccessMode: model.AccessManage, Docker: &model.DockerConnection{Endpoint: "unix:///tmp/manual-history.sock"}}
+			if err := state.SaveConnection(conn); err != nil {
+				t.Fatal(err)
+			}
+			id, replacement := strings.Repeat("a", 64), strings.Repeat("b", 64)
+			old, target := "sha256:"+strings.Repeat("1", 64), "sha256:"+strings.Repeat("2", 64)
+			identity := imageregistry.Identity{Running: true, Reference: "nginx:stable", ObservedID: old, ConfigID: old}
+			if tc.manifest {
+				identity.ConfigID = ""
+				identity.ManifestID = "sha256:" + strings.Repeat("3", 64)
+			}
+			runtime := &manualHistoryRuntime{imageUpdateEngine: imageUpdateEngine{live: identity}}
+			runtime.apply = func(_ dockerapi.ImageUpdateTarget) (string, error) {
+				page, err := state.ScheduledUpdateHistory(store.ScheduledUpdateHistoryQuery{ConnectionID: conn.ID})
+				if err != nil || len(page.Attempts) != 1 || page.Attempts[0].Outcome != store.ScheduledUpdateRunning {
+					t.Fatalf("not journaled before mutation: %+v %v", page, err)
+				}
+				return replacement, nil
+			}
+			s.factory, s.registry = runtime, &manualPolicyResolver{}
+			if tc.fail {
+				s.registry = &manualFailureResolver{}
+			}
+			h := signedInHandler(t, s)
+			body, _ := json.Marshal(imageUpdateRequest{Confirmed: true, Reference: identity.Reference, ObservedID: old, Tag: tc.tag, Config: target, Source: tc.source})
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/connections/host/docker/containers/"+id+"/update", strings.NewReader(string(body))))
+			if w.Code != tc.status {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			page, err := state.ScheduledUpdateHistory(store.ScheduledUpdateHistoryQuery{ConnectionID: conn.ID})
+			if err != nil || len(page.Attempts) != 1 {
+				t.Fatalf("history: %+v %v", page, err)
+			}
+			entry := page.Attempts[0]
+			if entry.Trigger != store.UpdateTriggerManual || entry.WorkloadName != "web" || entry.ComposeProject != "shop" || entry.ContainerID != id || entry.AttemptedDigest != target || entry.AttemptedDigestType != tc.wantType || entry.PreviousDigestType != tc.wantPreviousType {
+				t.Fatalf("entry: %+v", entry)
+			}
+			if tc.fail {
+				if entry.Outcome != store.ScheduledUpdateFailed || strings.Contains(entry.Detail, "sensitive") {
+					t.Fatal(entry)
+				}
+			} else if entry.Outcome != store.ScheduledUpdateUpdated || entry.ReplacementContainerID != replacement {
+				t.Fatal(entry)
+			}
+			if tc.tag == "v2" && !tc.fail && entry.AttemptedReference != "nginx:v2" {
+				t.Fatal(entry)
+			}
+			filtered, err := state.ScheduledUpdateHistory(store.ScheduledUpdateHistoryQuery{ConnectionID: conn.ID, FailuresOnly: true})
+			if err != nil || (len(filtered.Attempts) == 1) != tc.fail {
+				t.Fatalf("failure filter: %+v %v", filtered, err)
+			}
+			c, _ := state.GetConnection(conn.ID)
+			policies, err := s.autoUpdateEnrollments(c)
+			if err != nil || len(policies) != 0 {
+				t.Fatalf("unexpected enrollment: %+v %v", policies, err)
+			}
+		})
+	}
+}
+
+func TestManualUpdateRecoveryAndJournalFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		recovery       error
+		journalBlocked bool
+		outcome        store.ScheduledUpdateOutcome
+		status         int
+	}{
+		{"rolled back", &dockerapi.ImageUpdateRecoveryError{Cause: errors.New("sensitive"), Restored: true}, false, store.ScheduledUpdateRolledBack, 502},
+		{"incomplete", &dockerapi.ImageUpdateRecoveryError{Cause: errors.New("sensitive")}, false, store.ScheduledUpdateIncomplete, 502},
+		{"journal unavailable", nil, true, "", 500},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, state, _, _ := newTestServer(t, "")
+			conn := model.Connection{ID: "host", Kind: model.ConnectionDocker, Mode: model.ModeDirect, AccessMode: model.AccessManage, Docker: &model.DockerConnection{Endpoint: "unix:///tmp/manual-recovery.sock"}}
+			if err := state.SaveConnection(conn); err != nil {
+				t.Fatal(err)
+			}
+			id, old, target := strings.Repeat("a", 64), "sha256:"+strings.Repeat("1", 64), "sha256:"+strings.Repeat("2", 64)
+			runtime := &manualHistoryRuntime{imageUpdateEngine: imageUpdateEngine{live: imageregistry.Identity{Running: true, Reference: "nginx:stable", ObservedID: old, ConfigID: old}}}
+			called := false
+			runtime.apply = func(_ dockerapi.ImageUpdateTarget) (string, error) { called = true; return "", tc.recovery }
+			s.factory = runtime
+			if tc.journalBlocked {
+				if err := os.Mkdir(filepath.Join(state.Dir(), "scheduled-update-history.json"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			body, _ := json.Marshal(imageUpdateRequest{Confirmed: true, Reference: "nginx:stable", ObservedID: old, Tag: "stable", Config: target, Source: "local_tag"})
+			w := httptest.NewRecorder()
+			signedInHandler(t, s).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/connections/host/docker/containers/"+id+"/update", strings.NewReader(string(body))))
+			if w.Code != tc.status || called == tc.journalBlocked {
+				t.Fatalf("status %d, called %v: %s", w.Code, called, w.Body)
+			}
+			if !tc.journalBlocked {
+				page, err := state.ScheduledUpdateHistory(store.ScheduledUpdateHistoryQuery{ConnectionID: conn.ID, FailuresOnly: true})
+				if err != nil || len(page.Attempts) != 1 || page.Attempts[0].Outcome != tc.outcome || strings.Contains(page.Attempts[0].Detail, "sensitive") {
+					t.Fatalf("history %+v %v", page, err)
+				}
+			}
+		})
+	}
+}
