@@ -18,6 +18,50 @@
     return "After discovery";
   }
 
+  function workloadGroupMetrics(group) {
+    const cpu = { total: 0, samples: 0, latest: 0 };
+    const memory = { total: 0, samples: 0, latest: 0 };
+    if (state.metricErrors[group.connectionID]) return { cpu, memory };
+    for (const key of group.metricKeys) {
+      const metric = state.metrics.get(key);
+      if (!metric || metric.error) continue;
+      const timestamp = Date.parse(metric.timestamp) || 0;
+      const percent = metric.cpu_percent ?? (Number.isFinite(metric.cpu_cores) ? metric.cpu_cores * 100 : undefined);
+      addWorkloadGroupSample(cpu, percent, timestamp);
+      // Successful Docker stats omit memory_bytes when the measured usage is zero.
+      const bytes = metric.memory_bytes === undefined && metric.source === "docker-stats" ? 0 : metric.memory_bytes;
+      addWorkloadGroupSample(memory, bytes, timestamp);
+    }
+    return { cpu, memory };
+  }
+
+  function addWorkloadGroupSample(metric, value, timestamp) {
+    if (!Number.isFinite(value) || value < 0) return;
+    metric.total += value;
+    metric.samples++;
+    metric.latest = Math.max(metric.latest, timestamp);
+  }
+
+  function workloadGroupMetricCell(group, kind) {
+    const { total, samples, latest } = group.metrics[kind];
+    const count = group.metricKeys.length;
+    const label = kind === "cpu" ? "CPU" : "Memory";
+    const scope = group.project ? "for the Compose project" : "for standalone containers";
+    const partial = samples > 0 && samples < count;
+    const value = !samples ? "—" : kind === "cpu" ? formatCPU({ cpu_percent: total }) : total === 0 ? "0 B" : formatBytes(total);
+    const coverage = `${samples.toLocaleString()} of ${count.toLocaleString()} running containers sampled`;
+    const status = samples
+      ? `${coverage}${latest ? ` · Latest sample ${formatTime(latest, true)}` : ""}`
+      : state.metricErrors[group.connectionID] || workloadMetricPlaceholder();
+    const detail = `${label} total ${scope} · ${status}`;
+    return `<div class="workload-group-measure" title="${html(detail)}">
+      <span class="workload-group-measure-label" aria-hidden="true">${label} total</span>
+      <span class="metric-cell${samples ? "" : " missing"}" aria-hidden="true">${html(value)}</span>
+      ${partial ? '<span class="workload-group-measure-partial" aria-hidden="true">Partial</span>' : ""}
+      <span class="sr-only">${html(`${label} total ${scope}, ${samples ? value : "unavailable"}. ${status}`)}</span>
+    </div>`;
+  }
+
   function metricKey(item) {
     return [item.connection_id || "", item.namespace || "", item.kind || "", item.name || ""].join("|");
   }

@@ -438,7 +438,7 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .workload-virtual-spacer td { padding: 0; border: 0; }
 .workload-exited-header { position: sticky; bottom: 0; z-index: 1; }
 .workload-exited-header:has([aria-expanded="true"]) { top: 33px; }
-.workload-table .workload-running-header td, .workload-table .workload-exited-header td { padding: 0; border: 0; }
+.workload-table .workload-exited-header td { padding: 0; border: 0; }
 .workload-exited-toggle {
   display: flex;
   align-items: center;
@@ -454,10 +454,22 @@ details.disclosure[open] summary { margin-bottom: 16px; }
   font-size: var(--font-size-body);
   font-weight: 620;
 }
-.workload-running-bar { display: flex; align-items: stretch; height: 44px; background: var(--surface-header); border-block: 1px solid var(--border); }
-.workload-running-toggle { flex: 1; min-width: 0; min-height: 0; border: 0; }
-.workload-group-topology { display: inline-flex; align-items: center; padding-inline: 10px; color: var(--muted); font-size: var(--font-size-data); }
+.workload-table .workload-running-header td {
+  height: 44px;
+  padding-block: 0;
+  border-block: 1px solid var(--border);
+  background: var(--surface-header);
+}
+.workload-table .workload-running-header :is(.workload-running-summary, .workload-running-actions) { padding-inline: 0; }
+.workload-running-toggle { height: 42px; min-width: 0; min-height: 0; border: 0; }
+.workload-running-actions { text-align: end; }
+.workload-group-topology { display: inline-flex; align-items: center; min-height: 42px; padding-inline: 10px; color: var(--muted); font-size: var(--font-size-data); }
+.workload-table .workload-group-topology:focus-visible { outline-offset: -3px; }
 .workload-group-topology:hover { color: var(--accent); }
+.workload-table .workload-running-header :is(.workload-group-cpu, .workload-group-memory) { text-align: end; }
+.workload-group-measure { display: flex; flex-direction: column; align-items: flex-end; line-height: 15px; }
+.workload-group-measure-label { display: none; }
+.workload-group-measure-partial { color: var(--muted); font-size: var(--font-size-label); white-space: nowrap; }
 .workload-running-identity { display: flex; flex: 1; min-width: 0; align-items: baseline; gap: 9px; }
 .workload-running-name, .workload-running-connection { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .workload-running-connection { color: var(--muted); font-size: var(--font-size-data); font-weight: 500; margin-inline-start: auto; }

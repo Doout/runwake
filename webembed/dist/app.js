@@ -87,6 +87,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
 
   const WORKLOAD_STREAM_RENDER_MS = 100;
   const WORKLOAD_GROUP_HEIGHT = 44;
+  const WORKLOAD_GROUP_HEIGHT_NARROW = 84;
   const WORKLOAD_ROW_HEIGHT = 68;
   const WORKLOAD_ROW_HEIGHT_NARROW = 108;
   const WORKLOAD_OVERSCAN = 8;
@@ -987,9 +988,9 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         exited.push(item);
       } else if (item.platform === "docker" && lifecycle === "running") {
         const project = composeProjectName(item);
-        const key = JSON.stringify([item.connection_id, project]);
+        const key = workloadRunningGroupKey(item, project);
         if (!groups.has(key)) {
-          const group = { key, project, connection: item.connection || item.connection_id, items: [], updates: 0 };
+          const group = { key, project, connectionID: item.connection_id, connection: item.connection || item.connection_id, items: [], metricKeys: [], updates: 0 };
           groups.set(key, group);
           main.push({ group });
         }
@@ -999,6 +1000,14 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       } else {
         main.push({ item });
       }
+    }
+    if (groups.size) {
+      for (const item of state.workloads) {
+        if (item.platform !== "docker" || workloadLifecycleBucket(item) !== "running") continue;
+        const group = groups.get(workloadRunningGroupKey(item, composeProjectName(item)));
+        if (group) group.metricKeys.push(metricKey(item));
+      }
+      for (const group of groups.values()) group.metrics = workloadGroupMetrics(group);
     }
     const rows = [];
     const visible = [];
@@ -1263,6 +1272,15 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       const memory = row.querySelector("[data-metric-cell=memory]");
       if (cpu) cpu.innerHTML = metricCPUCell(metric);
       if (memory) memory.innerHTML = metricMemoryCell(metric);
+    });
+    for (const group of state.workloadRunningGroups.values()) group.metrics = workloadGroupMetrics(group);
+    document.querySelectorAll("[data-running-group]").forEach(row => {
+      const group = state.workloadRunningGroups.get(row.dataset.runningGroup);
+      if (!group) return;
+      const cpu = row.querySelector(".workload-group-cpu");
+      const memory = row.querySelector(".workload-group-memory");
+      cpu.innerHTML = workloadGroupMetricCell(group, "cpu");
+      memory.innerHTML = workloadGroupMetricCell(group, "memory");
     });
     const availability = document.getElementById("metrics-availability");
     if (availability) availability.innerHTML = metricsAvailability();
@@ -1532,7 +1550,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   function workloadPixelOffset(row, rowHeight) {
     // Each preceding row is either a workload or a shorter disclosure header.
     const items = workloadItemOffset(row);
-    return items * rowHeight + (row - items) * WORKLOAD_GROUP_HEIGHT;
+    const groupHeight = rowHeight === WORKLOAD_ROW_HEIGHT_NARROW ? WORKLOAD_GROUP_HEIGHT_NARROW : WORKLOAD_GROUP_HEIGHT;
+    return items * rowHeight + (row - items) * groupHeight;
   }
 
   function workloadRowAtOffset(offset, rowHeight) {
@@ -1552,20 +1571,30 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return count ? `${count.toLocaleString()} selected` : "";
   }
 
+  function workloadRunningGroupKey(item, project) {
+    return JSON.stringify([item.connection_id, project]);
+  }
+
   function workloadRunningHeader(group, index) {
     const open = !state.workloadCollapsedGroups.has(group.key);
     const title = group.project || "Standalone containers";
-    return `<tr class="workload-running-header" aria-rowindex="${index + 2}"><td colspan="6"><div class="workload-running-bar">
+    const visibleCount = group.items.length;
+    const runningCount = group.metricKeys.length;
+    const count = visibleCount < runningCount ? `${visibleCount.toLocaleString()} of ${runningCount.toLocaleString()}` : visibleCount.toLocaleString();
+    return `<tr class="workload-running-header" data-running-group="${html(group.key)}" aria-rowindex="${index + 2}">
+    <td colspan="3" class="workload-running-summary">
       <button type="button" class="workload-exited-toggle workload-running-toggle" data-action="toggle-running-workloads" data-group="${html(group.key)}" aria-expanded="${open}">
         <span class="workload-exited-chevron" aria-hidden="true"></span>
         <span class="workload-running-identity"><span class="workload-running-name" title="${html(title)}">${html(title)}</span>
           <span class="workload-running-connection" title="${html(group.connection)}">${html(group.connection)}</span></span>
-        <span class="workload-exited-count">${group.items.length.toLocaleString()} running</span>
+        <span class="workload-exited-count">${count} running</span>
         ${group.updates ? `<span class="workload-image-update" title="Running containers with a new build or a newer published tag">${group.updates.toLocaleString()} ${group.updates === 1 ? "update" : "updates"}</span>` : ""}
         <span class="workload-exited-selection">${open ? "" : workloadHiddenSelection(group.items)}</span>
       </button>
-      ${group.project ? `<a class="workload-group-topology" href="#/topology?${html(new URLSearchParams({connection_id: group.items[0].connection_id, project: group.project}).toString())}" aria-label="Open ${html(group.project)} topology">Topology</a>` : ""}
-    </div></td></tr>`;
+    </td>
+    <td class="workload-group-cpu">${workloadGroupMetricCell(group, "cpu")}</td>
+    <td class="workload-group-memory">${workloadGroupMetricCell(group, "memory")}</td>
+    <td class="workload-running-actions">${group.project ? `<a class="workload-group-topology" href="#/topology?${html(new URLSearchParams({connection_id: group.connectionID, project: group.project}).toString())}" aria-label="Open ${html(group.project)} topology">Topology</a>` : ""}</td></tr>`;
   }
 
   function workloadWindowRows(start, end, groupStart, groupEnd) {
@@ -2299,6 +2328,50 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     if (state.workloadMetricsDeferred) return "Not loaded";
     if (state.workloadMetricsLoaded) return "No sample";
     return "After discovery";
+  }
+
+  function workloadGroupMetrics(group) {
+    const cpu = { total: 0, samples: 0, latest: 0 };
+    const memory = { total: 0, samples: 0, latest: 0 };
+    if (state.metricErrors[group.connectionID]) return { cpu, memory };
+    for (const key of group.metricKeys) {
+      const metric = state.metrics.get(key);
+      if (!metric || metric.error) continue;
+      const timestamp = Date.parse(metric.timestamp) || 0;
+      const percent = metric.cpu_percent ?? (Number.isFinite(metric.cpu_cores) ? metric.cpu_cores * 100 : undefined);
+      addWorkloadGroupSample(cpu, percent, timestamp);
+      // Successful Docker stats omit memory_bytes when the measured usage is zero.
+      const bytes = metric.memory_bytes === undefined && metric.source === "docker-stats" ? 0 : metric.memory_bytes;
+      addWorkloadGroupSample(memory, bytes, timestamp);
+    }
+    return { cpu, memory };
+  }
+
+  function addWorkloadGroupSample(metric, value, timestamp) {
+    if (!Number.isFinite(value) || value < 0) return;
+    metric.total += value;
+    metric.samples++;
+    metric.latest = Math.max(metric.latest, timestamp);
+  }
+
+  function workloadGroupMetricCell(group, kind) {
+    const { total, samples, latest } = group.metrics[kind];
+    const count = group.metricKeys.length;
+    const label = kind === "cpu" ? "CPU" : "Memory";
+    const scope = group.project ? "for the Compose project" : "for standalone containers";
+    const partial = samples > 0 && samples < count;
+    const value = !samples ? "—" : kind === "cpu" ? formatCPU({ cpu_percent: total }) : total === 0 ? "0 B" : formatBytes(total);
+    const coverage = `${samples.toLocaleString()} of ${count.toLocaleString()} running containers sampled`;
+    const status = samples
+      ? `${coverage}${latest ? ` · Latest sample ${formatTime(latest, true)}` : ""}`
+      : state.metricErrors[group.connectionID] || workloadMetricPlaceholder();
+    const detail = `${label} total ${scope} · ${status}`;
+    return `<div class="workload-group-measure" title="${html(detail)}">
+      <span class="workload-group-measure-label" aria-hidden="true">${label} total</span>
+      <span class="metric-cell${samples ? "" : " missing"}" aria-hidden="true">${html(value)}</span>
+      ${partial ? '<span class="workload-group-measure-partial" aria-hidden="true">Partial</span>' : ""}
+      <span class="sr-only">${html(`${label} total ${scope}, ${samples ? value : "unavailable"}. ${status}`)}</span>
+    </div>`;
   }
 
   function metricKey(item) {

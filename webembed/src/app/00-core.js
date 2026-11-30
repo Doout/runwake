@@ -87,6 +87,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
 
   const WORKLOAD_STREAM_RENDER_MS = 100;
   const WORKLOAD_GROUP_HEIGHT = 44;
+  const WORKLOAD_GROUP_HEIGHT_NARROW = 84;
   const WORKLOAD_ROW_HEIGHT = 68;
   const WORKLOAD_ROW_HEIGHT_NARROW = 108;
   const WORKLOAD_OVERSCAN = 8;

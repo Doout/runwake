@@ -13,6 +13,8 @@ const state = {
   selectedWorkloads: new Set(),
   workloadSelectionAnchor: "",
   workloadViewVersion: 0,
+  metrics: new Map(),
+  metricErrors: {},
 };
 const notices = [];
 const routes = [];
@@ -24,12 +26,15 @@ const context = vm.createContext({
   navigation,
   WORKLOAD_SELECTION_LIMIT: 12,
   WORKLOAD_GROUP_HEIGHT: 44,
+  WORKLOAD_GROUP_HEIGHT_NARROW: 84,
+  WORKLOAD_ROW_HEIGHT_NARROW: 108,
   WORKLOAD_BULK_ACTION_LIMIT_MESSAGE: actionLimitMessage,
   URLSearchParams,
   toast(message) { notices.push(message); },
   navigate(route) { routes.push(route); },
   closeTopologyContextMenu() {},
   filterIncludes(values, value) { return !values.length || values.includes(value); },
+  formatTime(value) { return new Date(value).toISOString(); },
   html(value) { return value; },
   modalRoot: { querySelector() { return null; } },
   registerActionHandler(_domain, _actions, handler) { handleAction = handler; },
@@ -156,6 +161,7 @@ function checkGroupedSelectionAndOffsets() {
   const stopped = container("stopped", "alpha", "one", "exited");
   const pod = { connection_id: "cluster", platform: "kubernetes", kind: "Pod", name: "pod", state: "Running" };
   const items = [a, b, c, d, standalone, otherConnection, pod, stopped];
+  state.workloads = items;
   const names = () => Array.from(state.workloadViewItems, workload => workload.name);
   context.setWorkloadViewItems(items);
   assert.equal(state.workloadRunningGroups.size, 5, "projects are scoped to connections and standalone containers form a group");
@@ -192,7 +198,9 @@ function checkGroupedSelectionAndOffsets() {
   assert.equal(state.selectedWorkloads.has(context.metricKey(c)), false, "range selection skips collapsed rows");
   assert.equal(state.selectedWorkloads.has(context.metricKey(d)), true);
 
-  for (const height of [69, 104]) {
+  assert.equal(context.workloadPixelOffset(1, 68), 44);
+  assert.equal(context.workloadPixelOffset(1, 108), 84);
+  for (const height of [68, 108]) {
     for (let row = 0; row <= state.workloadRows.length; row++) {
       const offset = context.workloadPixelOffset(row, height);
       assert.equal(context.workloadRowAtOffset(offset, height), row, `virtual row ${row} at height ${height}`);
@@ -210,12 +218,76 @@ function checkGroupedSelectionAndOffsets() {
   const large = Array.from({ length: 1200 }, (_, index) => container(`large-${index}`, `project-${Math.floor(index / 200)}`));
   context.setWorkloadViewItems(large);
   assert.equal(state.workloadRows.length, 1206);
-  for (const height of [69, 104]) {
+  for (const height of [68, 108]) {
     for (const row of [0, 1, 200, 201, 500, 1000, 1205, 1206]) {
       assert.equal(context.workloadRowAtOffset(context.workloadPixelOffset(row, height), height), row, `large inventory row ${row}`);
     }
   }
   state.selectedWorkloads.clear();
+}
+
+function checkGroupMetrics() {
+  const container = (name, connection = "one", lifecycle = "running") => ({
+    ...item(name), connection_id: connection, state: lifecycle,
+    docker: { compose_project: "test-app" },
+  });
+  const web = container("web");
+  const worker = container("worker");
+  const database = container("database");
+  const stopped = container("stopped", "one", "exited");
+  const remote = container("remote", "two");
+  const firstTimestamp = "2026-11-30T10:00:01.000Z";
+  const lastTimestamp = "2026-11-30T10:00:02.000Z";
+  const sample = (workload, metric) => state.metrics.set(context.metricKey(workload), { timestamp: firstTimestamp, ...metric });
+  state.workloads = [web, worker, database, stopped, remote];
+  state.filters.search = "web";
+  sample(web, { cpu_percent: 150, memory_bytes: 128 * 1024 * 1024 });
+  sample(worker, { cpu_cores: 0.25, source: "docker-stats", timestamp: lastTimestamp });
+  sample(database, { cpu_percent: 0, memory_bytes: null, timestamp: lastTimestamp });
+  sample(stopped, { cpu_percent: 50, memory_bytes: 512 * 1024 * 1024 });
+  sample(remote, { cpu_percent: 25, memory_bytes: 512 * 1024 * 1024 });
+  context.setWorkloadViewItems(context.filteredWorkloads());
+
+  const groupKey = JSON.stringify(["one", "test-app"]);
+  const project = () => state.workloadRunningGroups.get(groupKey);
+  const header = () => context.workloadRunningHeader(project(), 0);
+  assert.equal(project().items.length, 1);
+  assert.equal(project().metrics.cpu.total, 175);
+  assert.equal(project().metrics.cpu.samples, 3);
+  assert.equal(project().metrics.memory.total, 128 * 1024 * 1024);
+  assert.equal(project().metrics.memory.samples, 2);
+  assert.match(header(), /175\.0%/);
+  assert.match(header(), /1 of 3 running</);
+  assert.match(header(), /128 MiB/);
+  assert.match(header(), /2 of 3 running containers sampled · Latest sample 2026-11-30T10:00:02\.000Z/);
+  assert.match(header(), /class="workload-group-measure-partial"[^>]*>Partial</);
+  state.workloadCollapsedGroups.add(groupKey);
+  context.setWorkloadViewItems(context.filteredWorkloads());
+  assert.equal(state.workloadViewItems.length, 0);
+  assert.match(header(), /175\.0%/, "collapsed and filtered groups retain the full project total");
+
+  const cells = { ".workload-group-cpu": {}, ".workload-group-memory": {} };
+  const querySelectorAll = context.document.querySelectorAll;
+  context.document.querySelectorAll = selector => selector === "[data-running-group]"
+    ? [{ dataset: { runningGroup: groupKey }, querySelector: cell => cells[cell] }]
+    : [];
+  state.metrics.clear();
+  sample(web, { cpu_percent: 0, memory_bytes: 0 });
+  sample(worker, { error: "stats request failed", cpu_percent: 100, memory_bytes: 1 });
+  context.refreshWorkloadMetrics();
+  assert.match(cells[".workload-group-cpu"].innerHTML, /0\.00%/);
+  assert.match(cells[".workload-group-memory"].innerHTML, /0 B/);
+  assert.match(cells[".workload-group-memory"].innerHTML, /1 of 3 running containers sampled/);
+  assert.match(header(), /0\.00%/, "a newly rendered window uses the refreshed totals");
+
+  state.metricErrors.one = "Metrics request failed";
+  context.refreshWorkloadMetrics();
+  assert.match(cells[".workload-group-cpu"].innerHTML, /unavailable\. Metrics request failed/);
+  assert.doesNotMatch(header(), /0 B/, "failed connections do not show old samples as current");
+  state.metricErrors = {};
+  state.metrics.clear();
+  context.document.querySelectorAll = querySelectorAll;
+  state.filters.search = "";
 }
 
 async function checkSelectionMenu() {
@@ -295,6 +367,7 @@ async function run() {
   await checkLifecycleOrder();
   checkExitedDisclosure();
   checkGroupedSelectionAndOffsets();
+  checkGroupMetrics();
   await checkSelectionMenu();
   show("abcde");
   select("e", true);
