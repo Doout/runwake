@@ -15,11 +15,12 @@ import (
 )
 
 type Store struct {
-	mu          sync.RWMutex
-	dir         string
-	connections map[string]model.Connection
-	sshProfiles map[string]model.SSHProfile
-	settings    model.Settings
+	mu               sync.RWMutex
+	dir              string
+	connections      map[string]model.Connection
+	sshProfiles      map[string]model.SSHProfile
+	settings         model.Settings
+	scheduledUpdates scheduledUpdateJournal
 }
 
 func Open(dir string, defaults model.Settings) (*Store, error) {

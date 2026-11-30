@@ -126,6 +126,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PUT /api/v1/connections/{id}/docker/image-check-schedule", s.handleImageCheckSchedule)
 	api.HandleFunc("GET /api/v1/connections/{id}/docker/auto-updates", s.handleAutoUpdates)
 	api.HandleFunc("PUT /api/v1/connections/{id}/docker/auto-updates", s.handleAutoUpdates)
+	api.HandleFunc("GET /api/v1/docker/update-history", s.handleScheduledUpdateHistory)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/check-image", s.handleDockerImageCheck)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/update", s.handleDockerUpdate)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/start", s.handleDockerContainerStart)
