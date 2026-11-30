@@ -1041,7 +1041,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   function filteredWorkloads() {
     const filters = state.filters;
     const needle = filters.search.toLowerCase();
-    return state.workloads.filter(item => {
+    const workloads = { running: [], other: [], terminal: [] };
+    for (const item of state.workloads) {
       const haystack = [
         item.name,
         item.kind,
@@ -1051,11 +1052,26 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         composeServiceName(item),
         ...(item.images || []),
       ].join(" ").toLowerCase();
-      return (!needle || haystack.includes(needle))
+      if ((!needle || haystack.includes(needle))
         && filterIncludes(filters.connection, item.connection_id)
         && filterIncludes(filters.namespace, item.namespace)
-        && (!filters.status || statusBucket(item) === filters.status);
-    });
+        && (!filters.status || statusBucket(item) === filters.status)) {
+        workloads[workloadLifecycleBucket(item)].push(item);
+      }
+    }
+    return workloads.running.concat(workloads.other, workloads.terminal);
+  }
+
+  function workloadLifecycleBucket(item) {
+    if (item.platform === "docker") {
+      const runtimeState = String(item.docker?.state || item.state || "").split(" · ", 1)[0].trim().toLowerCase();
+      if (runtimeState === "running") return "running";
+      if (runtimeState === "exited" || runtimeState === "dead") return "terminal";
+    } else if (item.kind === "Pod") {
+      if (item.state === "Running") return "running";
+      if (item.state === "Succeeded" || item.state === "Failed") return "terminal";
+    }
+    return "other";
   }
 
   function compareWorkloads(a, b) {

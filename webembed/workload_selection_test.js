@@ -8,6 +8,7 @@ const vm = require("node:vm");
 const read = file => fs.readFileSync(path.join(__dirname, "src/app", file), "utf8");
 const state = {
   connections: [{ id: "one", kind: "docker", mode: "direct", access_mode: "manage" }],
+  filters: { search: "", connection: [], namespace: [], status: "" },
   selectedWorkloads: new Set(),
   workloadSelectionAnchor: "",
   workloadViewVersion: 0,
@@ -25,11 +26,12 @@ const context = vm.createContext({
   toast(message) { notices.push(message); },
   navigate(route) { routes.push(route); },
   closeTopologyContextMenu() {},
+  filterIncludes(values, value) { return !values.length || values.includes(value); },
   html(value) { return value; },
   modalRoot: { querySelector() { return null; } },
   registerActionHandler(_domain, _actions, handler) { handleAction = handler; },
 });
-for (const file of ["10-workloads.js", "12-workload-support.js", "60-personal-workflows.js", "70-runtime-dialogs.js", "73-workload-actions.js"]) {
+for (const file of ["10-workloads.js", "12-workload-support.js", "20-topology.js", "60-personal-workflows.js", "70-runtime-dialogs.js", "73-workload-actions.js"]) {
   vm.runInContext(read(file), context);
 }
 context.showModal = markup => { modals.push(markup); };
@@ -50,7 +52,42 @@ const select = (name, checked, extend = false) => {
 };
 const assertSelected = names => assert.deepEqual([...state.selectedWorkloads].sort(), [...names].sort().map(key));
 
+async function checkLifecycleOrder() {
+  const stopped = { ...item("a"), state: "exited", docker: { state: "exited" } };
+  const recovering = { ...item("b"), state: "restarting" };
+  const unhealthy = { ...item("c"), state: "running · unhealthy", docker: { state: "running" } };
+  const paused = { ...item("d"), state: "paused" };
+  const dead = { ...item("e"), state: "dead", severity: "error" };
+  const healthy = { ...item("f"), state: "running · healthy" };
+  const created = { ...item("g"), state: "created" };
+  const pod = (name, phase) => ({ connection_id: "cluster", kind: "Pod", platform: "kubernetes", namespace: "dev", name, state: phase });
+  state.workloads = [stopped, recovering, unhealthy, paused, dead, healthy, created,
+    pod("h", "Failed"), pod("i", "Pending"), pod("j", "Running"), pod("k", "Succeeded")];
+  const showFiltered = () => {
+    context.setWorkloadViewItems(context.filteredWorkloads());
+    return Array.from(state.workloadViewItems, workload => workload.name).join("");
+  };
+
+  assert.equal(showFiltered(), "cfjbdgiaehk");
+  assert.equal(state.workloads.map(workload => workload.name).join(""), "abcdefghijk");
+  state.filters.status = "warn";
+  assert.equal(showFiltered(), "cbi");
+  state.filters.status = "";
+  state.filters.connection = ["one"];
+  assert.equal(showFiltered(), "cfbdgae");
+  select("f", true);
+  select("a", true, true);
+  assertSelected("abdfg");
+
+  stopped.state = "running";
+  stopped.docker.state = "running";
+  assert.equal(showFiltered(), "acfbdge");
+  await handleAction("clear-workload-selection", {});
+  state.filters.connection = [];
+}
+
 async function run() {
+  await checkLifecycleOrder();
   show("abcde");
   select("e", true);
   select("a", true);
