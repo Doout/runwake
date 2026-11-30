@@ -134,6 +134,7 @@
     const view = state.personal.views.find(item => item.id === viewID);
     if (!view) return toast("Saved view not found.", "error");
     if (view.kind === "workloads") {
+      state.workloadUpdatesScope = "";
       state.filters = { search: String(view.state?.filters?.search || ""), connection: filterValues(view.state?.filters?.connection), namespace: filterValues(view.state?.filters?.namespace), status: String(view.state?.filters?.status || "") };
       state.workloadBrowseMode = view.state?.browseMode || "auto";
       closeModal();

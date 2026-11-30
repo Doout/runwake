@@ -25,12 +25,12 @@ function setup(workloads, api, connections = [connection("local")]) {
     workloadImageCheckResults: new Map(), workloadImageCheck: null, workloadImageCheckSummary: null,
     selectedWorkloads: new Set(["existing-selection"]), workloadCollapsedGroups: new Set(["local|workers"]),
   };
-  const panel = {}, button = {}, status = {};
+  const panel = {}, button = {}, status = {}, updateFilter = {};
   const notices = [];
-  const elements = { "workload-image-check": panel, "check-workload-images": button, "workload-image-check-status": status };
+  const elements = { "workload-image-check": panel, "workload-image-update-filter": updateFilter, "check-workload-images": button, "workload-image-check-status": status };
   let handleAction;
   const context = vm.createContext({
-    state, api, AbortController, setTimeout, clearTimeout,
+    state, api, AbortController, setTimeout, clearTimeout, WORKLOAD_STREAM_RENDER_MS: 1,
     AuthenticationRequired: class extends Error {},
     document: { getElementById: id => elements[id] },
     filterIncludes: (values, value) => !values.length || values.includes(value),
@@ -46,7 +46,7 @@ function setup(workloads, api, connections = [connection("local")]) {
   }
   context.updateWorkloadView = () => {};
   const click = () => handleAction("check-workload-images", {});
-  return { context, state, panel, button, status, click, notices };
+  return { context, state, panel, button, status, click, notices, updateFilter, toggleUpdates: () => handleAction("toggle-workload-image-updates", {}) };
 }
 
 async function checkFilteredQueue() {
@@ -62,7 +62,7 @@ async function checkFilteredQueue() {
   const ignored = container(10, { name: "database", images: ["postgres:17"] });
   const all = [primary, duplicate, differentImage, platform, stopped, other, agent, unknownID1, unknownID2, ignored];
   const calls = [];
-  const { state, context, button, status, click } = setup(all, async (request, options) => {
+  const { state, context, button, status, click, updateFilter, toggleUpdates } = setup(all, async (request, options) => {
     assert.equal(options.method, "POST");
     assert(options.signal instanceof AbortSignal);
     const item = all.find(item => request.endsWith(`/${item.uid}/check-image`));
@@ -70,11 +70,12 @@ async function checkFilteredQueue() {
     calls.push(item.uid);
     if (item === unknownID1) return registry(item, "unknown", { detail: "This tag could not be checked." });
     if (item === unknownID2) throw new Error("Offline");
-    if (item === differentImage) return registry(item, "current");
+    if (item === differentImage) return registry(item, "current", { newer_tag: "v3" });
     return registry(item, "update_available");
   }, [connection("local"), connection("remote"), connection("agent", "agent")]);
   context.updateWorkloadImageCheckControls();
   assert.equal(button.disabled, true);
+  assert.equal(updateFilter.hidden, true);
   assert.match(status.textContent, /one Direct Docker connection/);
   await click();
   assert.deepEqual(calls, []);
@@ -89,7 +90,7 @@ async function checkFilteredQueue() {
   await pending;
   assert.equal(button.textContent, "Check images");
   assert.deepEqual(calls, [primary, differentImage, platform, unknownID1, unknownID2].map(item => item.uid));
-  assert.match(status.textContent, /Checked 5 of 5 images on local · 2 with updates · 2 unavailable/);
+  assert.match(status.textContent, /Checked 5 of 5 images on local · 3 with updates · 2 unavailable/);
   assert.match(status.textContent, /Anonymous checks for public tags on Docker Hub and GitHub Container Registry \(GHCR\)/);
   assert.equal(context.workloadRegistryImageResult(duplicate).status, "update_available");
   assert.equal(context.workloadRegistryImageResult(differentImage).status, "current");
@@ -100,6 +101,16 @@ async function checkFilteredQueue() {
   assert.equal(context.workloadRegistryImageResult({ ...primary, state: "exited" }), null);
   assert.deepEqual([...state.selectedWorkloads], ["existing-selection"]);
   assert.deepEqual([...state.workloadCollapsedGroups], ["local|workers"]);
+  assert.equal(updateFilter.hidden, false);
+  await toggleUpdates();
+  context.updateWorkloadImageCheckControls();
+  assert.equal(updateFilter.textContent, "Show all workloads");
+  const matches = context.filteredWorkloads();
+  assert.deepEqual(Array.from(context.workloadImageUpdateView(matches), item => item.uid),
+    [primary, duplicate, differentImage, platform].map(item => item.uid));
+  assert.equal(context.workloadImageCheckScope(matches).groups.length, 5);
+  await toggleUpdates();
+  assert.equal(context.workloadImageUpdateView(matches), matches);
   state.workloads = [...state.workloads, container(11)];
   context.updateWorkloadImageCheckControls();
   assert.match(status.textContent, /Compare 5 images on local/);
@@ -178,9 +189,13 @@ async function checkFilterChangeAndRetention() {
     if (request.endsWith(`/${kept.uid}/check-image`)) return Promise.resolve(registry(kept, "update_available"));
     return new Promise(resolve => held.push({ resolve, signal }));
   });
+  let paints = 0;
+  context.updateWorkloadView = () => { paints++; };
   const initial = click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(context.workloadRegistryImageResult(kept).status, "update_available");
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert(paints > 0, "completed checks paint while another request is pending");
   assert.equal(held.length, 1);
   state.filters.search = "worker-1";
   context.updateWorkloadImageCheckControls();

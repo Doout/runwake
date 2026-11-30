@@ -64,6 +64,7 @@ type Result struct {
 	RunningID    string    `json:"running_id,omitempty"`
 	RegistryHost string    `json:"registry_host,omitempty"`
 	RegistryID   string    `json:"registry_id,omitempty"`
+	NewerTag     string    `json:"newer_tag,omitempty"`
 }
 type reference struct{ host, repo, tag string }
 
@@ -78,6 +79,13 @@ func parseReference(raw string) (reference, bool) {
 		switch first {
 		case "ghcr.io":
 			r.host = first
+		case "lscr.io":
+			// LinuxServer documents GHCR as the backend for its vanity domain.
+			image, ok := strings.CutPrefix(rest, "linuxserver/")
+			if !ok || strings.Contains(image, "/") {
+				return reference{}, false
+			}
+			r.host = "ghcr.io"
 		case "index.docker.io", "docker.io", "registry-1.docker.io":
 		default:
 			return reference{}, false
@@ -111,8 +119,8 @@ type resolved struct {
 	config, manifest string
 	platformVerified bool
 }
-type entry struct {
-	value resolved
+type entry[T any] struct {
+	value T
 	err   error
 	at    time.Time
 	ready chan struct{}
@@ -125,14 +133,20 @@ type cacheKey struct {
 type Checker struct {
 	client   *http.Client
 	mu       sync.Mutex
-	entries  map[cacheKey]*entry
+	entries  map[cacheKey]*entry[resolved]
+	versions map[reference]*entry[releaseTags]
 	cooldown map[string]time.Time
 }
 
 func New() *Checker {
 	// Do not forward authorization, consult registry-supplied realms, or follow
 	// manifest/blob redirects. Registry and token hosts are selected locally.
-	return &Checker{client: &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, entries: make(map[cacheKey]*entry), cooldown: make(map[string]time.Time)}
+	return &Checker{
+		client:   &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		entries:  make(map[cacheKey]*entry[resolved]),
+		versions: make(map[reference]*entry[releaseTags]),
+		cooldown: make(map[string]time.Time),
+	}
 }
 func (c *Checker) Check(ctx context.Context, connection string, id Identity) Result {
 	result := Result{Source: "registry", Status: "unknown", CheckedAt: time.Now().UTC(), Reference: id.Reference, ObservedID: id.ObservedID}
@@ -142,13 +156,34 @@ func (c *Checker) Check(ctx context.Context, connection string, id Identity) Res
 		return result
 	}
 	if !ok {
-		result.Detail = "Registry checks support mutable public Docker Hub and GHCR tags."
+		result.Detail = "Registry checks support mutable public Docker Hub and GHCR tags, including LinuxServer's lscr.io aliases."
 		return result
 	}
 	result.RegistryHost = "docker.io"
 	if ref.host == "ghcr.io" {
 		result.RegistryHost = ref.host
 	}
+	// The exact-tag comparison takes priority within the request deadline.
+	token := sync.OnceValues(func() (string, error) { return c.pullToken(ctx, ref) })
+	result = c.compare(ctx, connection, id, ref, result, token)
+	if version, ok := parseReleaseTag(ref.tag); ok && ctx.Err() == nil {
+		repo := reference{host: ref.host, repo: ref.repo}
+		tags, _, err := cachedLookup(ctx, &c.mu, c.versions, repo, func() (releaseTags, error) {
+			return c.listReleases(ctx, repo, token)
+		})
+		result.NewerTag = tags.newer(version)
+		if result.NewerTag == "" && errors.Is(err, errTagPageLimit) {
+			if next := version.nextMajorAlias(); next != "" {
+				ref.tag = next
+				if _, _, err := c.lookup(ctx, connection, ref, id.Platform, token); err == nil {
+					result.NewerTag = next
+				}
+			}
+		}
+	}
+	return result
+}
+func (c *Checker) compare(ctx context.Context, connection string, id Identity, ref reference, result Result, token func() (string, error)) Result {
 	if (!digestPattern.MatchString(id.ConfigID) && !digestPattern.MatchString(id.ManifestID)) || id.Platform.OS == "" || id.Platform.Architecture == "" {
 		result.Detail = "Docker did not provide a verifiable running image and platform."
 		return result
@@ -156,7 +191,7 @@ func (c *Checker) Check(ctx context.Context, connection string, id Identity) Res
 	if digestPattern.MatchString(id.ConfigID) {
 		result.RunningID = id.ConfigID
 	}
-	target, at, err := c.lookup(ctx, connection, ref, id.Platform)
+	target, at, err := c.lookup(ctx, connection, ref, id.Platform, token)
 	result.CheckedAt = at
 	if err != nil {
 		result.Detail = "Could not verify the image because " + err.Error() + "."
@@ -169,7 +204,7 @@ func (c *Checker) Check(ctx context.Context, connection string, id Identity) Res
 			// On a containerd image store inspect.Image may be an index ID. Resolve
 			// the running platform manifest by its immutable digest in the same repo.
 			ref.tag = id.ManifestID
-			old, _, err := c.lookup(ctx, connection, ref, id.Platform)
+			old, _, err := c.lookup(ctx, connection, ref, id.Platform, token)
 			if err != nil || old.manifest != id.ManifestID {
 				result.Detail = "The running image configuration could not be verified."
 				return result
@@ -190,54 +225,58 @@ func (c *Checker) Check(ctx context.Context, connection string, id Identity) Res
 	result.RegistryID = target.config
 	return result
 }
-func (c *Checker) lookup(ctx context.Context, connection string, ref reference, p Platform) (resolved, time.Time, error) {
+func (c *Checker) lookup(ctx context.Context, connection string, ref reference, p Platform, token func() (string, error)) (resolved, time.Time, error) {
 	platform, _ := json.Marshal(p)
 	key := cacheKey{connection, ref, string(platform)}
+	return cachedLookup(ctx, &c.mu, c.entries, key, func() (resolved, error) { return c.fetch(ctx, ref, p, token) })
+}
+func cachedLookup[K comparable, T any](ctx context.Context, mu *sync.Mutex, entries map[K]*entry[T], key K, fetch func() (T, error)) (T, time.Time, error) {
+	var zero T
 	now := time.Now().UTC()
-	c.mu.Lock()
-	cached := c.entries[key]
+	mu.Lock()
+	cached := entries[key]
 	if cached != nil && (cached.ready != nil || now.Sub(cached.at) < cacheDuration(cached.err)) {
 		ready := cached.ready
-		c.mu.Unlock()
+		mu.Unlock()
 		if ready != nil {
 			select {
 			case <-ready:
 			case <-ctx.Done():
-				return resolved{}, now, errUnavailable
+				return zero, now, errUnavailable
 			}
 		}
 		return cached.value, cached.at, cached.err
 	}
-	if len(c.entries) >= maxEntries && cached == nil {
+	if len(entries) >= maxEntries && cached == nil {
 		// Evict a completed result. Active requests must remain coalesced.
-		var oldestKey cacheKey
-		var oldest *entry
-		for k, v := range c.entries {
+		var oldestKey K
+		var oldest *entry[T]
+		for k, v := range entries {
 			if v.ready == nil && (oldest == nil || v.at.Before(oldest.at)) {
 				oldestKey = k
 				oldest = v
 			}
 		}
 		if oldest == nil {
-			c.mu.Unlock()
-			return resolved{}, now, errUnavailable
+			mu.Unlock()
+			return zero, now, errUnavailable
 		}
-		delete(c.entries, oldestKey)
+		delete(entries, oldestKey)
 	}
-	current := &entry{ready: make(chan struct{})}
-	c.entries[key] = current
-	c.mu.Unlock()
-	value, err := c.fetch(ctx, ref, p)
-	c.mu.Lock()
+	current := &entry[T]{ready: make(chan struct{})}
+	entries[key] = current
+	mu.Unlock()
+	value, err := fetch()
+	mu.Lock()
 	current.value = value
 	current.err = err
 	current.at = time.Now().UTC()
 	close(current.ready)
 	current.ready = nil
 	if ctx.Err() != nil {
-		delete(c.entries, key)
+		delete(entries, key)
 	}
-	c.mu.Unlock()
+	mu.Unlock()
 	return value, current.at, err
 }
 func cacheDuration(err error) time.Duration {
@@ -246,10 +285,10 @@ func cacheDuration(err error) time.Duration {
 	}
 	return 2 * time.Minute
 }
-func (c *Checker) get(ctx context.Context, endpoint, token, accept string, limit int64) ([]byte, string, error) {
+func (c *Checker) get(ctx context.Context, endpoint, token, accept string, limit int64) ([]byte, http.Header, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, "", errUnavailable
+		return nil, nil, errUnavailable
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -265,11 +304,11 @@ func (c *Checker) get(ctx context.Context, endpoint, token, accept string, limit
 	limited := time.Now().Before(c.cooldown[host])
 	c.mu.Unlock()
 	if limited {
-		return nil, "", errRateLimit
+		return nil, nil, errRateLimit
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil, "", errUnavailable
+		return nil, nil, errUnavailable
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusTooManyRequests {
@@ -279,17 +318,16 @@ func (c *Checker) get(ctx context.Context, endpoint, token, accept string, limit
 			c.cooldown[host] = until
 		}
 		c.mu.Unlock()
-		return nil, "", errRateLimit
+		return nil, nil, errRateLimit
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", errUnavailable
+		return nil, nil, errUnavailable
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || int64(len(b)) > limit {
-		return nil, "", errUnavailable
+		return nil, nil, errUnavailable
 	}
-	media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	return b, media, nil
+	return b, resp.Header, nil
 }
 func retryAt(value string, now time.Time) time.Time {
 	delay := time.Minute
@@ -301,7 +339,7 @@ func retryAt(value string, now time.Time) time.Time {
 	return now.Add(max(time.Second, min(24*time.Hour, delay)))
 }
 func digest(b []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) }
-func (c *Checker) fetch(ctx context.Context, r reference, p Platform) (resolved, error) {
+func (c *Checker) pullToken(ctx context.Context, r reference) (string, error) {
 	authURL, service := "https://auth.docker.io/token", "registry.docker.io"
 	if r.host == "ghcr.io" {
 		authURL = "https://ghcr.io/token"
@@ -310,16 +348,23 @@ func (c *Checker) fetch(ctx context.Context, r reference, p Platform) (resolved,
 	query := url.Values{"scope": {"repository:" + r.repo + ":pull"}, "service": {service}}
 	b, _, err := c.get(ctx, authURL+"?"+query.Encode(), "", "", 64<<10)
 	if err != nil {
-		return resolved{}, err
+		return "", err
 	}
 	var auth struct{ Token string }
 	if json.Unmarshal(b, &auth) != nil || auth.Token == "" {
-		return resolved{}, errUnavailable
+		return "", errUnavailable
+	}
+	return auth.Token, nil
+}
+func (c *Checker) fetch(ctx context.Context, r reference, p Platform, pullToken func() (string, error)) (resolved, error) {
+	token, err := pullToken()
+	if err != nil {
+		return resolved{}, err
 	}
 	base := "https://" + r.host + "/v2/" + r.repo
 	fetchManifest := func(pointer string) (manifest, string, error) {
 		var m manifest
-		b, media, readErr := c.get(ctx, base+"/manifests/"+pointer, auth.Token, strings.Join([]string{ociIndex, dockerIndex, ociManifest, dockerManifest}, ","), 2<<20)
+		b, header, readErr := c.get(ctx, base+"/manifests/"+pointer, token, strings.Join([]string{ociIndex, dockerIndex, ociManifest, dockerManifest}, ","), 2<<20)
 		if readErr != nil {
 			return m, "", readErr
 		}
@@ -328,7 +373,7 @@ func (c *Checker) fetch(ctx context.Context, r reference, p Platform) (resolved,
 			return m, "", errUnavailable
 		}
 		if m.MediaType == "" {
-			m.MediaType = media
+			m.MediaType, _, _ = mime.ParseMediaType(header.Get("Content-Type"))
 		}
 		return m, hash, nil
 	}
@@ -364,7 +409,7 @@ func (c *Checker) fetch(ctx context.Context, r reference, p Platform) (resolved,
 	if !verified && !digestPattern.MatchString(r.tag) {
 		// A lone manifest has no platform descriptor. Match the small config blob
 		// when served directly; a registry requiring a redirect stays unverified.
-		b, _, err := c.get(ctx, base+"/blobs/"+m.Config.Digest, auth.Token, "", 1<<20)
+		b, _, err := c.get(ctx, base+"/blobs/"+m.Config.Digest, token, "", 1<<20)
 		var platform Platform
 		verified = err == nil && digest(b) == m.Config.Digest && json.Unmarshal(b, &platform) == nil && p.matches(platform)
 	}

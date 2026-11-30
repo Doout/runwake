@@ -60,6 +60,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     workloadImageCheck: null,
     workloadImageCheckResults: new Map(),
     workloadImageCheckSummary: null,
+    workloadUpdatesScope: "",
     watchtowerConnectionID: "",
     activityRenderID: 0,
     topologyRenderID: 0,

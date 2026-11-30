@@ -23,19 +23,21 @@
     const imageComparison = imageUpdate ? "At workload discovery, the local tag pointed to a different image on this Docker host."
       : isContainer ? "No local image change evidence available." : "";
     const registryCheck = workloadRegistryImageResult(workload);
+    const registryStatus = workloadRegistryStatus(workload, registryCheck);
     const registryComparison = registryCheck?.status === "update_available"
-      ? "Update available. The tag pointed to a different image for this container’s platform."
-      : registryCheck?.status === "current" ? "The tag matched the running image for this container’s platform."
-        : registryCheck?.detail;
+      ? "New build. The configured tag pointed to a different image for this container’s platform."
+      : registryCheck?.status === "current" ? "Tag current. The configured tag matched the running image for this container’s platform."
+        : [registryStatus, registryCheck?.detail].filter(Boolean).join(". ");
     const registrySource = registryCheck?.registry_host
       || (registryCheck?.source === "registry" && registryCheck.status !== "unknown" ? "Public registry" : "");
     const runtime = overviewFacts("Runtime", [
-      ["Image", workload.images],
+      ["Image", isContainer ? workloadImageReference(workload).reference : workload.images],
       ["Image comparison", imageComparison],
       ["Local tag", imageUpdate?.reference],
       ["Container image ID", imageUpdate?.running_id],
       ["Local tag image ID", imageUpdate?.available_id],
       ["Registry check", registryComparison],
+      ["Newer published tag", registryCheck?.newer_tag],
       ["Registry source", registrySource],
       ["Checked", overviewTime(registryCheck?.checked_at)],
       ["Running image config ID", registryCheck?.running_id],

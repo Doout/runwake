@@ -93,7 +93,8 @@
     pruneWorkloadImageCheckResults();
     const filters = state.filters;
     const namespaces = [...new Set(state.workloads.map(item => item.namespace).filter(Boolean))].sort();
-    const filtered = filteredWorkloads();
+    const matches = filteredWorkloads();
+    const filtered = workloadImageUpdateView(matches);
     setWorkloadViewItems(filtered);
     if (state.workloadReturnScope !== JSON.stringify([filters, state.workloadBrowseMode, state.watchtowerConnectionID])) state.workloadWindowScrollTop = 0;
     const body = `
@@ -123,6 +124,7 @@
           <div id="workload-image-check" class="workload-image-check">
             <button type="button" id="check-workload-images" class="btn small" data-action="check-workload-images" aria-describedby="workload-image-check-status">Check images</button>
             <span id="workload-image-check-status" role="status" aria-live="polite"></span>
+            <button type="button" id="workload-image-update-filter" class="btn small ghost" data-action="toggle-workload-image-updates" hidden>Show updates</button>
           </div>
           ` : ""}
         <span id="workload-selection-announcement" class="sr-only" role="status" aria-live="polite"></span><div id="workload-content">${workloadContent(filtered)}</div>
@@ -131,7 +133,7 @@
     rememberWorkloadSelectionMarkup();
     bindWorkloadControls();
     updateNamespaceOptions();
-    updateWorkloadImageCheckControls(filtered);
+    updateWorkloadImageCheckControls(matches);
   }
 
   function savedWorkloadViews() {
@@ -422,7 +424,7 @@
 
   function setWorkloadViewItems(items) {
     const { search, connection, namespace, status } = state.filters;
-    const scope = JSON.stringify([search, connection, namespace, status]);
+    const scope = JSON.stringify([search, connection, namespace, status, state.workloadUpdatesScope]);
     if (state.workloadExitedScope !== scope) {
       state.workloadExitedScope = scope;
       state.workloadCollapsedGroups = new Set();
@@ -445,7 +447,7 @@
         }
         const group = groups.get(key);
         group.items.push(item);
-        if (state.workloadImageCheckResults?.size && workloadRegistryImageResult(item)?.status === "update_available") group.updates++;
+        if (state.workloadImageCheckResults?.size && hasRegistryImageUpdate(workloadRegistryImageResult(item))) group.updates++;
       } else {
         main.push({ item });
       }
@@ -493,8 +495,9 @@
       return;
     }
     state.workloadViewPending = false;
-    const items = filteredWorkloads();
-    updateWorkloadImageCheckControls(items);
+    const matches = filteredWorkloads();
+    updateWorkloadImageCheckControls(matches);
+    const items = workloadImageUpdateView(matches);
     setWorkloadViewItems(items);
     const displayMode = workloadDisplayMode(items);
     const shouldShowTable = state.connections.length && state.workloads.length && items.length && displayMode === "list";
@@ -588,6 +591,7 @@
     const needle = filters.search.toLowerCase();
     const workloads = { running: [], other: [], terminal: [] };
     for (const item of state.workloads) {
+      const registry = needle && state.workloadImageCheckResults?.size ? workloadRegistryImageResult(item) : null;
       const haystack = [
         item.name,
         item.kind,
@@ -596,6 +600,8 @@
         composeProjectName(item),
         composeServiceName(item),
         ...(item.images || []),
+        registry?.newer_tag,
+        hasRegistryImageUpdate(registry) ? "image update" : "",
       ].join(" ").toLowerCase();
       if ((!needle || haystack.includes(needle))
         && filterIncludes(filters.connection, item.connection_id)
@@ -755,7 +761,7 @@
 
   function workloadDisplayMode(items) {
     if (!items.length) return "empty";
-    if (state.workloadBrowseMode === "list") return "list";
+    if (state.workloadBrowseMode === "list" || state.workloadUpdatesScope) return "list";
     if (state.filters.search || filterValues(state.filters.namespace).length) return "list";
     if (state.workloadRefreshing) return "overview";
     return items.length > WORKLOAD_OVERVIEW_THRESHOLD ? "overview" : "list";
@@ -921,7 +927,8 @@
     const metric = state.metrics.get(selectionKey);
     const overviewHref = `#/activity?${html(activityQuery(request, { view: "overview" }))}`;
     const scope = [];
-    if (project) {
+    const grouped = docker && workloadLifecycleBucket(item) === "running";
+    if (project && !grouped) {
       const target = encodeURIComponent(JSON.stringify({ connection_id: item.connection_id, project }));
       scope.push(`<button type="button" class="workload-project-link" title="Open ${html(project)} topology" aria-label="Open ${html(project)} topology" data-topology="${target}">${html(project)}</button>`);
     } else if (!docker) {
@@ -929,10 +936,16 @@
     }
     if (item.connection) scope.push(html(item.connection));
     const imageUpdate = workloadImageUpdate(item);
-    const registryUpdate = workloadRegistryImageResult(item)?.status === "update_available";
-    const imageStatus = registryUpdate
-      ? `<span class="workload-image-update" title="At the registry check, this tag pointed to a different image for this container’s platform">Update available</span>`
-      : imageUpdate ? `<span class="workload-image-update" title="At discovery, this tag pointed to a different image on this Docker host">Image differs</span>` : "";
+    const registry = workloadRegistryImageResult(item);
+    const status = workloadRegistryStatus(item, registry);
+    const { reference, tag } = workloadImageReference(item);
+    const release = registry?.newer_tag;
+    const imageReference = grouped && reference ? `<div class="workload-image-reference" title="${html(reference)}"><bdi>${html(reference)}</bdi></div>` : "";
+    const findings = [];
+    if (release) findings.push(`<span class="workload-image-update" title="Newer published tag: ${html(release)}">${html(tag)} → ${html(release)}</span>`);
+    if (status) findings.push(`<span class="${registry?.status === "update_available" ? "workload-image-update" : "workload-image-status"}" title="${html(registry?.detail || status)}">${html(status)}</span>`);
+    if (imageUpdate) findings.push('<span class="workload-image-update" title="At discovery, this tag pointed to a different image on this Docker host">Local tag differs</span>');
+    const secondary = imageReference || `<div class="workload-scope">${scope.join(' <span aria-hidden="true">/</span> ')}</div>`;
     const runtime = item.docker;
     const evidence = [];
     if (runtime?.oom_killed) evidence.push("OOM killed");
@@ -946,7 +959,7 @@
     const detail = evidence.join(" · ");
     return `<tr class="clickable" ${rowIndex >= 0 ? `aria-rowindex="${rowIndex + 2}"` : ""} data-workload="${encoded}" data-metric-key="${html(selectionKey)}">
       <td class="workload-select-cell"><label class="workload-select-control" title="Select ${html(item.name)}"><input type="checkbox" data-select-workload="${html(selectionKey)}" data-request="${encoded}" aria-label="Select ${html(item.name)}" ${state.selectedWorkloads.has(selectionKey) ? "checked" : ""}></label></td>
-      <td class="workload-identity"><a class="workload-name" href="${overviewHref}" aria-label="Open overview for ${html(item.name)}" title="${html(item.name)}">${workloadNameMarkup(workloadDisplayName(item, project))}</a><div class="workload-scope-line">${imageStatus}<div class="workload-scope">${scope.join(' <span aria-hidden="true">/</span> ')}</div></div></td>
+      <td class="workload-identity${grouped ? " workload-image-identity" : ""}"><a class="workload-name" href="${overviewHref}" aria-label="Open overview for ${html(item.name)}" title="${html(item.name)}">${workloadNameMarkup(workloadDisplayName(item, project))}</a>${secondary}${findings.length ? `<div class="workload-image-findings">${findings.join('<span aria-hidden="true"> · </span>')}</div>` : ""}</td>
       <td class="workload-state"><span class="workload-state-label ${statusBucket(item)}" title="${html([stateText, dockerWorkloadStateDetail(item)].filter(Boolean).join(" · "))}">${html(visibleState.charAt(0).toUpperCase() + visibleState.slice(1))}</span>${detail ? `<div class="cell-subtitle" title="${html(detail)}">${html(detail)}</div>` : ""}</td>
       <td data-metric-cell="cpu">${metricCPUCell(metric)}</td>
       <td data-metric-cell="memory">${metricMemoryCell(metric)}</td>
@@ -988,16 +1001,17 @@
   function workloadRunningHeader(group, index) {
     const open = !state.workloadCollapsedGroups.has(group.key);
     const title = group.project || "Standalone containers";
-    return `<tr class="workload-running-header" aria-rowindex="${index + 2}"><td colspan="6">
+    return `<tr class="workload-running-header" aria-rowindex="${index + 2}"><td colspan="6"><div class="workload-running-bar">
       <button type="button" class="workload-exited-toggle workload-running-toggle" data-action="toggle-running-workloads" data-group="${html(group.key)}" aria-expanded="${open}">
         <span class="workload-exited-chevron" aria-hidden="true"></span>
         <span class="workload-running-identity"><span class="workload-running-name" title="${html(title)}">${html(title)}</span>
           <span class="workload-running-connection" title="${html(group.connection)}">${html(group.connection)}</span></span>
         <span class="workload-exited-count">${group.items.length.toLocaleString()} running</span>
-        ${group.updates ? `<span class="workload-image-update" title="Running containers with a registry-confirmed image update">${group.updates.toLocaleString()} ${group.updates === 1 ? "update" : "updates"}</span>` : ""}
+        ${group.updates ? `<span class="workload-image-update" title="Running containers with a new build or a newer published tag">${group.updates.toLocaleString()} ${group.updates === 1 ? "update" : "updates"}</span>` : ""}
         <span class="workload-exited-selection">${open ? "" : workloadHiddenSelection(group.items)}</span>
       </button>
-    </td></tr>`;
+      ${group.project ? `<a class="workload-group-topology" href="#/topology?${html(new URLSearchParams({connection_id: group.items[0].connection_id, project: group.project}).toString())}" aria-label="Open ${html(group.project)} topology">Topology</a>` : ""}
+    </div></td></tr>`;
   }
 
   function workloadWindowRows(start, end, groupStart, groupEnd) {
@@ -1036,14 +1050,14 @@
     if (!state.workloadRunningGroups.has(key)) return;
     if (!state.workloadCollapsedGroups.delete(key)) state.workloadCollapsedGroups.add(key);
     button.focus({ preventScroll: true });
-    setWorkloadViewItems(filteredWorkloads());
+    setWorkloadViewItems(workloadImageUpdateView(filteredWorkloads()));
     updateWorkloadWindow(true);
   }
 
   function toggleExitedWorkloads(button) {
     state.workloadExitedOpen = !state.workloadExitedOpen;
     button.focus({ preventScroll: true });
-    setWorkloadViewItems(filteredWorkloads());
+    setWorkloadViewItems(workloadImageUpdateView(filteredWorkloads()));
     updateWorkloadWindow(true);
     if (!state.workloadExitedOpen || !state.workloadExitedItems.length) return;
     const viewport = document.getElementById("workload-table-scroll");
@@ -1063,6 +1077,7 @@
   }
 
   function workloadResultTotal(count) {
+    if (state.workloadUpdatesScope) return `${count.toLocaleString()} ${count === 1 ? "workload" : "workloads"} with updates`;
     const filters = state.filters;
     const filtered = Boolean(filters.search || filterValues(filters.connection).length || filterValues(filters.namespace).length || filters.status);
     return `${count.toLocaleString()} ${filtered ? (count === 1 ? "match" : "matches") : (count === 1 ? "workload" : "workloads")}`;
@@ -1193,9 +1208,10 @@
     const controlIndex = focusedRow ? [...focusedRow.querySelectorAll(controls)].indexOf(focused) : -1;
     body.innerHTML = workloadWindowRows(start, end, 0, state.workloadMainRowCount);
     exitedBody.innerHTML = workloadWindowRows(start, end, state.workloadMainRowCount, rowCount);
-    if (focused?.matches(".workload-running-toggle")) {
-      const toggle = [...body.querySelectorAll(".workload-running-toggle")].find(button => button.dataset.group === focused.dataset.group);
-      (toggle || viewport).focus({ preventScroll: true });
+    if (focused?.matches(".workload-running-toggle, .workload-group-topology")) {
+      const groupControl = [...body.querySelectorAll(".workload-running-toggle, .workload-group-topology")].find(control =>
+        focused.matches("a") ? control.matches("a") && control.href === focused.href : control.dataset.group === focused.dataset.group);
+      (groupControl || viewport).focus({ preventScroll: true });
     } else if (controlIndex >= 0) {
       const replacement = [...table.querySelectorAll("[data-metric-key]")].find(row => row.dataset.metricKey === focusedRow.dataset.metricKey);
       replacement?.querySelectorAll(controls)[controlIndex]?.focus({ preventScroll: true });

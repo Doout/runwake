@@ -4,9 +4,19 @@ Install one worker on each Docker host where you want automatic updates. The wor
 
 ## Check images in Workloads
 
-In **Workloads**, filter to one Direct Docker connection and choose **Check images**. This on-demand, read-only check compares running containers that match the current filters, including those in collapsed groups, with their configured tags on public Docker Hub or GitHub Container Registry (GHCR). Tags that Runwake cannot check, such as those on private registries, have an unknown result.
+In **Workloads**, filter to one Direct Docker connection and choose **Check images**. This on-demand, read-only check compares running containers that match the current filters, including those in collapsed groups, with their configured tags on public Docker Hub or GitHub Container Registry (GHCR). Runwake checks official `lscr.io/linuxserver/<image>` aliases through `ghcr.io/linuxserver/<image>`.
 
-**Image differs** means the tag pointed to a different image on the Docker host when Runwake discovered the container. **Update available** means the registry check confirmed that the configured tag points to a different image for the running container's platform. The results summary reports how many images were checked and how many have updates or could not be verified. Each running group shows the number of containers with a verified update when any are found.
+The check follows the configured tag, including `latest`. For stable numeric tags such as `2`, `2.5`, or `v2.5.1`, Runwake also looks for newer published tags with the same `v` prefix convention. It compares the version components both tags share. For example, `v2` can show `v2 → v3.1.0` because the major version increased. Tags whose first number has four or more digits, such as `20260805`, are compared only with tags whose first number has the same number of digits. If the registry listing is incomplete, Runwake can still show the configured tag result and any newer tag it found. To adopt a newer tag, update the container's deployment. The automatic update worker follows the configured tag.
+
+Workload rows show these image states.
+
+- **Not checked** means the row has no registry result yet.
+- **Tag current** means the configured registry tag matches the running image.
+- **New build** means the configured registry tag points to a different image for the running container's platform.
+- **Check unavailable** means Runwake couldn't verify the configured tag, for example on a private registry.
+- **Local tag differs** means discovery found that the tag pointed to a different image on the Docker host. This can appear alongside a registry result.
+
+The results summary counts checked images, including how many have updates or could not be verified. Running groups count each container with a new build or a newer published tag once. When updates are available, choose **Show updates** to see those containers. Choose **Show all workloads** to restore the list with your other filters still applied. You can also search for a specific tag.
 
 ## Configure a host
 

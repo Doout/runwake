@@ -20,11 +20,11 @@ It puts live logs, runtime events, and current CPU and memory usage in one inter
 
 Open a workload name for its **Overview**, which shows runtime details and the latest available resource sample. Choose **Logs** or **Metrics** for live evidence. The **Logs** link on each row goes straight to the log workbench.
 
-Running Docker containers appear in collapsible groups by Compose project, with a **Standalone containers** group for containers outside Compose on each connection. To compare the configured image tags of running containers that match your filters, choose **Check images** on a single Direct Docker connection. [Check Docker images](docs/container-updates.md#check-images-in-workloads)
+Running Docker containers appear in collapsible groups by Compose project, with a **Standalone containers** group for containers outside Compose on each connection. On a single Direct Docker connection, choose **Check images** to compare each matching running container with its configured image tag and look for newer published numeric version tags. [Check Docker images](docs/container-updates.md#check-images-in-workloads)
 
 In **Workloads**, use the row checkboxes to select individual workloads. Shift-click a checkbox to select or deselect the range from the last row you toggled individually. The range follows the current list order and includes both endpoints. With a checkbox focused, Shift+Space does the same.
 
-Open the selection menu from the count in the results header, then choose **Open merged logs** or **Clear selection**. Restart and delete are available when every selected workload is a managed Docker container. Bulk actions support up to 12 workloads at a time.
+Open the selection menu from the count in the results header. Choose **View logs** for one workload, **Open merged logs** for multiple workloads, or **Clear selection**. Restart and delete are available when every selected workload is a managed Docker container. Bulk actions support up to 12 workloads at a time.
 
 ## Quick start
 

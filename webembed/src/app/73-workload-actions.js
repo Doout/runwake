@@ -7,6 +7,7 @@
     "open-selected-logs",
     "refresh-workloads",
     "check-workload-images",
+    "toggle-workload-image-updates",
     "load-workload-metrics",
     "show-workload-list",
     "toggle-running-workloads",
@@ -47,6 +48,10 @@
         case "check-workload-images":
           await checkWorkloadImages();
           break;
+        case "toggle-workload-image-updates":
+          state.workloadUpdatesScope = state.workloadUpdatesScope ? "" : workloadImageCheckFilterKey();
+          updateWorkloadView(true);
+          break;
         case "load-workload-metrics":
           loadWorkloadMetrics(state.workloadRenderID, state.filters.connection, true);
           break;
@@ -68,6 +73,7 @@
           toggleExitedWorkloads(target);
           break;
         case "show-workload-overview":
+          state.workloadUpdatesScope = "";
           state.filters.search = "";
           state.filters.namespace = [];
           state.workloadBrowseMode = "auto";
@@ -83,6 +89,7 @@
           updateWorkloadView(true);
           break;
         case "clear-filters":
+          state.workloadUpdatesScope = "";
           state.filters = { search: "", connection: [], namespace: [], status: "" };
           state.workloadBrowseMode = "auto";
           if (state.watchtowerConnectionID) {

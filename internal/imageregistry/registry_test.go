@@ -39,7 +39,7 @@ func TestPlatformEvidenceAndCache(t *testing.T) {
 	old := imageManifest(running().ConfigID)
 	oldHash := digest([]byte(old))
 	known := platformEntry("linux", "amd64", hash)
-	tag := imageIndex(platformEntry("linux", "arm64", digest([]byte("other"))), known)
+	tag := imageIndex(platformEntry("linux", "arm64", digest([]byte("other"))), platformEntry("windows", "amd64", digest([]byte("windows"))), known)
 	var calls atomic.Int32
 	c.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
 		calls.Add(1)
@@ -133,6 +133,8 @@ func TestSingleManifestRequiresSamePlatformOrConfig(t *testing.T) {
 		switch r.URL.Path {
 		case "/token":
 			return response(200, `{"token":"test"}`), nil
+		case "/v2/org/tool/tags/list":
+			return response(200, `{"name":"org/tool","tags":["v1"]}`), nil
 		case "/v2/org/tool/manifests/v1":
 			return response(200, manifest), nil
 		case "/v2/org/tool/blobs/" + config:

@@ -55,7 +55,7 @@ async function run() {
     } },
   };
   const row = context.workloadRow(running);
-  assert.match(row, /class="workload-image-update"[^>]*>Image differs<\/span>/);
+  assert.match(row, /class="workload-image-update"[^>]*>Local tag differs<\/span>/);
   assert.match(row, /class="workload-scope">Production/);
   const comparison = context.workloadOverview(running, running);
   assert.match(comparison, /At workload discovery, the local tag pointed to a different image on this Docker host/);
@@ -64,6 +64,10 @@ async function run() {
   assert.match(comparison, /Local tag image ID<\/dt><dd><span>sha256:available/);
 
   const checkedContainer = { ...running, uid: "b".repeat(64), images: ["ghcr.io/app/queue:stable"] };
+  state.connections.push({ id: "docker", kind: "docker", mode: "direct" });
+  assert.match(context.workloadRow(checkedContainer), /ghcr.io\/app\/queue:stable/);
+  assert.match(context.workloadRow(checkedContainer), />Not checked</);
+  assert.match(context.workloadOverview(checkedContainer, checkedContainer), />Not checked</);
   const { key } = context.workloadImageCheckIdentity(checkedContainer);
   const registryResult = {
     status: "update_available", source: "registry", registry_host: "ghcr.io",
@@ -71,16 +75,21 @@ async function run() {
     running_id: "sha256:one", registry_id: "sha256:two",
   };
   state.workloadImageCheckResults = new Map([[key, { uids: new Set([checkedContainer.uid]), result: registryResult }]]);
-  assert.match(context.workloadRow(checkedContainer), />Update available<\/span>/);
-  assert.doesNotMatch(context.workloadRow({ ...checkedContainer, uid: "c".repeat(64) }), />Update available<\/span>/);
+  assert.match(context.workloadRow(checkedContainer), />New build<\/span>/);
+  assert.doesNotMatch(context.workloadRow({ ...checkedContainer, uid: "c".repeat(64) }), />New build<\/span>/);
   const checkedOverview = context.workloadOverview(checkedContainer, checkedContainer);
-  assert.match(checkedOverview, /Registry check<\/dt><dd><span>Update available/);
+  assert.match(checkedOverview, /Registry check<\/dt><dd><span>New build/);
   assert.match(checkedOverview, /Registry source<\/dt><dd><span>ghcr.io/);
   assert.match(checkedOverview, /Registry image config ID<\/dt><dd><span>sha256:two/);
   assert.match(checkedOverview, /On this Docker host|on this Docker host/);
+  registryResult.status = "current";
+  registryResult.newer_tag = "v3";
+  assert.match(context.workloadRow(checkedContainer), />Tag current</);
+  assert.match(context.workloadRow(checkedContainer), /stable → v3</);
+  assert.match(context.workloadOverview(checkedContainer, checkedContainer), /Newer published tag<\/dt><dd><span>v3</);
   registryResult.status = "unknown";
   registryResult.detail = "Registry check unavailable for this tag.";
-  assert.doesNotMatch(context.workloadRow(checkedContainer), />Update available<\/span>/);
+  assert.doesNotMatch(context.workloadRow(checkedContainer), />New build<\/span>/);
   assert.match(context.workloadOverview(checkedContainer, checkedContainer), /Registry check unavailable/);
 
   assert.match(context.workloadOverview(request, null), /not found/);

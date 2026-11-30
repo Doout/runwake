@@ -19,6 +19,29 @@
     return entry?.uids.has(identity.uid) ? entry.result : null;
   }
 
+  function hasRegistryImageUpdate(result) {
+    return Boolean(result?.newer_tag || result?.status === "update_available");
+  }
+
+  function workloadImageReference(item) {
+    const reference = item.images?.[0] || "";
+    if (!reference || /[@<>]/.test(reference) || /^(?:sha256:|[a-f0-9]{1,64}$)/i.test(reference)) return { reference, tag: "" };
+    const name = reference.slice(reference.lastIndexOf("/") + 1);
+    const delimiter = name.lastIndexOf(":");
+    return delimiter < 0 ? { reference: reference + ":latest", tag: "latest" }
+      : { reference, tag: name.slice(delimiter + 1) };
+  }
+
+  function workloadRegistryStatus(item, result) {
+    if (result?.status === "current") return "Tag current";
+    if (result?.status === "update_available") return "New build";
+    if (result) return "Check unavailable";
+    if (item.platform === "docker" && workloadLifecycleBucket(item) === "running"
+      && /^[a-f0-9]{64}$/i.test(item.uid || "")
+      && state.connections.some(connection => connection.id === item.connection_id && connection.kind === "docker" && connection.mode === "direct")) return "Not checked";
+    return "";
+  }
+
   function pruneWorkloadImageCheckResults() {
     const results = state.workloadImageCheckResults;
     if (!results?.size) return;
@@ -108,12 +131,22 @@
     return `${status}. ${WORKLOAD_IMAGE_CHECK_COVERAGE}`;
   }
 
+  function workloadImageUpdateView(items) {
+    if (!state.workloadUpdatesScope) return items;
+    if (state.workloadUpdatesScope !== workloadImageCheckFilterKey()) {
+      state.workloadUpdatesScope = "";
+      return items;
+    }
+    return items.filter(item => hasRegistryImageUpdate(workloadRegistryImageResult(item)));
+  }
+
   function updateWorkloadImageCheckControls(items) {
     const panel = document.getElementById("workload-image-check");
     if (!panel) return;
     cancelWorkloadImageCheckOnFilterChange();
     const active = state.workloadImageCheck;
-    const scope = active ? null : workloadImageCheckScope(items || filteredWorkloads());
+    const matches = active ? [] : items || filteredWorkloads();
+    const scope = active ? null : workloadImageCheckScope(matches);
     const status = active ? workloadImageCheckSummary(active)
       : idleWorkloadImageCheckStatus(scope, state.workloadImageCheckSummary);
     panel.hidden = !active && !scope.visible;
@@ -121,6 +154,13 @@
     button.disabled = !active && !scope.connection;
     const buttonText = active ? "Cancel check" : "Check images";
     if (button.textContent !== buttonText) button.textContent = buttonText;
+    const updateFilter = document.getElementById("workload-image-update-filter");
+    const showingUpdates = state.workloadUpdatesScope === workloadImageCheckFilterKey();
+    const canShowUpdates = !active && state.workloadImageCheckResults?.size
+      && matches.some(item => hasRegistryImageUpdate(workloadRegistryImageResult(item)));
+    updateFilter.hidden = !showingUpdates && !canShowUpdates;
+    const filterText = showingUpdates ? "Show all workloads" : "Show updates";
+    if (updateFilter.textContent !== filterText) updateFilter.textContent = filterText;
     const message = document.getElementById("workload-image-check-status");
     if (message.textContent !== status) message.textContent = status;
   }
@@ -143,6 +183,7 @@
   function clearWorkloadImageChecks() {
     stopWorkloadImageCheck();
     state.workloadImageCheckResults.clear();
+    state.workloadUpdatesScope = "";
     state.workloadImageCheckSummary = null;
   }
 
@@ -178,7 +219,10 @@
       if (check !== state.workloadImageCheck) return null;
       try {
         const result = await api(path, { method: "POST", signal: check.controller.signal });
-        if (result?.source === "registry" && result.status === "unknown") return result;
+        if (result?.source === "registry" && result.status === "unknown") {
+          if (!result.newer_tag || (result.reference === group.reference && result.observed_image_id === group.imageID)) return result;
+          break;
+        }
         if (result?.source === "registry" && result.reference === group.reference
           && (!group.imageID || result.observed_image_id === group.imageID)
           && result.running_id && result.registry_id
@@ -223,9 +267,10 @@
         if (!result || check !== state.workloadImageCheck) return;
         state.workloadImageCheckResults.set(group.key, { uids: group.uids, result });
         check.checked++;
-        if (result.status === "update_available") check.available++;
+        if (hasRegistryImageUpdate(result)) check.available++;
         if (result.status === "unknown") check.unavailable++;
         updateWorkloadImageCheckControls();
+        scheduleWorkloadView();
       }
     };
     await Promise.all(Array.from({ length: Math.min(check.groups.length, WORKLOAD_IMAGE_CHECK_CONCURRENCY) }, run));
