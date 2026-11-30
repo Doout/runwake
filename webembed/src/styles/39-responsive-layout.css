@@ -41,6 +41,11 @@
   .workload-image-check .btn.small { min-height: 44px; }
   .workload-image-schedules > summary { min-height: 44px; padding-block: 12px; }
   .workload-image-schedule-row .btn.small { min-height: 44px; }
+  .workload-update-history > summary, .update-history-digests > summary,
+  .update-history-controls :is(.field, .btn, label), .update-history-footer .btn,
+  a.update-history-logs { min-height: 44px; }
+  .update-history-digests > summary { padding-block: 12px; }
+  .update-history-controls .resource-picker { flex: 1 1 100%; }
   .workloads-page .search-wrap .field { min-height: 44px; font-size: var(--font-size-title); }
   .workload-filter-disclosure { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-header); display: block; }
   .workload-filter-disclosure > summary { min-height: 44px; padding: 0 12px; list-style: none; color: var(--text); display: flex; align-items: center; justify-content: space-between; gap: 14px; cursor: pointer; user-select: none; }

@@ -75,10 +75,13 @@
   }
 
   function workloadAutoUpdateDisclosure() {
-    return `<details id="workload-auto-updates" class="workload-image-schedules" hidden>
+    const historyOpen = state.route?.params?.get("update_history") === "1";
+    const hasDocker = state.connections.some(directDockerConnection);
+    return `<details id="workload-auto-updates" class="workload-image-schedules" ${historyOpen ? "open" : ""}>
       <summary>Runwake auto-updates <span data-auto-update-count></span></summary>
       <div class="workload-image-schedule-body">
-        <p>At hourly image checks, Runwake can replace enrolled containers when a new build of their current tag is available.</p>
+        ${workloadUpdateHistoryDisclosure(historyOpen)}
+        ${hasDocker ? "<p>At hourly image checks, Runwake can replace enrolled containers when a new build of their current tag is available.</p>" : ""}
         <div data-auto-update-rows></div>
       </div>
     </details>`;
@@ -129,15 +132,14 @@
     const disclosure = document.getElementById("workload-auto-updates");
     if (!disclosure) return;
     const connections = visibleWorkloadImageScheduleConnections();
-    disclosure.hidden = !connections.length;
-    if (!connections.length) return;
     const total = connections.reduce((sum, connection) => sum + Object.keys(workloadAutoUpdates.get(connection.id)?.status?.enrolled || {}).length, 0);
     const count = disclosure.querySelector("[data-auto-update-count]");
     const label = total ? `${total.toLocaleString()} enrolled` : "";
     if (count.textContent !== label) count.textContent = label;
     if (!disclosure.open) return;
     const rows = disclosure.querySelector("[data-auto-update-rows]");
-    const markup = connections.map(workloadAutoUpdateList).join("");
+    const markup = connections.length ? connections.map(workloadAutoUpdateList).join("")
+      : "<p>No Direct Docker connections in the current Workloads view.</p>";
     if (rows.dataset.markup === markup) return;
     const focused = rows.contains(document.activeElement) ? document.activeElement.dataset : null;
     rows.dataset.markup = markup;

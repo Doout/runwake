@@ -1,0 +1,149 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const state = {
+  route: { params: new URLSearchParams() },
+  connections: [{ id: "edge", name: "Edge", kind: "docker" }, { id: "cluster", name: "Cluster", kind: "kubernetes" }],
+};
+const location = { hash: "#/workloads" };
+const requests = [];
+let elements;
+
+function element(properties = {}) {
+  return {
+    addEventListener(type, listener) { this[type] = listener; },
+    setAttribute(key, value) { this[key] = value; },
+    classList: { toggle() {} },
+    focus() {},
+    ...properties,
+  };
+}
+
+function fixtures(open) {
+  const list = element({ parentElement: {}, innerHTML: "",
+    insertAdjacentHTML(_position, markup) { this.innerHTML += markup; },
+  });
+  const controls = new Map([
+    [".update-history-list", list],
+    ["[data-update-history-failures]", element()],
+    ["[data-update-history-notice]", element()],
+    ["[data-update-history-refresh]", element()],
+    ["[data-update-history-more]", element()],
+  ]);
+  elements = new Map([
+    ["workload-auto-updates", element({ open })],
+    ["workload-update-history", element({ open, isConnected: true, querySelector: selector => controls.get(selector) })],
+    ["update-history-connection", element()],
+  ]);
+  return { list, controls, disclosure: elements.get("workload-auto-updates"), section: elements.get("workload-update-history") };
+}
+
+const context = vm.createContext({
+  state, location, URLSearchParams, AbortController,
+  AuthenticationRequired: class extends Error {},
+  history: { replaceState(_state, _title, hash) { location.hash = hash; } },
+  document: { getElementById: id => elements.get(id) },
+  directDockerConnection: item => item.kind === "docker",
+  resourcePicker: (id, _label, _placeholder, options) => `<div id="${id}">${options.flat().join(" ")}</div>`,
+  resourceRelatedRoute: pathname => pathname,
+  activityQuery: values => new URLSearchParams(values).toString(),
+  formatTime: (timestamp, includeDate) => includeDate ? "Nov 29, 2026, 11:01:02 PM" : "11:01:02 PM",
+  html: value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
+  api: (url, options) => new Promise((resolve, reject) => {
+    requests.push({ query: new URLSearchParams(url.split("?")[1]), signal: options.signal, resolve, reject });
+  }),
+});
+
+for (const file of ["17-workload-update-history.js", "45-event-log-pivot.js"]) {
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "src", "app", file), "utf8"), context);
+}
+
+const digest = "sha256:" + "a".repeat(64);
+const attempt = { id: "attempt-1", workload_name: "api<primary>", container_id: "a".repeat(64), connection_id: "edge",
+  connection_name: "Edge", connection_current: true, compose_project: "production", reference: "nginx:stable",
+  previous_digest: digest, previous_digest_type: "docker_image_id", attempted_digest: "sha256:" + "b".repeat(64),
+  attempted_digest_type: "oci_config_digest", started_at: "2026-11-30T04:01:02Z", outcome: "rolled_back",
+  detail: "Readiness check failed <timeout>",
+};
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+async function test() {
+  const markup = context.workloadUpdateHistoryDisclosure(false);
+  assert.match(markup, /All connections.*Edge/);
+  assert.doesNotMatch(markup, /Cluster/);
+  const first = fixtures(false);
+  context.bindWorkloadUpdateHistory();
+  first.disclosure.open = true;
+  first.disclosure.toggle();
+  assert.equal(requests.length, 0, "opening enrollments does not fetch history");
+  first.section.open = true;
+  first.section.toggle();
+  assert.equal(location.hash, "#/workloads?update_history=1");
+  assert.equal(requests[0].query.has("connection_id"), false);
+  assert.equal(first.controls.get("[data-update-history-notice]").textContent, "Loading update history…");
+  requests[0].resolve({ attempts: [attempt], next_cursor: "older-1" });
+  await settle();
+  assert.match(first.list.innerHTML, /api&lt;primary>.*[\s\S]*Rolled back/);
+  assert.match(first.list.innerHTML, /Nov 29, 2026, 11:01:02 PM/);
+  assert.match(first.list.innerHTML, /Compose: production/);
+  assert.match(first.list.innerHTML, /Readiness check failed &lt;timeout>/);
+  assert.match(first.list.innerHTML, /Previous Docker image ID/);
+  assert.match(first.list.innerHTML, new RegExp(digest));
+  assert.match(first.list.innerHTML, /history_return=%2Fworkloads%3Fupdate_history%3D1/);
+
+  const more = first.controls.get("[data-update-history-more]");
+  more.click();
+  more.click();
+  assert.equal(requests.length, 2, "ignore duplicate load more while a page is pending");
+  assert.equal(requests[1].query.get("cursor"), "older-1");
+  requests[1].reject(new Error("network error"));
+  await settle();
+  assert.match(first.controls.get("[data-update-history-notice]").textContent, /Could not load more/);
+  assert.match(first.list.innerHTML, /api&lt;primary>/);
+  more.click();
+  requests[2].resolve({ attempts: [attempt, { ...attempt, id: "attempt-2", workload_name: "retired", connection_current: false, outcome: "interrupted" }] });
+  await settle();
+  assert.equal(first.list.innerHTML.match(/<li /g).length, 2, "append unseen attempts, without duplicating a retained page boundary");
+  assert.match(first.list.innerHTML, /Connection no longer current[\s\S]*Logs unavailable/);
+  assert.equal(more.hidden, true);
+
+  const returning = fixtures(true);
+  context.bindWorkloadUpdateHistory();
+  assert.equal(requests.length, 3, "returning from logs restores the loaded history page");
+  assert.match(returning.list.innerHTML, /retired/);
+  elements.get("update-history-connection").valuechange({ detail: { value: "connection:edge" } });
+  assert.equal(requests[3].query.get("connection_id"), "edge");
+  returning.controls.get("[data-update-history-failures]").change({ target: { checked: true } });
+  assert.equal(requests[3].signal.aborted, true);
+  assert.equal(requests[4].query.get("failures_only"), "true");
+  assert.equal(location.hash, "#/workloads?update_history=1&history_connection=edge&history_failures=1");
+  requests[3].resolve({ attempts: [attempt] });
+  requests[4].resolve({ attempts: [] });
+  await settle();
+  assert.equal(returning.list.parentElement.hidden, true);
+  assert.equal(returning.controls.get("[data-update-history-notice]").textContent, "No failed update attempts.");
+
+  returning.controls.get("[data-update-history-refresh]").click();
+  requests[5].resolve({ attempts: [attempt] });
+  await settle();
+  assert.match(returning.list.innerHTML, /history_return=%2Fworkloads%3Fupdate_history%3D1%26history_connection%3Dedge%26history_failures%3D1/);
+  returning.controls.get("[data-update-history-refresh]").click();
+  requests[6].reject(new Error("network error"));
+  await settle();
+  assert.match(returning.list.innerHTML, /api&lt;primary>/, "retain the last successful results if a refresh fails");
+  assert.match(returning.controls.get("[data-update-history-notice]").textContent, /Use Refresh history to try again/);
+  returning.section.open = false;
+  returning.section.toggle();
+  assert.equal(location.hash, "#/workloads");
+  console.log("Workload update history checks passed");
+}
+
+test().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

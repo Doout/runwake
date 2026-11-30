@@ -181,6 +181,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     if (response.status === 401) {
       state.authenticated = false;
       clearWorkloadImageChecks();
+      clearWorkloadUpdateHistory();
       void refreshAuth();
       throw new AuthenticationRequired("authentication required");
     }
@@ -384,6 +385,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     stopWorkloadImageCheck();
     stopWorkloadImageSchedulePolling();
     stopWorkloadAutoUpdatePolling();
+    stopWorkloadUpdateHistoryRequest();
     stopTopologyLayout();
     stopResourceInventory();
     const route = routeInfo();
@@ -440,12 +442,14 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     if (!response.ok) throw new Error("Could not sign out. Try again.");
     state.authenticated = false;
     clearWorkloadImageChecks();
+    clearWorkloadUpdateHistory();
     state.meta = null;
     await refreshAuth();
   }
 
   function renderLogin(status) {
     clearResourceInventory();
+    clearWorkloadUpdateHistory();
     stopActivityStream();
     stopMetricStream();
     stopWorkloadStream();

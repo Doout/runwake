@@ -54,6 +54,12 @@ The **Runwake auto-updates** panel shows saved enrollments and the latest attemp
 
 Runwake carries enrollment forward when its replacement keeps the same image reference. Switching to a newer tag in the manual **Update** dialog ends enrollment. Enroll the replacement to follow its new tag. If another tool replaces the container, use **Manage…** in **Runwake auto-updates** to remove the old enrollment, then enroll the replacement if you want it updated automatically.
 
+### Review update history
+
+Open **Workloads → Runwake auto-updates → Update history** to see scheduled replacement attempts, newest first. Filter by Docker connection or turn on **Failures only** to see failed, rolled-back, incomplete, and interrupted attempts. Each row shows the workload, local start time, image change, and outcome. Expand the image change for the full digests. **View logs** opens a bounded window around the attempt when the recorded container and its logs are still available.
+
+Runwake keeps the latest 1,000 attempts across all connections in its data directory. **All connections** includes past attempts for removed or repointed connections. Manual updates, image checks without a replacement attempt, and external Watchtower activity are outside this history.
+
 ## External Watchtower worker
 
 Watchtower runs on the Docker host with its own schedule and container labels. Manage its enrollment through the owning Compose project.

@@ -133,13 +133,14 @@
             <button type="button" id="workload-image-update-filter" class="btn small ghost" data-action="toggle-workload-image-updates" hidden>Show updates</button>
           </div>
           ${workloadImageScheduleDisclosure()}
-          ${workloadAutoUpdateDisclosure()}
           ` : ""}
+        ${workloadAutoUpdateDisclosure()}
         <span id="workload-selection-announcement" class="sr-only" role="status" aria-live="polite"></span><div id="workload-content">${workloadContent(filtered)}</div>
       </section>`;
     shell(body, "workloads");
     rememberWorkloadSelectionMarkup();
     bindWorkloadControls();
+    bindWorkloadUpdateHistory();
     updateNamespaceOptions();
     updateWorkloadImageCheckControls(matches);
     updateWorkloadAutoUpdateControls();
