@@ -1,96 +1,275 @@
 package server
 
 import (
+	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/Doout/runwake/internal/store"
 )
 
-const sessionCookie = "runwake_session"
+const (
+	sessionCookie = "runwake_session"
+	sessionTTL    = 30 * 24 * time.Hour
+	maxSessions   = 64
+)
 
-type auth struct {
-	token   string
-	session string
+type session struct {
+	ctx     context.Context
+	stop    context.CancelFunc
+	expires time.Time
 }
 
-func newAuth(token string) *auth {
-	a := &auth{token: token}
+type auth struct {
+	admin          *store.AdminStore
+	token          string
+	legacyCookie   string
+	passwordChecks chan struct{}
+	mu             sync.Mutex
+	sessions       map[[sha256.Size]byte]session
+}
+
+func newAuth(admin *store.AdminStore, token string) *auth {
+	a := &auth{admin: admin, token: token, passwordChecks: make(chan struct{}, 2), sessions: make(map[[sha256.Size]byte]session)}
 	if token != "" {
 		mac := hmac.New(sha256.New, []byte(token))
 		_, _ = mac.Write([]byte("runwake-session-v1"))
-		a.session = base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+		a.legacyCookie = base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	}
 	return a
 }
 
-func (a *auth) required() bool { return a.token != "" }
+func cookieValue(r *http.Request) string {
+	if cookie, err := r.Cookie(sessionCookie); err == nil {
+		return cookie.Value
+	}
+	return ""
+}
+
+func (a *auth) browserSession(r *http.Request) (session, bool) {
+	key := sha256.Sum256([]byte(cookieValue(r)))
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s, ok := a.sessions[key]
+	if ok && !time.Now().Before(s.expires) {
+		s.stop()
+		delete(a.sessions, key)
+		return session{}, false
+	}
+	return s, ok
+}
+
+func (a *auth) bearer(r *http.Request) bool {
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	return ok && strings.EqualFold(scheme, "bearer") && constantEqual(strings.TrimSpace(token), a.token)
+}
 
 func (a *auth) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !a.required() || a.authorized(r) {
-			next.ServeHTTP(w, r)
+		s, signedIn := a.browserSession(r)
+		if !signedIn && !a.bearer(r) {
+			writeError(w, http.StatusUnauthorized, "authentication required")
 			return
 		}
-		writeError(w, http.StatusUnauthorized, "authentication required")
+		configured, err := a.admin.Configured()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "administrator account unavailable")
+			return
+		}
+		if !configured {
+			writeError(w, http.StatusUnauthorized, "administrator setup required")
+			return
+		}
+		if signedIn {
+			ctx, cancel := context.WithDeadline(r.Context(), s.expires)
+			unsubscribe := context.AfterFunc(s.ctx, cancel) //nolint:contextcheck // Logout cancels the session independently of the request deadline.
+			defer unsubscribe()
+			defer cancel()
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 
-func (a *auth) authorized(r *http.Request) bool {
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		if constantEqual(cookie.Value, a.session) {
-			return true
-		}
+func (a *auth) status(w http.ResponseWriter, r *http.Request) {
+	configured, err := a.admin.Configured()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "administrator account unavailable")
+		return
 	}
-	header := strings.TrimSpace(r.Header.Get("Authorization"))
-	if strings.HasPrefix(strings.ToLower(header), "bearer ") {
-		return constantEqual(strings.TrimSpace(header[7:]), a.token)
+	_, signedIn := a.browserSession(r)
+	writeJSON(w, http.StatusOK, map[string]bool{
+		"setup_required":       !configured,
+		"setup_token_required": !configured && a.token != "" && !constantEqual(cookieValue(r), a.legacyCookie),
+		"authenticated":        configured && signedIn,
+	})
+}
+
+type credentials struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+func readAuthRequest(w http.ResponseWriter, r *http.Request, request any) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(request) != nil || decoder.Decode(new(any)) != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid authentication request")
+		return false
 	}
-	return false
+	return true
+}
+
+func (a *auth) acquirePasswordCheck(w http.ResponseWriter) bool {
+	select {
+	case a.passwordChecks <- struct{}{}:
+		return true
+	default:
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusTooManyRequests, "authentication is busy, try again shortly")
+		return false
+	}
+}
+
+func (a *auth) setup(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		credentials
+		Token string `json:"token"`
+	}
+	if !readAuthRequest(w, r, &request) {
+		return
+	}
+	configured, err := a.admin.Configured()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "administrator account unavailable")
+		return
+	}
+	if configured {
+		writeError(w, http.StatusConflict, "administrator already configured")
+		return
+	}
+	if a.token != "" && !constantEqual(request.Token, a.token) && !constantEqual(cookieValue(r), a.legacyCookie) {
+		writeError(w, http.StatusUnauthorized, "invalid setup token")
+		return
+	}
+	if !a.acquirePasswordCheck(w) {
+		return
+	}
+	defer func() { <-a.passwordChecks }()
+	switch err := a.admin.Create(request.Username, request.Password); {
+	case err == nil:
+		a.startSession(w, r)
+	case errors.Is(err, store.ErrAdminExists):
+		writeError(w, http.StatusConflict, "administrator already configured")
+	case errors.Is(err, store.ErrInvalidAdminCredentials):
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, "could not create administrator")
+	}
 }
 
 func (a *auth) login(w http.ResponseWriter, r *http.Request) {
-	if !a.required() {
-		w.WriteHeader(http.StatusNoContent)
+	var request credentials
+	if !readAuthRequest(w, r, &request) || !a.acquirePasswordCheck(w) {
 		return
 	}
-	var request struct {
-		Token string `json:"token"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&request); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid login request")
+	defer func() { <-a.passwordChecks }()
+	ok, err := a.admin.Authenticate(request.Username, request.Password)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "administrator account unavailable")
 		return
 	}
-	if !constantEqual(request.Token, a.token) {
-		writeError(w, http.StatusUnauthorized, "invalid access token")
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Local HTTP is supported; Secure is enabled whenever the request is HTTPS.
-		Name:     sessionCookie,
-		Value:    a.session,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   secure,
-		SameSite: http.SameSiteStrictMode,
-		MaxAge:   int((30 * 24 * time.Hour).Seconds()),
-	})
+	a.startSession(w, r)
+}
+
+func (a *auth) startSession(w http.ResponseWriter, r *http.Request) {
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not start session")
+		return
+	}
+	value := base64.RawURLEncoding.EncodeToString(secret[:])
+	expires := time.Now().Add(sessionTTL)
+	ctx, stop := context.WithCancel(context.Background())
+	a.mu.Lock()
+	a.revokeLocked(cookieValue(r))
+	if len(a.sessions) >= maxSessions {
+		var oldestKey [sha256.Size]byte
+		var oldest session
+		for key, current := range a.sessions {
+			if oldest.ctx == nil || current.expires.Before(oldest.expires) {
+				oldestKey, oldest = key, current
+			}
+		}
+		oldest.stop()
+		delete(a.sessions, oldestKey)
+	}
+	a.sessions[sha256.Sum256([]byte(value))] = session{ctx: ctx, stop: stop, expires: expires}
+	a.mu.Unlock()
+	setSessionCookie(w, r, value, int(sessionTTL.Seconds()))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *auth) revokeLocked(value string) {
+	key := sha256.Sum256([]byte(value))
+	if s, ok := a.sessions[key]; ok {
+		s.stop()
+		delete(a.sessions, key)
+	}
 }
 
 func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode, MaxAge: -1}) //nolint:gosec // Local HTTP is supported; Secure is enabled whenever the request is HTTPS.
+	a.mu.Lock()
+	a.revokeLocked(cookieValue(r))
+	a.mu.Unlock()
+	setSessionCookie(w, r, "", -1)
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func secureRequest(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+func setSessionCookie(w http.ResponseWriter, r *http.Request, value string, age int) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: value, Path: "/", HttpOnly: true, Secure: secureRequest(r), SameSite: http.SameSiteStrictMode, MaxAge: age}) //nolint:gosec // Local HTTP is supported. HTTPS sessions use Secure.
+}
+
 func constantEqual(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+	return b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+func sameOriginMutations(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store")
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+				site := r.Header.Get("Sec-Fetch-Site")
+				origin := r.Header.Get("Origin")
+				scheme := "http"
+				if secureRequest(r) {
+					scheme = "https"
+				}
+				if (site != "" && site != "same-origin" && site != "none") || (origin != "" && !strings.EqualFold(origin, scheme+"://"+r.Host)) {
+					writeError(w, http.StatusForbidden, "cross-origin request denied")
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }

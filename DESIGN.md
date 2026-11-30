@@ -226,6 +226,10 @@ Controls use compact 7px corners, working surfaces use 10px corners, and protect
 
 Dialogs have an accessible name, trap keyboard focus, make the application background inert, close with Escape, and return focus to the invoking control. Dialog content scrolls within the protected overlay while the page behind it remains fixed.
 
+### Administrator Access
+
+Use **Create administrator** for first-run setup and **Sign in** after the account exists. Put the password requirements beside the setup field and show **Existing access token** only when migration requires it. Keep submission errors with the form and make **Sign out** available in the navigation.
+
 ### Searchable Dropdowns / Comboboxes
 
 - **Trigger:** Match the field geometry and remain the same size while opening, searching, or changing selection. The selected value truncates in place and a restrained chevron communicates the overlay.

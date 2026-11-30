@@ -65,6 +65,8 @@ func main() {
 	running, err := core.Start(serverCtx, core.ServerConfig{
 		Listen:                "127.0.0.1:0",
 		DataDir:               core.DefaultDataDir(),
+		AuthToken:             os.Getenv("RUNWAKE_AUTH_TOKEN"),
+		SecretKey:             os.Getenv("RUNWAKE_SECRET_KEY"),
 		OpenBrowser:           false,
 		AutoConnectDocker:     true,
 		InvestigationsEnabled: environmentEnabled("RUNWAKE_ENABLE_INVESTIGATIONS"),

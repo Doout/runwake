@@ -89,6 +89,15 @@
 .login-card .brand { margin-bottom: 22px; padding: 0; }
 .login-card h1 { margin: 0 0 7px; font-size: var(--font-size-headline); }
 .login-card p { margin: 0 0 18px; color: var(--muted); line-height: 1.5; }
+.login-fields { display: grid; gap: 14px; margin-bottom: 20px; }
+.login-fields label { display: grid; gap: 6px; }
+.login-hint { margin-top: -9px; color: var(--muted); font-size: var(--font-size-data); line-height: 1.5; }
+.login-error { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--failure-border); border-radius: var(--radius-sm); color: var(--failure-text); line-height: 1.45; }
+.login-card .brand { display: flex; }
+@media (max-width: 650px) {
+  .login-card .brand span { display: inline; }
+  .login-card .field, .login-card .btn { min-height: 44px; }
+}
 
 .spacer-14 { height: 14px; }
 .full-width { width: 100%; }

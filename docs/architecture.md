@@ -28,11 +28,19 @@ runwake server
 - `internal/activity` — shared on-demand streams, bounded replay, and fan-out;
 - `internal/metrics` — current snapshot caching and selected-workload metric streams;
 - `internal/workloadcache` — replaceable workload-inventory cache boundary and in-memory adapter;
-- `internal/store` — atomic JSON state and AES-GCM encrypted blobs;
+- `internal/store` — atomic JSON state, AES-GCM encrypted blobs, and the administrator credential record;
 - `internal/server` — HTTP API, SSE, authentication, and embedded UI.
 
 Remote-agent packages remain in the repository for later development. Their UI,
 API routes, executables, and release artifacts are disabled in `0.1.x`.
+
+## Administrator access
+
+Startup can provision the single administrator before serving requests. An
+unconfigured server exposes browser setup and public health. Once setup
+completes, the server issues in-memory browser sessions after password sign-in
+and accepts an API bearer token if configured. An existing access token guards
+interactive setup during migration. [Administrator setup and migration](authentication.md)
 
 ## Provider interface
 

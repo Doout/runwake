@@ -34,6 +34,9 @@ Run a local hosted instance:
 ```
 
 The same Go core and embedded web interface back desktop and hosted modes.
+Complete the administrator setup screen on a new data directory or configure
+first-run provisioning before starting an unattended instance.
+[Administrator setup](authentication.md)
 
 Investigations are experimental and disabled by default. Enable the interface
 for local development with either the command-line flag or environment variable:
@@ -59,7 +62,7 @@ make build
 ```
 
 These cover formatting, both Go modules, GolangCI-Lint, race detection, vetting,
-JavaScript syntax, compilation, startup, and basic HTTP/API behavior.
+JavaScript syntax, compilation, startup provisioning, and signed-in API access.
 
 Additional configuration validation:
 

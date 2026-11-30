@@ -48,7 +48,7 @@ func TestDockerContainerLifecycle(t *testing.T) {
 		}
 	}
 
-	handler := s.Handler()
+	handler := signedInHandler(t, s)
 	for _, tc := range []struct {
 		name, connectionID, targetID, path, body string
 		status                                   int

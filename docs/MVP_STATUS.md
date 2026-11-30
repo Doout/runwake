@@ -52,7 +52,8 @@ Runwake focuses on live workload visibility and explicitly enabled Docker operat
 ### Security
 
 - AES-256-GCM encryption for stored credentials;
-- optional single administrative access token;
+- one administrator account with browser setup or first-start provisioning from an environment variable or a mounted password file;
+- browser sessions and optional API bearer access after administrator setup;
 - no shell command construction for Kubernetes API operations;
 - configurable deny/allowlist/allow policy for kubeconfig exec plugins.
 

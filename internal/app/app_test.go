@@ -9,12 +9,93 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Doout/runwake/internal/model"
 	"github.com/Doout/runwake/internal/store"
 )
+
+func TestStartBootstrapsAdminFromFileOnce(t *testing.T) {
+	clearBootstrapEnv(t)
+	t.Setenv("RUNWAKE_ADMIN_USERNAME", "operator")
+	t.Setenv("RUNWAKE_ADMIN_PASSWORD_FILE", filepath.Join(t.TempDir(), "password"))
+	const password = "test-admin-password"
+	if err := os.WriteFile(os.Getenv("RUNWAKE_ADMIN_PASSWORD_FILE"), []byte(password+"\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := ServerConfig{Listen: "127.0.0.1:0", DataDir: t.TempDir()}
+	startAndStop := func() {
+		t.Helper()
+		running, err := Start(context.Background(), config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := running.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	startAndStop()
+	t.Setenv("RUNWAKE_ADMIN_USERNAME", "other-operator")
+	t.Setenv("RUNWAKE_ADMIN_PASSWORD", "different-test-password")
+	t.Setenv("RUNWAKE_ADMIN_PASSWORD_FILE", filepath.Join(t.TempDir(), "missing"))
+	startAndStop()
+
+	admin, err := store.OpenAdminStore(config.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := admin.Authenticate("operator", password); err != nil || !ok {
+		t.Fatalf("initial admin did not persist: authenticated=%t, err=%v", ok, err)
+	}
+	if ok, err := admin.Authenticate("other-operator", "different-test-password"); err != nil || ok {
+		t.Fatalf("restart changed the admin: authenticated=%t, err=%v", ok, err)
+	}
+}
+
+func TestStartRejectsInvalidAdminBootstrap(t *testing.T) {
+	const password = "test-admin-password"
+	cases := map[string]map[string]string{
+		"missing username": {"RUNWAKE_ADMIN_PASSWORD": password},
+		"missing password": {"RUNWAKE_ADMIN_USERNAME": "operator"},
+		"invalid username": {"RUNWAKE_ADMIN_USERNAME": "", "RUNWAKE_ADMIN_PASSWORD": password},
+		"invalid password": {"RUNWAKE_ADMIN_USERNAME": "operator", "RUNWAKE_ADMIN_PASSWORD": "too-short"},
+		"unreadable file":  {"RUNWAKE_ADMIN_USERNAME": "operator", "RUNWAKE_ADMIN_PASSWORD_FILE": ""},
+		"ambiguous source": {"RUNWAKE_ADMIN_USERNAME": "operator", "RUNWAKE_ADMIN_PASSWORD": password, "RUNWAKE_ADMIN_PASSWORD_FILE": ""},
+	}
+	for name, variables := range cases {
+		t.Run(name, func(t *testing.T) {
+			clearBootstrapEnv(t)
+			for key, value := range variables {
+				t.Setenv(key, value)
+			}
+			config := ServerConfig{Listen: "127.0.0.1:0", DataDir: t.TempDir()}
+			running, err := Start(context.Background(), config)
+			if running != nil {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				_ = running.Shutdown(ctx)
+				t.Fatal("startup exposed a server with invalid bootstrap settings")
+			}
+			if err == nil || strings.Contains(err.Error(), password) || strings.Contains(err.Error(), "too-short") {
+				t.Fatal("expected startup to fail without exposing the password")
+			}
+		})
+	}
+}
+
+func clearBootstrapEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{"RUNWAKE_ADMIN_USERNAME", "RUNWAKE_ADMIN_PASSWORD", "RUNWAKE_ADMIN_PASSWORD_FILE"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func TestAutoConnectLocalDockerUsesFirstReachableEngine(t *testing.T) {
 	state, err := store.Open(t.TempDir(), model.DefaultSettings())
@@ -82,6 +163,7 @@ func TestAutoConnectLocalDockerDoesNotAlterConfiguredProfile(t *testing.T) {
 }
 
 func TestShutdownCancelsServerRequestContext(t *testing.T) {
+	clearBootstrapEnv(t)
 	running, err := Start(context.Background(), ServerConfig{
 		Listen:      "127.0.0.1:0",
 		DataDir:     t.TempDir(),
@@ -107,9 +189,13 @@ func TestShutdownCancelsServerRequestContext(t *testing.T) {
 }
 
 func TestStartExposesInvestigationsFeatureFlag(t *testing.T) {
+	clearBootstrapEnv(t)
+	t.Setenv("RUNWAKE_ADMIN_USERNAME", "operator")
+	t.Setenv("RUNWAKE_ADMIN_PASSWORD", "test-admin-password")
 	running, err := Start(context.Background(), ServerConfig{
 		Listen:                "127.0.0.1:0",
 		DataDir:               t.TempDir(),
+		AuthToken:             "test-api-token",
 		InvestigationsEnabled: true,
 		Logger:                slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -126,6 +212,7 @@ func TestStartExposesInvestigationsFeatureFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	request.Header.Set("Authorization", "Bearer test-api-token")
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)

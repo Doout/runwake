@@ -180,7 +180,11 @@ func newTestServer(t *testing.T, authToken string) (*Server, *store.Store, *stor
 	metricStreams := metrics.NewManager(factory)
 	workloads := workloadcache.NewMemory()
 	assets := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<!doctype html><title>Runwake</title>"), Mode: fs.FileMode(0o644)}}
-	s, err := New(Config{State: state, Secrets: secrets, Factory: factory, Activities: activities, Metrics: metricStreams, Workloads: workloads, Agents: hub, Assets: assets, AuthToken: authToken, Version: "test", RemoteAgentsEnabled: true})
+	admin, err := store.OpenAdminStore(state.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Config{Admin: admin, State: state, Secrets: secrets, Factory: factory, Activities: activities, Metrics: metricStreams, Workloads: workloads, Agents: hub, Assets: assets, AuthToken: authToken, Version: "test", RemoteAgentsEnabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +258,7 @@ func TestActivityStreamStaysOpenWhenUpstreamEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.activities = activity.NewManager(finiteActivityFactory{provider: finiteActivityProvider{fakeProvider: fake}})
-	server := httptest.NewServer(s.Handler())
+	server := httptest.NewServer(signedInHandler(t, s))
 	defer server.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -296,7 +300,7 @@ func TestActivityStreamStaysOpenWhenUpstreamEnds(t *testing.T) {
 func TestRemoteAgentRoutesAreDisabled(t *testing.T) {
 	s, state, _, _ := newTestServer(t, "")
 	s.remoteAgentsEnabled = false
-	handler := s.Handler()
+	handler := signedInHandler(t, s)
 
 	for _, test := range []struct {
 		method string
@@ -349,32 +353,9 @@ func TestRemoteAgentRoutesAreDisabled(t *testing.T) {
 	}
 }
 
-func TestHealthAndAuthentication(t *testing.T) {
-	s, _, _, _ := newTestServer(t, "secret-token")
-	h := s.Handler()
-
-	health := httptest.NewRecorder()
-	h.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
-	if health.Code != http.StatusOK {
-		t.Fatalf("health status = %d", health.Code)
-	}
-
-	protected := httptest.NewRecorder()
-	h.ServeHTTP(protected, httptest.NewRequest(http.MethodGet, "/api/v1/connections", nil))
-	if protected.Code != http.StatusUnauthorized {
-		t.Fatalf("protected status = %d", protected.Code)
-	}
-
-	login := httptest.NewRecorder()
-	h.ServeHTTP(login, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"token":"secret-token"}`)))
-	if login.Code != http.StatusNoContent || len(login.Result().Cookies()) != 1 {
-		t.Fatalf("login failed: status=%d cookies=%d", login.Code, len(login.Result().Cookies()))
-	}
-}
-
 func TestCreateAndListDockerConnection(t *testing.T) {
 	s, _, _, _ := newTestServer(t, "")
-	h := s.Handler()
+	h := signedInHandler(t, s)
 	body := `{"name":"local","kind":"docker","skip_test":true,"docker":{"endpoint":"unix:///var/run/docker.sock"}}`
 	create := httptest.NewRecorder()
 	h.ServeHTTP(create, httptest.NewRequest(http.MethodPost, "/api/v1/connections", strings.NewReader(body)))
@@ -400,7 +381,7 @@ func TestCreateAndListDockerConnection(t *testing.T) {
 
 func TestDockerRuntimeActionsRequireManagedAccess(t *testing.T) {
 	s, state, _, fake := newTestServer(t, "")
-	h := s.Handler()
+	h := signedInHandler(t, s)
 	const containerID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	readOnly := model.Connection{
 		ID: "connection_read_only", Name: "read only", Kind: model.ConnectionDocker, Mode: model.ModeDirect,
@@ -458,7 +439,7 @@ func TestDockerConnectionRejectsUnknownAccessMode(t *testing.T) {
 	s, _, _, _ := newTestServer(t, "")
 	response := httptest.NewRecorder()
 	body := `{"name":"local","kind":"docker","access_mode":"admin","skip_test":true,"docker":{"endpoint":"unix:///var/run/docker.sock"}}`
-	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/connections", strings.NewReader(body)))
+	signedInHandler(t, s).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/connections", strings.NewReader(body)))
 	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "read_only or manage") {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -466,7 +447,7 @@ func TestDockerConnectionRejectsUnknownAccessMode(t *testing.T) {
 
 func TestRenameConnectionPreservesConfiguration(t *testing.T) {
 	s, state, _, _ := newTestServer(t, "")
-	h := s.Handler()
+	h := signedInHandler(t, s)
 	body := `{"name":"local","kind":"docker","skip_test":true,"docker":{"endpoint":"unix:///var/run/docker.sock"}}`
 	create := httptest.NewRecorder()
 	h.ServeHTTP(create, httptest.NewRequest(http.MethodPost, "/api/v1/connections", strings.NewReader(body)))
@@ -507,7 +488,7 @@ func TestRenameConnectionPreservesConfiguration(t *testing.T) {
 
 func TestSSHProfileCanCreateIndependentConnection(t *testing.T) {
 	s, state, secrets, _ := newTestServer(t, "")
-	h := s.Handler()
+	h := signedInHandler(t, s)
 	createProfile := httptest.NewRecorder()
 	h.ServeHTTP(createProfile, httptest.NewRequest(http.MethodPost, "/api/v1/ssh-profiles", strings.NewReader(`{
 		"name":"Production bastion",
@@ -568,7 +549,7 @@ func TestSSHProfileCanCreateIndependentConnection(t *testing.T) {
 
 func TestHTTPProxyIsEncryptedRedactedAndDeleted(t *testing.T) {
 	s, state, secrets, _ := newTestServer(t, "")
-	h := s.Handler()
+	h := signedInHandler(t, s)
 	body := `{
 		"name":"proxied cluster",
 		"kind":"kubernetes",
@@ -614,7 +595,7 @@ func TestDockerLocalSocketRejectsHTTPProxy(t *testing.T) {
 	s, _, _, _ := newTestServer(t, "")
 	response := httptest.NewRecorder()
 	body := `{"name":"local","kind":"docker","skip_test":true,"docker":{"endpoint":"unix:///var/run/docker.sock"},"http_proxy":{"url":"http://proxy.example.com:8080"}}`
-	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/connections", strings.NewReader(body)))
+	signedInHandler(t, s).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/connections", strings.NewReader(body)))
 	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "remote Docker API or an SSH route") {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -642,7 +623,7 @@ func TestWorkloadCacheJoinsOnlySelectedConnections(t *testing.T) {
 	s.workloads.Put(second.ID, []model.Workload{{ConnectionID: second.ID, Connection: second.Name, Kind: "Container", Name: "second-api"}}, time.Now())
 
 	response := httptest.NewRecorder()
-	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/workloads/cache?connection_id="+first.ID, nil))
+	signedInHandler(t, s).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/workloads/cache?connection_id="+first.ID, nil))
 	if response.Code != http.StatusOK {
 		t.Fatalf("cache status = %d body=%s", response.Code, response.Body.String())
 	}
@@ -657,7 +638,7 @@ func TestWorkloadsAndActivityStream(t *testing.T) {
 	if err := state.SaveConnection(connection); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(s.Handler())
+	server := httptest.NewServer(signedInHandler(t, s))
 	defer server.Close()
 
 	response, err := http.Get(server.URL + "/api/v1/workloads")
@@ -783,7 +764,7 @@ func TestAgentAutoDeployAndRemove(t *testing.T) {
 	if err := state.SaveConnection(bootstrap); err != nil {
 		t.Fatal(err)
 	}
-	h := s.Handler()
+	h := signedInHandler(t, s)
 	body := `{"name":"cluster agent","mode":"temporary","server_url":"https://runwake.example","image":"registry.example/runwake-agent:test","namespace":"runwake-system","namespaces":["payments"],"ttl_seconds":600}`
 	deploy := httptest.NewRecorder()
 	h.ServeHTTP(deploy, httptest.NewRequest(http.MethodPost, "/api/v1/connections/connection_bootstrap/agent", strings.NewReader(body)))
@@ -833,7 +814,7 @@ func TestAgentAutoDeployAndRemove(t *testing.T) {
 
 func TestManualTemporaryAgentEnrollment(t *testing.T) {
 	s, state, _, _ := newTestServer(t, "")
-	h := s.Handler()
+	h := signedInHandler(t, s)
 	body := `{"name":"temporary docker","kind":"docker","mode":"temporary","server_url":"https://runwake.example","image":"registry.example/runwake-agent:test","ttl_seconds":120}`
 	response := httptest.NewRecorder()
 	h.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/agents/enroll", strings.NewReader(body)))
@@ -866,7 +847,7 @@ func TestRemoteAgentTransportAndStream(t *testing.T) {
 	if err := state.SaveConnection(connection); err != nil {
 		t.Fatal(err)
 	}
-	httpServer := httptest.NewServer(s.Handler())
+	httpServer := httptest.NewServer(signedInHandler(t, s))
 	defer httpServer.Close()
 
 	client, err := agent.NewClient(agent.ClientConfig{
@@ -941,7 +922,7 @@ func TestRemoteAgentTransportAndStream(t *testing.T) {
 
 func TestKubernetesEnvironmentIsEncryptedRedactedAndDeleted(t *testing.T) {
 	s, state, secrets, _ := newTestServer(t, "")
-	h := s.Handler()
+	h := signedInHandler(t, s)
 	body := `{"name":"eks","kind":"kubernetes","skip_test":true,"kubernetes":{"kubeconfig_source":"path","kubeconfig_path":"/tmp/config","namespace_mode":"all","exec_policy":"allowlist","environment":{"AWS_PROFILE":"production","AWS_REGION":"us-east-1"}}}`
 	create := httptest.NewRecorder()
 	h.ServeHTTP(create, httptest.NewRequest(http.MethodPost, "/api/v1/connections", strings.NewReader(body)))

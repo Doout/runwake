@@ -817,7 +817,17 @@
     viewport.dataset.bound = "true";
     viewport.scrollTop = state.workloadWindowScrollTop;
     viewport.addEventListener("scroll", () => {
-      closeConnectionMenus();
+      const menu = viewport.querySelector(".workload-action-menu .connection-menu:not([hidden])");
+      if (menu) {
+        const trigger = menu.parentElement.getBoundingClientRect();
+        const bounds = viewport.getBoundingClientRect();
+        const headerBottom = viewport.querySelector("thead").getBoundingClientRect().bottom;
+        if (trigger.bottom <= headerBottom || trigger.top >= bounds.bottom || trigger.right <= bounds.left || trigger.left >= bounds.right) {
+          closeConnectionMenus();
+        } else {
+          positionWorkloadActionMenu(menu);
+        }
+      }
       state.workloadWindowScrollTop = viewport.scrollTop;
       state.workloadScrollActive = true;
       if (state.workloadScrollIdleTimer) clearTimeout(state.workloadScrollIdleTimer);

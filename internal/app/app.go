@@ -87,6 +87,13 @@ func Start(ctx context.Context, config ServerConfig) (*RunningServer, error) {
 	if err != nil {
 		return nil, err
 	}
+	admin, err := store.OpenAdminStore(config.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	if bootstrapErr := bootstrapAdmin(admin); bootstrapErr != nil {
+		return nil, bootstrapErr
+	}
 	hub := agent.NewHub(state)
 	remoteFactory := &agent.RemoteProviderFactory{Hub: hub}
 	factory := &provider.DirectFactory{Secrets: secrets, Settings: state.Settings, Agents: remoteFactory}
@@ -106,6 +113,7 @@ func Start(ctx context.Context, config ServerConfig) (*RunningServer, error) {
 		Agents:                hub,
 		Assets:                webembed.FS(),
 		AuthToken:             config.AuthToken,
+		Admin:                 admin,
 		Logger:                config.Logger,
 		Version:               Version,
 		InvestigationsEnabled: config.InvestigationsEnabled,

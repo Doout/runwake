@@ -257,7 +257,13 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .workload-select-control input { width: 18px; height: 18px; accent-color: var(--accent-strong); cursor: pointer; }
 .workload-action-cell { color: var(--subtle); text-align: right; }
 .workload-action-menu { display: inline-block; text-align: left; }
-.workload-action-menu .connection-menu { width: 164px; }
+.workload-action-menu .connection-menu {
+  position: fixed;
+  right: auto;
+  width: min(164px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+}
 .workload-access-note { font-size: var(--font-size-label); white-space: nowrap; }
 .workloads-page {
   height: 100dvh;

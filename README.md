@@ -25,17 +25,20 @@ runwake desktop
 ```
 
 On a new desktop profile, Runwake detects a reachable local Docker Engine and adds it automatically.
+Create a local administrator account when the setup screen opens.
 
-Run as a hosted service:
+Run as a hosted service using a mounted administrator password:
 
 ```sh
+RUNWAKE_ADMIN_USERNAME=operator \
+RUNWAKE_ADMIN_PASSWORD_FILE=/run/secrets/runwake/admin-password \
 runwake serve \
   --listen 0.0.0.0:8080 \
-  --data-dir ./runwake-data \
-  --auth-token "$(openssl rand -hex 24)"
+  --data-dir ./runwake-data
 ```
 
-Put hosted deployments behind HTTPS.
+Use a password from your deployment secret store and serve Runwake over HTTPS.
+[Administrator setup, CI/CD, and token migration](docs/authentication.md)
 
 Or start the latest container image:
 
@@ -49,8 +52,9 @@ docker run --detach \
   ghcr.io/doout/runwake:latest
 ```
 
-Then open [http://localhost:8080](http://localhost:8080), add a Docker
-connection, and keep the default `unix:///var/run/docker.sock` endpoint.
+Then open [http://localhost:8080](http://localhost:8080), create your
+administrator account, and add a Docker connection using the default
+`unix:///var/run/docker.sock` endpoint.
 
 For the newest image built from the `main` branch, use
 `ghcr.io/doout/runwake:main-latest`. This rolling tag may contain changes that
@@ -63,18 +67,19 @@ command:
 export RUNWAKE_DOCKER_SOCKET="/run/user/$(id -u)/docker.sock"
 ```
 
-To build and run the current source with Docker Compose instead:
+Docker Compose publishes the configured port on the Docker host. Set
+`RUNWAKE_ADMIN_USERNAME` and `RUNWAKE_ADMIN_PASSWORD` in the invoking
+environment before running Compose on a remotely reachable host.
 
 ```sh
 docker compose up --build --detach
 ```
 
-Both container commands persist configuration in a named Docker volume. For a
-shared deployment, pass `RUNWAKE_AUTH_TOKEN` into the container and put Runwake
-behind HTTPS. These commands run the container as root so it can access the
-selected Docker socket without a host-specific group ID. The socket is a
-privileged host capability even with a read-only bind mount; only expose it to
-images you trust.
+Both container commands persist configuration in a named Docker volume. Put
+shared deployments behind HTTPS. These commands run the container as root so
+it can access the selected Docker socket without a host-specific group ID.
+The socket is a privileged host capability even with a read-only bind mount.
+Only expose it to images you trust.
 
 To enroll individual containers for scheduled image updates, follow the [automatic Docker updates guide](docs/container-updates.md).
 

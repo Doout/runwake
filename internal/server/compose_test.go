@@ -80,7 +80,7 @@ func TestComposeApplyChecksLiveTargetsAndScope(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := s.Handler()
+	h := signedInHandler(t, s)
 	call := func(access, path, revision string, want int) dockerapi.ComposePlan {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/connections/"+access+"/docker/compose/"+path, strings.NewReader(fmt.Sprintf(`{"project":"p","service":"api","action":"restart","revision":%q}`, revision)))
 		resp := httptest.NewRecorder()

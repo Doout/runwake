@@ -59,7 +59,7 @@ func runServer(args []string, desktop bool) error {
 	flags.SetOutput(os.Stderr)
 	listen := flags.String("listen", defaultListen, "address to listen on")
 	dataDir := flags.String("data-dir", app.DefaultDataDir(), "directory for configuration and encrypted credentials")
-	authToken := flags.String("auth-token", os.Getenv("RUNWAKE_AUTH_TOKEN"), "optional web access token")
+	authToken := flags.String("auth-token", os.Getenv("RUNWAKE_AUTH_TOKEN"), "optional API bearer and legacy setup token")
 	secretKey := flags.String("secret-key", os.Getenv("RUNWAKE_SECRET_KEY"), "base64 32-byte credential encryption key")
 	open := flags.Bool("open", defaultOpen, "open Runwake in the default browser")
 	enableInvestigations := flags.Bool("enable-investigations", envBool("RUNWAKE_ENABLE_INVESTIGATIONS"), "enable the experimental Investigations interface")
@@ -136,6 +136,7 @@ Usage:
 Common environment variables:
   RUNWAKE_DATA_DIR, RUNWAKE_LISTEN
   RUNWAKE_AUTH_TOKEN, RUNWAKE_SECRET_KEY
+  RUNWAKE_ADMIN_USERNAME with RUNWAKE_ADMIN_PASSWORD or RUNWAKE_ADMIN_PASSWORD_FILE
   RUNWAKE_ENABLE_INVESTIGATIONS
 `)
 }

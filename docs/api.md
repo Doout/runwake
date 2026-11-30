@@ -2,7 +2,9 @@
 
 All browser APIs use the `/api/v1` prefix and JSON unless noted.
 
-When access-token protection is enabled, send the session cookie or:
+Protected endpoints become available after the administrator is configured.
+Send a valid browser session cookie or use the configured API bearer token
+in the Authorization header.
 
 ```http
 Authorization: Bearer <server-token>
@@ -14,17 +16,33 @@ Authorization: Bearer <server-token>
 
 Returns process health, version, and server time.
 
+### `GET /api/v1/auth/status`
+
+Returns the `setup_required`, `setup_token_required`, and `authenticated`
+flags for the current browser session.
+
+### `POST /api/v1/auth/setup`
+
+```json
+{"username":"operator","password":"your password"}
+```
+
+Creates the first administrator and returns 204 with a session cookie. If a
+legacy access token is configured, provide an existing signed-in browser
+cookie or include the legacy token in the JSON `token` field. Once the
+administrator exists, setup returns 409.
+
 ### `POST /api/v1/auth/login`
 
 ```json
-{"token":"server access token"}
+{"username":"operator","password":"your password"}
 ```
 
-Creates the browser session cookie.
+Returns 204 with a browser session cookie on successful sign-in.
 
 ### `POST /api/v1/auth/logout`
 
-Expires the browser session cookie.
+Revokes the current browser session and expires its cookie.
 
 ## Settings
 

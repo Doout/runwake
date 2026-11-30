@@ -257,7 +257,13 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .workload-select-control input { width: 18px; height: 18px; accent-color: var(--accent-strong); cursor: pointer; }
 .workload-action-cell { color: var(--subtle); text-align: right; }
 .workload-action-menu { display: inline-block; text-align: left; }
-.workload-action-menu .connection-menu { width: 164px; }
+.workload-action-menu .connection-menu {
+  position: fixed;
+  right: auto;
+  width: min(164px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+}
 .workload-access-note { font-size: var(--font-size-label); white-space: nowrap; }
 .workloads-page {
   height: 100dvh;
@@ -1238,6 +1244,15 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .login-card .brand { margin-bottom: 22px; padding: 0; }
 .login-card h1 { margin: 0 0 7px; font-size: var(--font-size-headline); }
 .login-card p { margin: 0 0 18px; color: var(--muted); line-height: 1.5; }
+.login-fields { display: grid; gap: 14px; margin-bottom: 20px; }
+.login-fields label { display: grid; gap: 6px; }
+.login-hint { margin-top: -9px; color: var(--muted); font-size: var(--font-size-data); line-height: 1.5; }
+.login-error { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--failure-border); border-radius: var(--radius-sm); color: var(--failure-text); line-height: 1.45; }
+.login-card .brand { display: flex; }
+@media (max-width: 650px) {
+  .login-card .brand span { display: inline; }
+  .login-card .field, .login-card .btn { min-height: 44px; }
+}
 
 .spacer-14 { height: 14px; }
 .full-width { width: 100%; }

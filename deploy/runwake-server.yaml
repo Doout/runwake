@@ -4,16 +4,6 @@ metadata:
   name: runwake-system
 ---
 apiVersion: v1
-kind: Secret
-metadata:
-  name: runwake-server
-  namespace: runwake-system
-type: Opaque
-stringData:
-  auth-token: replace-with-a-long-random-token
-  secret-key: replace-with-base64-encoded-32-byte-key
----
-apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: runwake-data
@@ -48,11 +38,19 @@ spec:
           image: registry.example.com/runwake:0.1.0
           args: ["serve", "--listen", "0.0.0.0:8080", "--data-dir", "/data"]
           env:
+            - name: RUNWAKE_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: runwake-server
+                  key: admin-username
+            - name: RUNWAKE_ADMIN_PASSWORD_FILE
+              value: /run/secrets/runwake/admin-password
             - name: RUNWAKE_AUTH_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: runwake-server
                   key: auth-token
+                  optional: true
             - name: RUNWAKE_SECRET_KEY
               valueFrom:
                 secretKeyRef:
@@ -66,6 +64,9 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
+            - name: admin-bootstrap
+              mountPath: /run/secrets/runwake
+              readOnly: true
           resources:
             requests:
               cpu: 25m
@@ -95,6 +96,12 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        - name: admin-bootstrap
+          secret:
+            secretName: runwake-server
+            items:
+              - key: admin-password
+                path: admin-password
 ---
 apiVersion: v1
 kind: Service

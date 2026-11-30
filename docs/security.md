@@ -4,9 +4,17 @@ Runwake crosses infrastructure trust boundaries. This document states what the M
 
 ## Server access
 
-Set `RUNWAKE_AUTH_TOKEN` for any shared or remotely reachable server. The browser exchanges it for an HttpOnly, SameSite=Strict cookie. API clients may use a bearer token.
+Create the administrator before publishing a shared or remotely reachable
+server. Runwake stores the administrator's bcrypt password hash in the data
+directory. Browser sign-in issues an HttpOnly, SameSite=Strict cookie backed
+by an in-memory session that lasts up to 30 days. Sign-out or a server
+restart ends the session. An optional `RUNWAKE_AUTH_TOKEN` grants bearer access
+to protected APIs after setup. [Administrator setup and token migration](authentication.md)
 
-Runwake does not terminate TLS. Use a trusted reverse proxy or private network.
+Terminate HTTPS at a trusted reverse proxy for remote access. Preserve the
+public `Host` and have the proxy set `X-Forwarded-Proto` to `https` for
+HTTPS requests so Runwake can set a Secure session cookie and validate the
+request origin.
 
 ## Credential encryption
 
@@ -27,7 +35,10 @@ Kubeconfig exec plugins execute local programs. Runwake inspects the selected us
 
 A Docker socket is a privileged host capability, including when the socket is mounted read-only. Runwake defaults Docker connections to `read_only`. Both access modes can read image, volume, and network inventory. The `manage` mode enables container start, stop, restart, force-delete, and supported Compose operations through the UI and API. The access mode controls Runwake's own actions. The socket retains the Engine API's privileges.
 
-Anyone who can authenticate to a Runwake server can use actions on its `manage` connections because the current release has one administrative access token and no per-user RBAC. Keep shared deployments behind HTTPS, protect the token, do not expose an unauthenticated Docker TCP endpoint, and prefer TLS, SSH, or a narrowly scoped socket proxy.
+The administrator and any configured API bearer token can use actions on
+`manage` connections. Keep shared deployments behind HTTPS, protect those
+credentials, and use TLS, SSH, or a narrowly scoped socket proxy for remote
+Docker access.
 
 ## Browser content
 

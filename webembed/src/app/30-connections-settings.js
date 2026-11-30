@@ -134,6 +134,18 @@
     });
   }
 
+  function positionWorkloadActionMenu(menu) {
+    const bounds = menu.parentElement.getBoundingClientRect();
+    const gap = 6;
+    const margin = 8;
+    const { width, height } = menu.getBoundingClientRect();
+    const roomBelow = window.innerHeight - bounds.bottom;
+    const above = roomBelow < height + gap + margin && bounds.top > roomBelow;
+    const top = above ? bounds.top - height - gap : bounds.bottom + gap;
+    menu.style.top = `${Math.max(margin, Math.min(top, window.innerHeight - height - margin))}px`;
+    menu.style.left = `${Math.max(margin, Math.min(bounds.right - width, window.innerWidth - width - margin))}px`;
+  }
+
   function toggleConnectionMenu(field, focusFirst = false) {
     if (!field) return;
     const menu = field.querySelector(".connection-menu");
@@ -142,10 +154,14 @@
     const open = menu.hidden;
     closeConnectionMenus();
     if (!open) return;
-    const bounds = field.getBoundingClientRect();
-    const roomBelow = window.innerHeight - bounds.bottom;
-    field.classList.toggle("opens-up", roomBelow < 210 && bounds.top > roomBelow);
     menu.hidden = false;
+    if (field.classList.contains("workload-action-menu")) {
+      positionWorkloadActionMenu(menu);
+    } else {
+      const bounds = field.getBoundingClientRect();
+      const roomBelow = window.innerHeight - bounds.bottom;
+      field.classList.toggle("opens-up", roomBelow < 210 && bounds.top > roomBelow);
+    }
     trigger.setAttribute("aria-expanded", "true");
     if (focusFirst) requestAnimationFrame(() => menu.querySelector('[role="menuitem"]')?.focus());
   }

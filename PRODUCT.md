@@ -30,7 +30,7 @@ Its position depends on a focused mechanism: it discovers directly connected wor
 - Runwake can run locally, as a hosted single binary, or in a container.
 - Kubernetes connections use kubeconfig semantics. Docker connections use the Engine API.
 - Users move from workload inventory and current metrics into on-demand logs, lifecycle events, and selected-workload metrics.
-- Shared deployments rely on an administrative access token and external HTTPS termination.
+- One administrator signs in with a username and password. The account is created in the browser or provisioned on first start. Shared deployments use external HTTPS termination.
 
 ## Capabilities and Constraints
 

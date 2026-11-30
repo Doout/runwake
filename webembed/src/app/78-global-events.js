@@ -1,3 +1,13 @@
+  registerActionHandler("authentication", ["sign-out"], async (action, { target }) => {
+    switch (action) {
+      case "sign-out":
+        if (target.disabled) return;
+        target.disabled = true;
+        try { await signOut(); } catch (error) { target.disabled = false; throw error; }
+        return;
+    }
+  });
+
   document.addEventListener("click", async event => {
     if (!event.target.closest(".log-menu-field")) closeLogMenus();
     if (!event.target.closest(".connection-action-menu")) closeConnectionMenus();
@@ -64,9 +74,13 @@
   });
 
   document.addEventListener("scroll", () => closeTopologyContextMenu(), true);
-  window.addEventListener("resize", () => closeTopologyContextMenu());
+  window.addEventListener("resize", () => {
+    closeTopologyContextMenu();
+    if (workloadActionMenuOpen()) closeConnectionMenus(true);
+  });
 
   document.addEventListener("keydown", event => {
+    if (!state.authenticated) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       showCommandPalette();

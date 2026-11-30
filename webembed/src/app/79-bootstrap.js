@@ -3,5 +3,5 @@
     const disclosure = document.querySelector(".workload-filter-disclosure");
     if (disclosure) disclosure.open = event.matches;
   });
-  renderRoute();
+  void refreshAuth();
 })();

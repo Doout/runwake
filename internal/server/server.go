@@ -21,6 +21,7 @@ import (
 )
 
 type Config struct {
+	Admin                 *store.AdminStore
 	State                 *store.Store
 	Secrets               *store.SecretStore
 	Factory               provider.Factory
@@ -56,7 +57,7 @@ type Server struct {
 }
 
 func New(config Config) (*Server, error) {
-	if config.State == nil || config.Secrets == nil || config.Factory == nil || config.Activities == nil || config.Metrics == nil || config.Workloads == nil || config.Agents == nil || config.Assets == nil {
+	if config.Admin == nil || config.State == nil || config.Secrets == nil || config.Factory == nil || config.Activities == nil || config.Metrics == nil || config.Workloads == nil || config.Agents == nil || config.Assets == nil {
 		return nil, errors.New("server configuration is incomplete")
 	}
 	if config.Logger == nil {
@@ -73,7 +74,7 @@ func New(config Config) (*Server, error) {
 		metrics:               config.Metrics,
 		workloads:             config.Workloads,
 		agents:                config.Agents,
-		auth:                  newAuth(config.AuthToken),
+		auth:                  newAuth(config.Admin, config.AuthToken),
 		assets:                config.Assets,
 		logger:                config.Logger,
 		version:               config.Version,
@@ -86,6 +87,8 @@ func New(config Config) (*Server, error) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", s.handleHealth)
+	mux.HandleFunc("GET /api/v1/auth/status", s.auth.status)
+	mux.HandleFunc("POST /api/v1/auth/setup", s.auth.setup)
 	mux.HandleFunc("POST /api/v1/auth/login", s.auth.login)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.auth.logout)
 	if s.remoteAgentsEnabled {
@@ -134,7 +137,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/metrics/stream", s.handleMetricsStream)
 	mux.Handle("/api/v1/", s.auth.middleware(api))
 	mux.Handle("/", spaHandler(s.assets))
-	return securityHeaders(s.requestLog(mux))
+	return securityHeaders(sameOriginMutations(s.requestLog(mux)))
 }
 
 func (s *Server) availableConnections() []model.Connection {
@@ -196,7 +199,7 @@ func (s *Server) handleMeta(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"name":          "Runwake",
 		"version":       s.version,
-		"auth_required": s.auth.required(),
+		"auth_required": true,
 		"features": map[string]bool{
 			"investigations": s.investigationsEnabled,
 			"remote_agents":  s.remoteAgentsEnabled,

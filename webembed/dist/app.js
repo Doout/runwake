@@ -67,7 +67,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     selectedWorkloads: new Set(),
     pendingActivityView: null,
     viewingSessionID: "",
-    authenticated: true,
+    authenticated: false,
+    authReady: false,
   };
 
   const WORKLOAD_STREAM_RENDER_MS = 100;
@@ -161,7 +162,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const response = await fetch(path, { credentials: "same-origin", ...options, headers });
     if (response.status === 401) {
       state.authenticated = false;
-      renderLogin();
+      void refreshAuth();
       throw new AuthenticationRequired("authentication required");
     }
     if (response.status === 204) return null;
@@ -222,6 +223,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           ${investigationsAvailable() ? navButton("investigations", "◎", "Investigations", active) : ""}
           ${navButton("connections", "↔", "Connections", active)}
           ${navButton("settings", "⚙", "Settings", active)}
+          <button type="button" class="nav-button" data-action="sign-out" aria-label="Sign out"><span class="nav-icon" aria-hidden="true">↪</span><span class="nav-label">Sign out</span></button>
         </nav>
         <div class="sidebar-foot">
           ${activeInvestigation() ? `<button type="button" class="sidebar-session" data-nav="/investigations"><span aria-hidden="true"></span><strong>${html(activeInvestigation().name)}</strong><small>${activeInvestigation().evidence.length} pinned</small></button>` : ""}
@@ -343,6 +345,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   async function renderRoute() {
+    if (!state.authReady || !state.authenticated) return;
     closeTopologyContextMenu();
     stopActivityStream();
     stopMetricStream();
@@ -373,34 +376,100 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
   }
 
-  function renderLogin() {
+  let authRefresh = null;
+  async function refreshAuth() {
+    if (authRefresh) return authRefresh;
+    authRefresh = (async () => {
+      try {
+        const response = await fetch("/api/v1/auth/status", { credentials: "same-origin", cache: "no-store" });
+        if (!response.ok) throw new Error("Could not check authentication status.");
+        const status = await response.json();
+        state.authReady = true;
+        state.authenticated = Boolean(status.authenticated && !status.setup_required);
+        if (state.authenticated) void renderRoute();
+        else renderLogin(status);
+      } catch (error) {
+        state.authReady = false;
+        app.className = "login-screen";
+        app.innerHTML = `<div class="login-card"><h1>Unable to connect</h1><p>Could not check authentication status. Check the server connection and try again.</p><button type="button" class="btn primary" id="auth-retry">Try again</button></div>`;
+        document.getElementById("auth-retry").addEventListener("click", () => void refreshAuth());
+      }
+    })().finally(() => { authRefresh = null; });
+    return authRefresh;
+  }
+
+  async function signOut() {
+    const response = await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" });
+    if (!response.ok) throw new Error("Could not sign out. Try again.");
+    state.authenticated = false;
+    state.meta = null;
+    await refreshAuth();
+  }
+
+  function renderLogin(status) {
     clearResourceInventory();
     stopActivityStream();
+    stopMetricStream();
     stopWorkloadStream();
+    stopTopologyLayout();
+    closeModal();
+    const setup = Boolean(status.setup_required);
     app.className = "login-screen";
     app.innerHTML = `<form class="login-card" id="login-form">
       <div class="brand"><img class="brand-mark" src="/icon.svg" alt=""><span>Runwake</span></div>
-      <h1>Access token required</h1>
-      <p>Enter the token configured on this Runwake server.</p>
-      <label>Access token<input class="field" name="token" type="password" autocomplete="current-password" required autofocus></label>
-      <div class="spacer-14"></div>
-      <button class="btn primary full-width" type="submit">Continue</button>
+      <h1>${setup ? "Create administrator" : "Sign in"}</h1>
+      <p>${setup ? "Create the administrator account for this Runwake server." : "Sign in to your Runwake server."}</p>
+      <div class="login-fields">
+        <label>Username<input class="field" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
+        <label>Password<input class="field" name="password" type="password" autocomplete="${setup ? "new-password" : "current-password"}" required ${setup ? 'aria-describedby="password-help"' : ""}></label>
+        ${setup ? '<div class="login-hint" id="password-help">At least 12 characters, up to 72 UTF-8 bytes.</div>' : ""}
+        ${setup && status.setup_token_required ? '<label>Existing access token<input class="field" name="token" type="password" autocomplete="off" required aria-describedby="token-help"></label><div class="login-hint" id="token-help">Required once to upgrade this server and create its administrator account.</div>' : ""}
+      </div>
+      <div class="login-error" id="login-error" role="alert" tabindex="-1" hidden></div>
+      <button class="btn primary full-width" type="submit">${setup ? "Create administrator" : "Sign in"}</button>
     </form>`;
     document.getElementById("login-form").addEventListener("submit", async (event) => {
       event.preventDefault();
-      const button = event.currentTarget.querySelector("button");
+      const form = event.currentTarget;
+      const button = form.querySelector("button");
+      if (button.disabled) return;
+      const fields = new FormData(form);
+      const username = String(fields.get("username") || "");
+      const password = String(fields.get("password") || "");
+      const errorNode = form.querySelector("#login-error");
+      const fail = message => { errorNode.textContent = message; errorNode.hidden = false; errorNode.focus(); };
+      if (setup && !/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$/.test(username)) {
+        fail("Use 1–64 letters, numbers, dots, underscores, @ or hyphens; start with a letter or number.");
+        return;
+      }
+      if (setup && (Array.from(password).length < 12 || new TextEncoder().encode(password).length > 72)) {
+        fail("Choose a password of at least 12 characters and at most 72 UTF-8 bytes.");
+        return;
+      }
+      errorNode.hidden = true;
       button.disabled = true;
       try {
-        await api("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ token: new FormData(event.currentTarget).get("token") }) });
+        const body = { username, password };
+        if (setup && status.setup_token_required) body.token = String(fields.get("token") || "");
+        const response = await fetch(setup ? "/api/v1/auth/setup" : "/api/v1/auth/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!response.ok) {
+          if (setup && response.status === 409) {
+            await refreshAuth();
+            return;
+          }
+          if (response.status === 401) throw new Error(setup ? "The access token was not accepted. Check it and try again." : "Username or password was not accepted. Try again.");
+          throw new Error("Could not complete the request. Check your details and try again.");
+        }
         state.meta = null;
         state.authenticated = true;
         await renderRoute();
       } catch (error) {
-        if (!(error instanceof AuthenticationRequired)) toast(error.message, "error");
+        fail(error.message || "Could not connect to the server. Try again.");
       } finally {
         button.disabled = false;
       }
     });
+    document.querySelector('#login-form [name="username"]')?.focus();
   }
   async function renderWorkloads() {
     const renderID = ++state.workloadRenderID;
@@ -1221,7 +1290,17 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     viewport.dataset.bound = "true";
     viewport.scrollTop = state.workloadWindowScrollTop;
     viewport.addEventListener("scroll", () => {
-      closeConnectionMenus();
+      const menu = viewport.querySelector(".workload-action-menu .connection-menu:not([hidden])");
+      if (menu) {
+        const trigger = menu.parentElement.getBoundingClientRect();
+        const bounds = viewport.getBoundingClientRect();
+        const headerBottom = viewport.querySelector("thead").getBoundingClientRect().bottom;
+        if (trigger.bottom <= headerBottom || trigger.top >= bounds.bottom || trigger.right <= bounds.left || trigger.left >= bounds.right) {
+          closeConnectionMenus();
+        } else {
+          positionWorkloadActionMenu(menu);
+        }
+      }
       state.workloadWindowScrollTop = viewport.scrollTop;
       state.workloadScrollActive = true;
       if (state.workloadScrollIdleTimer) clearTimeout(state.workloadScrollIdleTimer);
@@ -2660,6 +2739,18 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     });
   }
 
+  function positionWorkloadActionMenu(menu) {
+    const bounds = menu.parentElement.getBoundingClientRect();
+    const gap = 6;
+    const margin = 8;
+    const { width, height } = menu.getBoundingClientRect();
+    const roomBelow = window.innerHeight - bounds.bottom;
+    const above = roomBelow < height + gap + margin && bounds.top > roomBelow;
+    const top = above ? bounds.top - height - gap : bounds.bottom + gap;
+    menu.style.top = `${Math.max(margin, Math.min(top, window.innerHeight - height - margin))}px`;
+    menu.style.left = `${Math.max(margin, Math.min(bounds.right - width, window.innerWidth - width - margin))}px`;
+  }
+
   function toggleConnectionMenu(field, focusFirst = false) {
     if (!field) return;
     const menu = field.querySelector(".connection-menu");
@@ -2668,10 +2759,14 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const open = menu.hidden;
     closeConnectionMenus();
     if (!open) return;
-    const bounds = field.getBoundingClientRect();
-    const roomBelow = window.innerHeight - bounds.bottom;
-    field.classList.toggle("opens-up", roomBelow < 210 && bounds.top > roomBelow);
     menu.hidden = false;
+    if (field.classList.contains("workload-action-menu")) {
+      positionWorkloadActionMenu(menu);
+    } else {
+      const bounds = field.getBoundingClientRect();
+      const roomBelow = window.innerHeight - bounds.bottom;
+      field.classList.toggle("opens-up", roomBelow < 210 && bounds.top > roomBelow);
+    }
     trigger.setAttribute("aria-expanded", "true");
     if (focusFirst) requestAnimationFrame(() => menu.querySelector('[role="menuitem"]')?.focus());
   }
@@ -8080,6 +8175,16 @@ current-context: runwake-openshift
       case "compose-logs": return openComposeLogs(target.dataset);
     }
   });
+  registerActionHandler("authentication", ["sign-out"], async (action, { target }) => {
+    switch (action) {
+      case "sign-out":
+        if (target.disabled) return;
+        target.disabled = true;
+        try { await signOut(); } catch (error) { target.disabled = false; throw error; }
+        return;
+    }
+  });
+
   document.addEventListener("click", async event => {
     if (!event.target.closest(".log-menu-field")) closeLogMenus();
     if (!event.target.closest(".connection-action-menu")) closeConnectionMenus();
@@ -8146,9 +8251,13 @@ current-context: runwake-openshift
   });
 
   document.addEventListener("scroll", () => closeTopologyContextMenu(), true);
-  window.addEventListener("resize", () => closeTopologyContextMenu());
+  window.addEventListener("resize", () => {
+    closeTopologyContextMenu();
+    if (workloadActionMenuOpen()) closeConnectionMenus(true);
+  });
 
   document.addEventListener("keydown", event => {
+    if (!state.authenticated) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       showCommandPalette();
@@ -8347,5 +8456,5 @@ current-context: runwake-openshift
     const disclosure = document.querySelector(".workload-filter-disclosure");
     if (disclosure) disclosure.open = event.matches;
   });
-  renderRoute();
+  void refreshAuth();
 })();

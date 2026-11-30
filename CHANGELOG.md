@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added first-run administrator setup, username and password sign-in, and one-time provisioning for automated deployments. Existing access tokens can authorize migration and remain optional for bearer clients. [Administrator setup and migration](docs/authentication.md)
 - Added start and graceful stop for managed Docker containers, with state-aware actions and richer runtime details.
 - Added previews and per-container results for start, stop, and restart of existing Compose project or service containers.
 - Added merged live activity for Compose project and service scopes.
