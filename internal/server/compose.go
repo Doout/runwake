@@ -41,6 +41,11 @@ func (s *Server) handleComposeOperation(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusBadRequest, "Preview this operation before applying it")
 			return
 		}
+		releaseMutation, ok := s.lockDockerMutation(w, connection, false)
+		if !ok {
+			return
+		}
+		defer releaseMutation()
 		release, ok := s.lockComposeProject(w, connection.ID, req.Project)
 		if !ok {
 			return

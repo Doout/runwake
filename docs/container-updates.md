@@ -1,12 +1,10 @@
-# Automatic Docker container updates
-
-Install one worker on each Docker host where you want automatic updates. The worker checks the registry for each enrolled container's existing image tag, pulls a new image when the digest changes and rolls through replacements one at a time. It uses the host's Docker socket and continues on its own schedule while Runwake is offline. The standard Runwake installation starts zero workers.
+# Docker image checks and container updates
 
 ## Check images in Workloads
 
-In **Workloads**, filter to one Direct Docker connection and choose **Check images** next to **Refresh**. This on-demand, read-only check compares running containers that match the current filters, including those in collapsed groups, with their configured tags on public Docker Hub or GitHub Container Registry (GHCR). Runwake checks official `lscr.io/linuxserver/<image>` aliases through `ghcr.io/linuxserver/<image>`.
+In **Workloads**, filter to one Direct Docker connection and choose **Check images** from **More options**. This on-demand, read-only check compares running containers that match the current filters, including those in collapsed groups, with their configured tags on public Docker Hub or GitHub Container Registry (GHCR). Runwake checks official `lscr.io/linuxserver/<image>` aliases through `ghcr.io/linuxserver/<image>`.
 
-The check follows the configured tag, including `latest`. For stable numeric tags such as `2`, `2.5`, or `v2.5.1`, Runwake also looks for newer published tags with the same `v` prefix convention. It compares the version components both tags share. For example, `v2` can show `v2 → v3.1.0` because the major version increased. Tags whose first number has four or more digits, such as `20260805`, are compared only with tags whose first number has the same number of digits. If the registry listing is incomplete, Runwake can still show the configured tag result and any newer tag it found. To adopt a newer tag, update the container's deployment. The automatic update worker follows the configured tag.
+The check follows the configured tag, including `latest`. For stable numeric tags such as `2`, `2.5`, or `v2.5.1`, Runwake also looks for newer published tags with the same `v` prefix convention. It compares the version components both tags share. For example, `v2` can show `v2 → v3.1.0` because the major version increased. Tags whose first number has four or more digits, such as `20260805`, are compared only with tags whose first number has the same number of digits. If the registry listing is incomplete, Runwake can still show the configured tag result and any newer tag it found.
 
 Workload rows show these image states.
 
@@ -26,9 +24,27 @@ Runwake checks running containers on that connection every hour while the server
 
 To opt in at server startup, set `RUNWAKE_ENABLE_IMAGE_CHECKS` to the exact ID of an existing Direct Docker connection. The standard Docker Compose configuration passes this variable through from the invoking environment. This initializes the schedule only when the connection has no saved setting. A saved setting, including **Turn off**, takes precedence. An ID that doesn't identify a Direct Docker connection logs a warning and startup continues. You can remove the variable after the first startup. Keep the Runwake data directory across restarts to retain the schedule and latest results.
 
-Hourly checks report available updates. The separate automatic update worker handles image pulls and container replacements for enrolled containers.
+Hourly checks report available updates. Use **Update** to apply an individual update, or enroll containers in the automatic update worker to apply updates on its own schedule.
+
+## Update a container in Workloads
+
+On a Direct Docker connection that allows container changes, choose **Update** on an eligible running container. Review the current and target image in the confirmation dialog, then choose **Update container**. Docker replaces the running container, so expect a brief interruption.
+
+- **Use new build of current tag** pulls the verified build for the configured tag from the registry.
+- **Use build on Docker host** uses the image already tagged on the connected Docker host when a registry build of the current tag is unavailable as an update option.
+- **Use newer published tag** uses the newer tag identified by the image check once Runwake verifies an image for the container's platform.
+
+Runwake verifies the selected image and its platform on the Docker host before stopping the original container. If the container or selected image has changed since the check, refresh **Workloads**, check images again, and review the new target.
+
+The replacement retains the container name, configuration, volumes, bind mounts, port bindings, network attachments and aliases, and Compose labels. If the replacement fails to start or pass its health check, Runwake attempts to remove it and restore and restart the original. Application writes to mounted data can survive rollback.
+
+The update requires a supported Linux container with a verifiable image platform. Use the owning deployment for orchestrator-managed containers, containers that remove themselves on exit, and containers that share namespaces, links, or volumes through `volumes_from`, including where other containers depend on those connections.
+
+For externally managed Compose services, choosing a newer tag changes the running container. Update the image tag in the owning Compose file to keep that version on future deployments.
 
 ## Configure a host
+
+Install one worker on each Docker host where you want automatic updates. The worker follows each enrolled container's configured tag, pulls a new image when the digest changes, and replaces containers one at a time. It uses the host's Docker socket and continues on its own schedule while Runwake is offline. The standard Runwake installation starts zero workers.
 
 From the Runwake checkout on the Docker host, choose a unique host identifier and generate its schedule. For example, `lab-west` produces the scope `runwake-lab-west`.
 

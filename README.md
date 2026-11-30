@@ -20,7 +20,9 @@ It puts live logs, runtime events, and current CPU and memory usage in one inter
 
 Open a workload name for its **Overview**, which shows runtime details and the latest available resource sample. Choose **Logs** or **Metrics** for live evidence. The **Logs** link on each row goes straight to the log workbench.
 
-Running Docker containers appear in collapsible groups by Compose project, with a **Standalone containers** group for containers outside Compose on each connection. On a single Direct Docker connection, choose **Check images** next to **Refresh** to compare each matching running container with its configured image tag and look for newer published numeric version tags. Open **Hourly image checks** to schedule read-only checks for a connection. [Check Docker images](docs/container-updates.md#check-images-in-workloads)
+Running Docker containers appear in collapsible groups by Compose project, with a **Standalone containers** group for containers outside Compose on each connection. On a single Direct Docker connection, choose **Check images** from **More options** to compare each matching running container with its configured image tag and look for newer published numeric version tags. Open **Hourly image checks** to schedule read-only checks for a connection. [Check Docker images](docs/container-updates.md#check-images-in-workloads)
+
+On a Direct Docker connection that allows container changes, choose **Update** on an eligible running container to review the target image and confirm its replacement. [Update a container](docs/container-updates.md#update-a-container-in-workloads)
 
 In **Workloads**, use the row checkboxes to select individual workloads. Shift-click a checkbox to select or deselect the range from the last row you toggled individually. The range follows the current list order and includes both endpoints. With a checkbox focused, Shift+Space does the same.
 
@@ -94,7 +96,7 @@ it can access the selected Docker socket without a host-specific group ID.
 The socket is a privileged host capability even with a read-only bind mount.
 Only expose it to images you trust.
 
-To enroll individual containers for scheduled image updates, follow the [automatic Docker updates guide](docs/container-updates.md).
+To enroll individual containers for scheduled image updates, follow the [automatic Docker updates guide](docs/container-updates.md#configure-a-host).
 
 ### Opening the macOS app
 

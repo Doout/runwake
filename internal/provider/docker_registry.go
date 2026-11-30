@@ -3,6 +3,8 @@ package provider
 import (
 	"context"
 
+	"github.com/Doout/runwake/internal/dockerapi"
+
 	"github.com/Doout/runwake/internal/imageregistry"
 )
 
@@ -35,3 +37,12 @@ func (p *dockerProvider) RunningDockerContainerIDs(ctx context.Context) ([]strin
 }
 
 func (p *dockerProvider) CloseIdleConnections() { p.client.CloseIdleConnections() }
+
+type DockerImageUpdater interface {
+	DockerRegistryImageReader
+	UpdateContainerImage(ctx context.Context, containerID string, target dockerapi.ImageUpdateTarget) (string, error)
+}
+
+func (p *dockerProvider) UpdateContainerImage(ctx context.Context, id string, target dockerapi.ImageUpdateTarget) (string, error) {
+	return p.client.UpdateContainerImage(ctx, id, target)
+}

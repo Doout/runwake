@@ -16,6 +16,7 @@ for source_file in \
   "$ROOT/webembed/src/app/11-workload-image-checks.js" \
   "$ROOT/webembed/src/app/12-workload-support.js" \
   "$ROOT/webembed/src/app/13-watchtower.js" \
+  "$ROOT/webembed/src/app/14-workload-image-updates.js" \
   "$ROOT/webembed/src/app/20-topology.js" \
   "$ROOT/webembed/src/app/25-docker-resources.js" \
   "$ROOT/webembed/src/app/30-connections-settings.js" \

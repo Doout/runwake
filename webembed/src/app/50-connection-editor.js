@@ -140,7 +140,7 @@
         <legend>Docker permissions</legend>
         <div class="runtime-permission-options">
           <label class="choice"><input type="radio" name="access_mode" value="read_only" checked><span><span class="choice-title">View only</span><span class="choice-copy">Inspect containers, logs, events, and metrics without changing workloads.</span></span></label>
-          <label class="choice"><input type="radio" name="access_mode" value="manage"><span><span class="choice-title">Manage containers</span><span class="choice-copy">Start, stop, restart, or delete containers and manage Compose workloads.</span></span></label>
+          <label class="choice"><input type="radio" name="access_mode" value="manage"><span><span class="choice-title">Manage containers</span><span class="choice-copy">Start, stop, restart, update, or delete containers and manage Compose workloads.</span></span></label>
         </div>
         <p class="runtime-permission-note">Runwake enforces this choice in its interface and API. The Docker endpoint itself remains privileged.</p>
       </fieldset>

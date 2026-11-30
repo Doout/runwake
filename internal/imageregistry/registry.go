@@ -55,16 +55,17 @@ type Identity struct {
 	Running                                     bool
 }
 type Result struct {
-	Status       string    `json:"status"`
-	Source       string    `json:"source"`
-	Detail       string    `json:"detail"`
-	CheckedAt    time.Time `json:"checked_at"`
-	Reference    string    `json:"reference,omitempty"`
-	ObservedID   string    `json:"observed_image_id,omitempty"`
-	RunningID    string    `json:"running_id,omitempty"`
-	RegistryHost string    `json:"registry_host,omitempty"`
-	RegistryID   string    `json:"registry_id,omitempty"`
-	NewerTag     string    `json:"newer_tag,omitempty"`
+	Status          string    `json:"status"`
+	Source          string    `json:"source"`
+	Detail          string    `json:"detail"`
+	CheckedAt       time.Time `json:"checked_at"`
+	Reference       string    `json:"reference,omitempty"`
+	ObservedID      string    `json:"observed_image_id,omitempty"`
+	RunningID       string    `json:"running_id,omitempty"`
+	RegistryHost    string    `json:"registry_host,omitempty"`
+	RegistryID      string    `json:"registry_id,omitempty"`
+	NewerTag        string    `json:"newer_tag,omitempty"`
+	NewerTagImageID string    `json:"newer_tag_image_id,omitempty"`
 }
 type reference struct{ host, repo, tag string }
 
@@ -180,9 +181,50 @@ func (c *Checker) Check(ctx context.Context, connection string, id Identity) Res
 				}
 			}
 		}
+		if result.NewerTag != "" && result.RunningID != "" && ctx.Err() == nil {
+			ref.tag = result.NewerTag
+			if target, _, err := c.lookup(ctx, connection, ref, id.Platform, token); err == nil && target.platformVerified {
+				result.NewerTagImageID = target.config
+			}
+		}
 	}
 	return result
 }
+
+// ResolveUpdate binds a confirmed finding to a freshly read platform manifest.
+// Both the repository and the available tag choices come from the live identity.
+func (c *Checker) ResolveUpdate(ctx context.Context, connection string, id Identity, tag, config string) (candidate, manifestID string, err error) {
+	ref, valid := parseReference(id.Reference)
+	if !valid || !id.Running || !digestPattern.MatchString(config) {
+		return "", "", errUnavailable
+	}
+	finding := c.Check(ctx, connection, id)
+	candidate = id.Reference
+	if tag == ref.tag {
+		if finding.Status != "update_available" || finding.RegistryID != config {
+			return "", "", errUnavailable
+		}
+	} else {
+		if tag == "" || tag != finding.NewerTag || config != finding.NewerTagImageID {
+			return "", "", errUnavailable
+		}
+		base := id.Reference
+		if at := strings.LastIndexByte(base, ':'); at > strings.LastIndexByte(base, '/') {
+			base = base[:at]
+		}
+		candidate = base + ":" + tag
+	}
+	ref.tag = tag
+	target, err := c.fetch(ctx, ref, id.Platform, func() (string, error) { return c.pullToken(ctx, ref) })
+	if err != nil {
+		return "", "", err
+	}
+	if !target.platformVerified || target.config != config {
+		return "", "", errUnavailable
+	}
+	return candidate, target.manifest, nil
+}
+
 func (c *Checker) compare(ctx context.Context, connection string, id Identity, ref reference, result Result, token func() (string, error)) Result {
 	if (!digestPattern.MatchString(id.ConfigID) && !digestPattern.MatchString(id.ManifestID)) || id.Platform.OS == "" || id.Platform.Architecture == "" {
 		result.Detail = "Docker did not provide a verifiable running image and platform."

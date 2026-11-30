@@ -44,6 +44,8 @@ type Server struct {
 	registry              imageRegistryChecker
 	registryChecks        chan struct{}
 	composeOperations     sync.Map
+	mutationMu            sync.Mutex
+	mutations             map[dockerMutationEndpoint]int
 	state                 *store.Store
 	secrets               *store.SecretStore
 	factory               provider.Factory
@@ -123,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/connections/{id}/docker/image-check-schedule", s.handleImageCheckSchedule)
 	api.HandleFunc("PUT /api/v1/connections/{id}/docker/image-check-schedule", s.handleImageCheckSchedule)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/check-image", s.handleDockerImageCheck)
+	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/update", s.handleDockerUpdate)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/start", s.handleDockerContainerStart)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/stop", s.handleDockerContainerStop)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/restart", s.handleDockerContainerRestart)

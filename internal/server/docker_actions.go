@@ -53,6 +53,11 @@ func (s *Server) handleDockerContainerLifecycle(w http.ResponseWriter, r *http.R
 			return
 		}
 	}
+	releaseMutation, ok := s.lockDockerMutation(w, connection, false)
+	if !ok {
+		return
+	}
+	defer releaseMutation()
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeoutSeconds+30)*time.Second)
 	defer cancel()
 	var err error
@@ -86,6 +91,11 @@ func (s *Server) handleDockerContainerRestart(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	releaseMutation, ok := s.lockDockerMutation(w, connection, false)
+	if !ok {
+		return
+	}
+	defer releaseMutation()
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeoutSeconds+30)*time.Second)
 	defer cancel()
 	if err := controller.RestartContainer(ctx, containerID, timeoutSeconds); err != nil {
@@ -115,6 +125,11 @@ func (s *Server) handleDockerContainerDelete(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
+	releaseMutation, ok := s.lockDockerMutation(w, connection, false)
+	if !ok {
+		return
+	}
+	defer releaseMutation()
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	if err := controller.DeleteContainer(ctx, containerID, force); err != nil {
@@ -152,6 +167,11 @@ func (s *Server) handleDockerComposeRestart(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	releaseMutation, ok := s.lockDockerMutation(w, connection, false)
+	if !ok {
+		return
+	}
+	defer releaseMutation()
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeoutSeconds+45)*time.Second)
 	defer cancel()
 	release, ok := s.lockComposeProject(w, connection.ID, request.Project)

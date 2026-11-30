@@ -73,6 +73,30 @@
 .runtime-action-mark { width: 30px; height: 30px; border: 1px solid var(--info-border); border-radius: 50%; background: var(--blue-bg); color: var(--info-text); display: grid; place-items: center; font-size: var(--font-size-title); font-weight: 650; }
 .runtime-action-confirmation strong { display: block; margin: 2px 0 5px; overflow-wrap: anywhere; }
 .runtime-action-confirmation p { margin: 0; color: var(--muted); line-height: 1.55; }
+.modal.confirm-modal.docker-update-modal { width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 32px); }
+.modal.confirm-modal.docker-update-modal:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+.docker-update-modal > :is(.modal-header, .modal-footer) { position: static; flex: none; }
+.docker-update-body { min-height: 0; display: grid; align-content: start; gap: 14px; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.docker-update-workload { display: grid; gap: 3px; }
+.docker-update-workload span, .docker-update-images dt, .docker-update-source { color: var(--muted); }
+.docker-update-images { display: grid; gap: 9px; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.docker-update-images > div { display: grid; grid-template-columns: minmax(0, 85px) minmax(0, 1fr); align-items: baseline; gap: 8px; }
+.docker-update-images dd { display: grid; margin: 0; }
+.docker-update-images dd code + code { color: var(--muted); }
+.docker-update-body code { font-size: var(--font-size-data); }
+.docker-update-choices { min-inline-size: 0; display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+.docker-update-choices legend { margin-bottom: 6px; font-weight: 600; }
+.docker-update-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; min-height: 44px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; scroll-margin-block: 8px; }
+.docker-update-choice:hover { background: var(--surface-3); }
+.docker-update-choice:has(input:checked) { border-color: var(--accent-border); }
+.docker-update-choice input { margin: 3px 0 0; accent-color: var(--accent); }
+.docker-update-choice input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.docker-update-choice span { display: grid; }
+.docker-update-source, .docker-update-compose { margin: 0; }
+.docker-update-compose { color: var(--warning-text); }
+@media (max-width: 480px) {
+  .docker-update-images > div { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+}
 .remove-error { margin-top: 16px; }
 .tabs { margin-bottom: 20px; border-bottom: 1px solid var(--border); display: flex; gap: 4px; }
 .tab { padding: 10px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); }

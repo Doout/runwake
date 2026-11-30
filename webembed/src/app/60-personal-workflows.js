@@ -355,6 +355,13 @@
     const returnTarget = modalReturnFocus;
     modalReturnFocus = null;
     requestAnimationFrame(() => {
-      if (returnTarget?.isConnected) returnTarget.focus({ preventScroll: true });
+      if (returnTarget?.isConnected && !returnTarget.disabled) {
+        returnTarget.focus({ preventScroll: true });
+      } else if (returnTarget?.dataset.action === "update-docker-container" && routeInfo().path === "/workloads") {
+        const key = returnTarget.closest("[data-metric-key]")?.dataset.metricKey;
+        const row = [...document.querySelectorAll(".workload-table [data-metric-key]")].find(item => item.dataset.metricKey === key);
+        const update = row?.querySelector(".workload-update-button:not(:disabled)");
+        (update || row?.querySelector(".workload-name") || document.getElementById("workload-search"))?.focus({ preventScroll: true });
+      }
     });
   }

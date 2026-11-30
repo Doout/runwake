@@ -643,7 +643,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           <div class="header-actions workload-header-actions">
             ${state.connections.length ? `<button type="button" class="btn ghost workload-header-action" data-action="save-workload-view" aria-label="Save workload view" title="Save workload view"><span class="workload-action-symbol" aria-hidden="true">☆</span><span class="workload-action-label">Save view</span></button>` : ""}
             <button type="button" id="refresh-workloads" class="btn workload-header-action" data-action="refresh-workloads" aria-label="${html(workloadRefreshTitle())}" title="${html(workloadRefreshTitle())}" ${state.workloadRefreshing ? "disabled" : ""}><span class="workload-action-symbol workload-refresh-symbol" aria-hidden="true">↻</span><span class="workload-action-label">${html(workloadRefreshLabel())}</span></button>
-            ${state.connections.length ? `<button type="button" id="check-workload-images" class="btn workload-header-image-check" data-action="check-workload-images" aria-describedby="workload-image-check-status" hidden>Check images</button>` : ""}
+            ${state.connections.length ? `<details id="workload-more-options" class="workload-more-options" hidden><summary class="btn workload-header-action" aria-label="More options" title="More options"><span aria-hidden="true">⋯</span></summary><div class="workload-more-options-menu"><button type="button" id="check-workload-images" data-action="check-workload-images" aria-describedby="workload-image-check-reason">Check images</button><span id="workload-image-check-reason"></span></div></details>` : ""}
             <button type="button" class="btn ${state.connections.length ? "" : "primary"} workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection"><span class="workload-action-symbol" aria-hidden="true">＋</span><span class="workload-action-label">Add connection</span></button>
           </div>
         </header>
@@ -1412,14 +1412,14 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return detail.join(" · ");
   }
 
-  function workloadActionCell(item, request) {
+  function workloadActionCell(item, request, registry) {
     const logs = `<a class="workload-logs-link" href="#/activity?${html(activityQuery(request))}" aria-label="Open logs for ${html(item.name)}">Logs</a>`;
     if (item.platform !== "docker" || !canManageDockerConnection(item.connection_id) || !item.uid) {
       return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}</div></td>`;
     }
     const menuID = `workload-actions-${item.connection_id}-${item.uid}`;
     const lifecycleAction = dockerContainerLifecycleAction(item);
-    return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}
+    return `<td class="workload-action-cell"><div class="workload-row-actions">${dockerImageUpdateButton(item, registry)}${logs}
       <div class="connection-action-menu workload-action-menu">
         <button type="button" class="connection-menu-trigger" data-action="toggle-connection-menu" aria-label="Runtime actions for ${html(item.name)}" aria-haspopup="menu" aria-controls="${html(menuID)}" aria-expanded="false">
           <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.4"></circle><circle cx="10" cy="10" r="1.4"></circle><circle cx="16" cy="10" r="1.4"></circle></svg>
@@ -1507,7 +1507,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       <td class="workload-state"><span class="workload-state-label ${statusBucket(item)}" title="${html([stateText, dockerWorkloadStateDetail(item)].filter(Boolean).join(" · "))}">${html(visibleState.charAt(0).toUpperCase() + visibleState.slice(1))}</span>${detail ? `<div class="cell-subtitle" title="${html(detail)}">${html(detail)}</div>` : ""}</td>
       <td data-metric-cell="cpu">${metricCPUCell(metric)}</td>
       <td data-metric-cell="memory">${metricMemoryCell(metric)}</td>
-      ${workloadActionCell(item, request)}
+      ${workloadActionCell(item, request, registry)}
     </tr>`;
   }
 
@@ -1758,7 +1758,11 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       (groupControl || viewport).focus({ preventScroll: true });
     } else if (controlIndex >= 0) {
       const replacement = [...table.querySelectorAll("[data-metric-key]")].find(row => row.dataset.metricKey === focusedRow.dataset.metricKey);
-      replacement?.querySelectorAll(controls)[controlIndex]?.focus({ preventScroll: true });
+      const actionControl = focused.closest(".workload-row-actions") && (focused.dataset.action || "logs");
+      const next = actionControl
+        ? [...(replacement?.querySelectorAll(".workload-row-actions :is(button, a)") || [])].find(control => !control.disabled && (control.dataset.action || "logs") === actionControl)
+        : replacement?.querySelectorAll(controls)[controlIndex];
+      (next || replacement?.querySelector(".workload-name") || viewport).focus({ preventScroll: true });
     }
     table.setAttribute("aria-rowcount", String(workloadTableRowCount()));
     const total = document.getElementById("workload-result-total");
@@ -1767,7 +1771,6 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     if (actions) actions.innerHTML = workloadResultActions();
   }
   const WORKLOAD_IMAGE_CHECK_CONCURRENCY = 2;
-  const WORKLOAD_IMAGE_CHECK_COVERAGE = "Anonymous checks for public tags on Docker Hub and GitHub Container Registry (GHCR).";
   const WORKLOAD_IMAGE_SCHEDULE_POLL_MS = 30000;
   const WORKLOAD_IMAGE_SCHEDULE_REVALIDATE_MS = 10 * 60 * 1000;
   const WORKLOAD_IMAGE_SCHEDULE_CONCURRENCY = 4;
@@ -1827,6 +1830,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function pruneWorkloadImageCheckResults() {
+    pruneRejectedDockerImageUpdates();
     const results = state.workloadImageCheckResults;
     if (!results?.size) return;
     const direct = new Set(state.connections
@@ -1908,11 +1912,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function idleWorkloadImageCheckStatus(scope, summary) {
-    if (scope.reason) return scope.reason;
-    const count = scope.groups.length;
-    const compare = `Compare ${count} ${count === 1 ? "image" : "images"} on ${scope.connection.name}`;
-    const status = sameWorkloadImageCheckScope(summary, scope) ? workloadImageCheckSummary(summary) : compare;
-    return `${status}. ${WORKLOAD_IMAGE_CHECK_COVERAGE}`;
+    return sameWorkloadImageCheckScope(summary, scope) ? workloadImageCheckSummary(summary) : "";
   }
 
   function workloadImageUpdateView(items) {
@@ -1933,9 +1933,12 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const scope = active ? null : workloadImageCheckScope(matches);
     const status = active ? workloadImageCheckSummary(active)
       : idleWorkloadImageCheckStatus(scope, state.workloadImageCheckSummary);
-    panel.hidden = !active && !scope.visible;
+    const menu = document.getElementById("workload-more-options");
+    if (menu) menu.hidden = !active && !scope.visible;
+    const reason = document.getElementById("workload-image-check-reason");
+    if (reason) reason.textContent = !active && scope.reason ? scope.reason : "";
     const button = document.getElementById("check-workload-images");
-    button.hidden = panel.hidden;
+    button.hidden = !active && !scope.visible;
     button.disabled = !active && !scope.connection;
     const buttonText = active ? "Cancel check" : "Check images";
     if (button.textContent !== buttonText) button.textContent = buttonText;
@@ -1943,6 +1946,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const showingUpdates = state.workloadUpdatesScope === workloadImageCheckFilterKey();
     const canShowUpdates = !active && matches.some(item => hasRegistryImageUpdate(workloadRegistryImageResult(item)));
     updateFilter.hidden = !showingUpdates && !canShowUpdates;
+    panel.hidden = !status && updateFilter.hidden;
     const filterText = showingUpdates ? "Show all workloads" : "Show updates";
     if (updateFilter.textContent !== filterText) updateFilter.textContent = filterText;
     const message = document.getElementById("workload-image-check-status");
@@ -2319,6 +2323,20 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
 
   function bindWorkloadControls() {
     bindWorkloadViewport();
+    const moreOptions = document.getElementById("workload-more-options");
+    moreOptions?.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || !moreOptions.open) return;
+      event.preventDefault();
+      moreOptions.open = false;
+      moreOptions.querySelector("summary").focus();
+    });
+    moreOptions?.addEventListener("focusout", event => {
+      if (!moreOptions.contains(event.relatedTarget)) moreOptions.open = false;
+    });
+    moreOptions?.querySelector("[data-action]")?.addEventListener("click", () => {
+      moreOptions.open = false;
+      moreOptions.querySelector("summary").focus();
+    });
     document.getElementById("workload-image-schedules")?.addEventListener("toggle", event => {
       if (!event.currentTarget.open) return;
       updateWorkloadImageScheduleControls();
@@ -2462,6 +2480,220 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       <p>To enroll a container, set <code>com.centurylinklabs.watchtower.enable=true</code> and set <code>com.centurylinklabs.watchtower.scope</code> to the worker’s scope, then recreate the container. Set <code>com.centurylinklabs.watchtower.monitor-only=true</code> to monitor without updating, or <code>enable=false</code> to exclude it. Pause the worker to stop its update checks.</p>
       <p>Use named volumes or bind mounts for persistent data. Watchtower attaches fresh anonymous volumes when it replaces a container.</p>
       <p>Enrolled means matching labels and a running container; the worker may be stopped. Stopped containers and Docker jobs are excluded. These labels describe configuration, not update availability. Worker options and runtime conditions can affect behavior.</p></section>`;
+  }
+  const pendingDockerImageUpdates = new Set();
+  const rejectedDockerImageUpdates = new Map();
+
+  function dockerImageUpdateKey(item) {
+    return JSON.stringify([item.connection_id, item.uid]);
+  }
+
+  function dockerImageUpdateOptions(item, registry = workloadRegistryImageResult(item)) {
+    if (item.platform !== "docker" || item.docker?.state !== "running"
+        || !canManageDockerConnection(item.connection_id) || !/^[a-f0-9]{64}$/i.test(item.uid || "")) return [];
+    if (item.labels?.["com.docker.swarm.service.id"] || item.labels?.["io.kubernetes.pod.uid"]
+        || item.docker.network_mode?.startsWith("container:")) return [];
+    const configured = workloadImageReference(item);
+    const reference = item.images?.[0];
+    const observedID = item.docker.image_id;
+    const digest = /^sha256:[a-f0-9]{64}$/;
+    if (!configured.tag || !digest.test(observedID)) return [];
+    const options = [];
+    const add = (label, source, tag, currentID, targetID, checkedAt = "", preview = false) => {
+      if (!preview && !digest.test(targetID)) return;
+      options.push({
+        label, source, tag, currentID, targetID, reference, observedID,
+        targetReference: `${configured.reference.slice(0, -configured.tag.length)}${tag}`,
+        key: JSON.stringify([source, reference, observedID, tag, targetID, checkedAt]), preview,
+      });
+    };
+    const verified = registry?.source === "registry" && registry.reference === reference
+      && registry.observed_image_id === observedID;
+    if (verified && registry.status === "update_available" && digest.test(registry.running_id)
+        && registry.running_id !== registry.registry_id) {
+      add("Use new build of current tag", "registry", configured.tag, registry.running_id, registry.registry_id, registry.checked_at);
+    }
+    const local = item.docker.image_update;
+    if (!options.length && local?.source === "local_tag" && local.reference === reference
+        && local.running_id === (item.docker.image_manifest_id || observedID) && local.available_id !== local.running_id) {
+      add("Use build on Docker host", "local_tag", configured.tag, local.running_id, local.available_id);
+    }
+    if (verified && /^[\w][\w.-]{0,127}$/.test(registry.newer_tag || "") && registry.newer_tag !== configured.tag) {
+      add("Use newer published tag", "registry", registry.newer_tag, registry.running_id || observedID, registry.newer_tag_image_id, registry.checked_at, !registry.newer_tag_image_id);
+    }
+    const rejected = rejectedDockerImageUpdates.get(dockerImageUpdateKey(item));
+    return rejected ? options.filter(option => !rejected.has(option.key)) : options;
+  }
+
+  function pruneRejectedDockerImageUpdates() {
+    if (!rejectedDockerImageUpdates.size) return;
+    const liveKeys = new Set(state.workloads.map(dockerImageUpdateKey));
+    for (const key of rejectedDockerImageUpdates.keys()) {
+      if (!liveKeys.has(key)) rejectedDockerImageUpdates.delete(key);
+    }
+  }
+
+  function dockerImageUpdateButton(item, registry) {
+    const options = dockerImageUpdateOptions(item, registry);
+    if (!options.length) return "";
+    const busy = pendingDockerImageUpdates.has(dockerImageUpdateKey(item));
+    const label = `Update ${item.name}`;
+    return `<button type="button" class="workload-update-button" data-action="update-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" aria-label="${html(label)}" ${busy ? 'disabled aria-busy="true"' : ""}>Update</button>`;
+  }
+
+  function observedDockerImageUpdateItem(connectionID, containerID) {
+    return state.workloads.find(item => item.connection_id === connectionID && item.uid === containerID);
+  }
+
+  async function showDockerImageUpdateConfirmation(trigger) {
+    const item = observedDockerImageUpdateItem(trigger.dataset.connection, trigger.dataset.container);
+    if (!item) return toast("Container changed. Refresh workloads and check images again.", "error");
+    if (pendingDockerImageUpdates.has(dockerImageUpdateKey(item))) return;
+    let options = dockerImageUpdateOptions(item);
+    if (!options.length) return toast("Update evidence changed. Check images again.", "error");
+    const candidate = options.find(option => option.preview);
+    let preview;
+    let notice = "";
+    if (candidate) {
+      showModal(`<div class="modal-header"><h2 class="modal-title">Update container?</h2></div>
+        <div class="modal-body docker-update-body" role="status"><strong>${html(item.name)}</strong><span>Checking availability of <code>${html(candidate.targetReference)}</code>…</span></div>
+        <div class="modal-footer"><button type="button" class="btn" data-action="close-modal" autofocus>Cancel</button></div>`, "confirm-modal docker-update-modal");
+      const loading = modalRoot.querySelector(".docker-update-modal");
+      loading.querySelector("[autofocus]").focus();
+      try {
+        const response = await api(`/api/v1/connections/${encodeURIComponent(item.connection_id)}/docker/containers/${encodeURIComponent(item.uid)}/check-image`, { method: "POST" });
+        preview = response?.newer_tag === candidate.tag ? response : { ...response, newer_tag: "" };
+        const current = observedDockerImageUpdateItem(item.connection_id, item.uid);
+        options = current ? dockerImageUpdateOptions(current, preview).filter(option => !option.preview) : [];
+        if (!options.some(option => option.targetReference === candidate.targetReference)) {
+          notice = `Could not verify ${candidate.targetReference} for this container. Check images again for current results.`;
+        }
+      } catch (error) {
+        if (error instanceof AuthenticationRequired) return;
+        options = options.filter(option => !option.preview);
+        notice = `Could not verify ${candidate.targetReference}. ${error.message}`;
+      }
+      if (!modalRoot.contains(loading)) return;
+    }
+    renderDockerImageUpdateConfirmation(item, options, preview, notice);
+  }
+
+  function renderDockerImageUpdateConfirmation(item, options, preview, notice) {
+    const connection = dockerConnection(item.connection_id);
+    const project = composeProjectName(item);
+    const service = composeServiceName(item);
+    const currentImage = workloadImageReference(item).reference;
+    let option = options[0];
+    const renderChoice = (choice, index) => `<label class="docker-update-choice">
+      <input type="radio" name="target-image" value="${index}" ${index === 0 ? "checked" : ""}>
+      <span><strong>${choice.label}</strong><code>${html(choice.tag)}</code></span>
+    </label>`;
+    const impact = "Docker will recreate this container. Expect a service interruption.";
+    const imageDetails = option ? `<dl class="docker-update-images">
+          <div><dt>Current image</dt><dd><code>${html(currentImage)}</code><code data-update-current-id>${html(option.currentID)}</code></dd></div>
+          <div><dt>Target image</dt><dd><code data-update-target>${html(option.targetReference)}</code><code data-update-target-id>${html(option.targetID)}</code></dd></div>
+        </dl>
+        ${options.length > 1 ? `<fieldset class="docker-update-choices"><legend>Choose an update</legend>${options.map(renderChoice).join("")}</fieldset>` : `<p class="docker-update-source">${option.label}.</p>`}
+        <p class="docker-update-source">Docker reuses mounted data. Files saved only inside this container are discarded.</p>
+        ${project ? `<p class="docker-update-compose" data-update-compose ${option.targetReference === currentImage ? "hidden" : ""}>Compose still owns the service’s image tag. Redeploying this service can restore the tag from its Compose file.</p>` : ""}` : "";
+    showModal(`<div class="modal-header">
+        <div><h2 id="update-container-title" class="modal-title">${option ? "Update container?" : "Update unavailable"}</h2>${option ? `<p id="update-container-impact" class="modal-copy">${impact}</p>` : ""}</div>
+        <button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body docker-update-body">
+        <div class="docker-update-workload"><strong>${html(item.name)}</strong><span>${html(connection?.name || item.connection)}${project ? ` · ${html([project, service].filter(Boolean).join(" / "))}` : ""}</span></div>
+        <div class="notice error" role="alert" data-update-error ${notice ? "" : "hidden"}>${html(notice)}</div>
+        ${imageDetails}
+        <p role="status" class="sr-only" data-update-status></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-action="close-modal" autofocus>${option ? "Cancel" : "Close"}</button>
+        ${option ? `<button type="button" class="btn primary" data-update-submit>Update container</button>` : ""}
+      </div>`, "confirm-modal docker-update-modal");
+    const dialog = modalRoot.querySelector(".docker-update-modal");
+    if (option) dialog.setAttribute("aria-describedby", "update-container-impact");
+    const button = dialog.querySelector("[data-update-submit]");
+    const choices = dialog.querySelector("fieldset");
+    choices?.addEventListener("focusin", event => {
+      event.target.closest(".docker-update-choice")?.scrollIntoView({ block: "nearest" });
+    });
+    choices?.addEventListener("change", event => {
+      option = options[Number(event.target.value)];
+      dialog.querySelector("[data-update-current-id]").textContent = option.currentID;
+      dialog.querySelector("[data-update-target]").textContent = option.targetReference;
+      dialog.querySelector("[data-update-target-id]").textContent = option.targetID;
+      const compose = dialog.querySelector("[data-update-compose]");
+      if (compose) compose.hidden = option.targetReference === currentImage;
+    });
+    button?.addEventListener("click", () => void performDockerImageUpdate(item, option, dialog, preview));
+    dialog.querySelector("[autofocus]").focus();
+  }
+
+  async function performDockerImageUpdate(item, option, dialog, preview) {
+    const button = dialog.querySelector("[data-update-submit]");
+    const errorNotice = dialog.querySelector("[data-update-error]");
+    const status = dialog.querySelector("[data-update-status]");
+    const choices = dialog.querySelector("fieldset");
+    const cancel = dialog.querySelector("[autofocus]");
+    const key = dockerImageUpdateKey(item);
+    if (button.disabled || pendingDockerImageUpdates.has(key)) return;
+    const current = observedDockerImageUpdateItem(item.connection_id, item.uid);
+    if (!current || !dockerImageUpdateOptions(current, preview).some(candidate => !candidate.preview && candidate.key === option.key)) {
+      button.disabled = true;
+      if (choices) choices.disabled = true;
+      errorNotice.textContent = "Update evidence changed. Close this dialog and check images again.";
+      errorNotice.hidden = false;
+      cancel.focus();
+      errorNotice.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    pendingDockerImageUpdates.add(key);
+    updateWorkloadView();
+    button.disabled = true;
+    button.textContent = "Updating…";
+    status.textContent = `Updating ${item.name}`;
+    if (choices) choices.disabled = true;
+    errorNotice.hidden = true;
+    cancel.textContent = "Close";
+    cancel.focus();
+    const { connection_id: connectionID, uid } = item;
+    const rejectFindings = findings => {
+      if (!rejectedDockerImageUpdates.has(key)) rejectedDockerImageUpdates.set(key, new Set());
+      const rejected = rejectedDockerImageUpdates.get(key);
+      for (const finding of findings) rejected.add(finding.key);
+    };
+    try {
+      const response = await api(`/api/v1/connections/${encodeURIComponent(connectionID)}/docker/containers/${encodeURIComponent(uid)}/update`, {
+        method: "POST",
+        body: JSON.stringify({ confirmed: true, source: option.source, reference: option.reference,
+          observed_image_id: option.observedID, target_tag: option.tag, target_image_id: option.targetID }),
+      });
+      rejectFindings([option, ...dockerImageUpdateOptions(current)]);
+      if (modalRoot.contains(dialog)) closeModal();
+      toast(`${item.name} updated${response.warning ? ` · ${response.warning}` : ""}`);
+    } catch (error) {
+      if (error instanceof AuthenticationRequired) return;
+      const stale = [404, 409].includes(error.status);
+      if (stale) rejectFindings([option]);
+      const message = stale ? `${error.message} Refresh workloads and check images again.` : error.message;
+      if (modalRoot.contains(dialog)) {
+        errorNotice.textContent = message;
+        errorNotice.hidden = false;
+        button.disabled = stale;
+        button.textContent = "Update container";
+        if (choices) choices.disabled = stale;
+        cancel.textContent = "Cancel";
+        errorNotice.scrollIntoView({ block: "nearest" });
+      } else toast(message, "error");
+    } finally {
+      pendingDockerImageUpdates.delete(key);
+      status.textContent = "";
+      if (state.authenticated) {
+        state.workloadCachedConnections.delete(connectionID);
+        state.workloadPendingConnections.add(connectionID);
+        if (routeInfo().path === "/workloads") refreshWorkloads([connectionID], { afterMutation: true });
+      }
+    }
   }
 
   function renderTopology(params) {
@@ -6475,7 +6707,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         <legend>Docker permissions</legend>
         <div class="runtime-permission-options">
           <label class="choice"><input type="radio" name="access_mode" value="read_only" checked><span><span class="choice-title">View only</span><span class="choice-copy">Inspect containers, logs, events, and metrics without changing workloads.</span></span></label>
-          <label class="choice"><input type="radio" name="access_mode" value="manage"><span><span class="choice-title">Manage containers</span><span class="choice-copy">Start, stop, restart, or delete containers and manage Compose workloads.</span></span></label>
+          <label class="choice"><input type="radio" name="access_mode" value="manage"><span><span class="choice-title">Manage containers</span><span class="choice-copy">Start, stop, restart, update, or delete containers and manage Compose workloads.</span></span></label>
         </div>
         <p class="runtime-permission-note">Runwake enforces this choice in its interface and API. The Docker endpoint itself remains privileged.</p>
       </fieldset>
@@ -7982,7 +8214,14 @@ current-context: runwake-openshift
     const returnTarget = modalReturnFocus;
     modalReturnFocus = null;
     requestAnimationFrame(() => {
-      if (returnTarget?.isConnected) returnTarget.focus({ preventScroll: true });
+      if (returnTarget?.isConnected && !returnTarget.disabled) {
+        returnTarget.focus({ preventScroll: true });
+      } else if (returnTarget?.dataset.action === "update-docker-container" && routeInfo().path === "/workloads") {
+        const key = returnTarget.closest("[data-metric-key]")?.dataset.metricKey;
+        const row = [...document.querySelectorAll(".workload-table [data-metric-key]")].find(item => item.dataset.metricKey === key);
+        const update = row?.querySelector(".workload-update-button:not(:disabled)");
+        (update || row?.querySelector(".workload-name") || document.getElementById("workload-search"))?.focus({ preventScroll: true });
+      }
     });
   }
   function investigationEvidenceLabel(item) {
@@ -8042,7 +8281,7 @@ current-context: runwake-openshift
         <span class="connection-edit-label">Docker permissions</span>
         ${renderFixedChoiceMenu("connection-access-mode", "access_mode", "Docker permissions", [
           { value: "read_only", label: "View only", description: "Inspect workloads without changing them." },
-          { value: "manage", label: "Manage containers", description: "Start, stop, restart, or delete containers and manage Compose projects." },
+          { value: "manage", label: "Manage containers", description: "Start, stop, restart, update, or delete containers and manage Compose projects." },
         ], connection.access_mode === "manage" ? "manage" : "read_only")}
         <span class="hint">Runwake enforces this choice. The Docker endpoint itself remains privileged.</span>
       </div>` : "";
@@ -8824,6 +9063,7 @@ current-context: runwake-openshift
     "stop-docker-container",
     "restart-docker-container",
     "delete-docker-container",
+    "update-docker-container",
     "confirm-start-docker-container",
     "confirm-stop-docker-container",
     "confirm-restart-docker-container",
@@ -8837,6 +9077,9 @@ current-context: runwake-openshift
           break;
         case "delete-docker-container":
           showDeleteDockerContainerConfirmation(target.dataset.connection || "", target.dataset.container || "", target.dataset.name || "Container");
+          break;
+        case "update-docker-container":
+          showDockerImageUpdateConfirmation(target);
           break;
         case "confirm-start-docker-container":
         case "confirm-stop-docker-container":

@@ -25,7 +25,7 @@ const context = vm.createContext({
   resourceReturnParams: () => ({}),
   openResourceScope: () => "/resources",
 });
-for (const file of ["10-workloads", "11-workload-image-checks", "12-workload-support", "20-topology", "39-workload-overview", "40-activity-shell"]) {
+for (const file of ["10-workloads", "11-workload-image-checks", "12-workload-support", "14-workload-image-updates", "20-topology", "39-workload-overview", "40-activity-shell"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "src/app", file + ".js"), "utf8"), context);
 }
 

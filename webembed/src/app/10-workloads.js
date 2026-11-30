@@ -105,7 +105,7 @@
           <div class="header-actions workload-header-actions">
             ${state.connections.length ? `<button type="button" class="btn ghost workload-header-action" data-action="save-workload-view" aria-label="Save workload view" title="Save workload view"><span class="workload-action-symbol" aria-hidden="true">☆</span><span class="workload-action-label">Save view</span></button>` : ""}
             <button type="button" id="refresh-workloads" class="btn workload-header-action" data-action="refresh-workloads" aria-label="${html(workloadRefreshTitle())}" title="${html(workloadRefreshTitle())}" ${state.workloadRefreshing ? "disabled" : ""}><span class="workload-action-symbol workload-refresh-symbol" aria-hidden="true">↻</span><span class="workload-action-label">${html(workloadRefreshLabel())}</span></button>
-            ${state.connections.length ? `<button type="button" id="check-workload-images" class="btn workload-header-image-check" data-action="check-workload-images" aria-describedby="workload-image-check-status" hidden>Check images</button>` : ""}
+            ${state.connections.length ? `<details id="workload-more-options" class="workload-more-options" hidden><summary class="btn workload-header-action" aria-label="More options" title="More options"><span aria-hidden="true">⋯</span></summary><div class="workload-more-options-menu"><button type="button" id="check-workload-images" data-action="check-workload-images" aria-describedby="workload-image-check-reason">Check images</button><span id="workload-image-check-reason"></span></div></details>` : ""}
             <button type="button" class="btn ${state.connections.length ? "" : "primary"} workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection"><span class="workload-action-symbol" aria-hidden="true">＋</span><span class="workload-action-label">Add connection</span></button>
           </div>
         </header>
@@ -874,14 +874,14 @@
     return detail.join(" · ");
   }
 
-  function workloadActionCell(item, request) {
+  function workloadActionCell(item, request, registry) {
     const logs = `<a class="workload-logs-link" href="#/activity?${html(activityQuery(request))}" aria-label="Open logs for ${html(item.name)}">Logs</a>`;
     if (item.platform !== "docker" || !canManageDockerConnection(item.connection_id) || !item.uid) {
       return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}</div></td>`;
     }
     const menuID = `workload-actions-${item.connection_id}-${item.uid}`;
     const lifecycleAction = dockerContainerLifecycleAction(item);
-    return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}
+    return `<td class="workload-action-cell"><div class="workload-row-actions">${dockerImageUpdateButton(item, registry)}${logs}
       <div class="connection-action-menu workload-action-menu">
         <button type="button" class="connection-menu-trigger" data-action="toggle-connection-menu" aria-label="Runtime actions for ${html(item.name)}" aria-haspopup="menu" aria-controls="${html(menuID)}" aria-expanded="false">
           <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.4"></circle><circle cx="10" cy="10" r="1.4"></circle><circle cx="16" cy="10" r="1.4"></circle></svg>
@@ -969,7 +969,7 @@
       <td class="workload-state"><span class="workload-state-label ${statusBucket(item)}" title="${html([stateText, dockerWorkloadStateDetail(item)].filter(Boolean).join(" · "))}">${html(visibleState.charAt(0).toUpperCase() + visibleState.slice(1))}</span>${detail ? `<div class="cell-subtitle" title="${html(detail)}">${html(detail)}</div>` : ""}</td>
       <td data-metric-cell="cpu">${metricCPUCell(metric)}</td>
       <td data-metric-cell="memory">${metricMemoryCell(metric)}</td>
-      ${workloadActionCell(item, request)}
+      ${workloadActionCell(item, request, registry)}
     </tr>`;
   }
 
@@ -1220,7 +1220,11 @@
       (groupControl || viewport).focus({ preventScroll: true });
     } else if (controlIndex >= 0) {
       const replacement = [...table.querySelectorAll("[data-metric-key]")].find(row => row.dataset.metricKey === focusedRow.dataset.metricKey);
-      replacement?.querySelectorAll(controls)[controlIndex]?.focus({ preventScroll: true });
+      const actionControl = focused.closest(".workload-row-actions") && (focused.dataset.action || "logs");
+      const next = actionControl
+        ? [...(replacement?.querySelectorAll(".workload-row-actions :is(button, a)") || [])].find(control => !control.disabled && (control.dataset.action || "logs") === actionControl)
+        : replacement?.querySelectorAll(controls)[controlIndex];
+      (next || replacement?.querySelector(".workload-name") || viewport).focus({ preventScroll: true });
     }
     table.setAttribute("aria-rowcount", String(workloadTableRowCount()));
     const total = document.getElementById("workload-result-total");

@@ -60,7 +60,7 @@ func TestRegistryReleasePaginationAndCoalescing(t *testing.T) {
 			t.Error("incorrect token")
 		}
 		switch r.URL.Path {
-		case "/v2/org/app/manifests/v2", "/v2/org/app/manifests/v1.0.0":
+		case "/v2/org/app/manifests/v2", "/v2/org/app/manifests/v1.0.0", "/v2/org/app/manifests/v3.1.0":
 			return response(200, imageIndex(platformEntry("linux", "amd64", hash))), nil
 		case "/v2/org/app/manifests/" + hash:
 			return response(200, manifest), nil
@@ -174,5 +174,62 @@ func TestReleaseDiscoveryBoundaries(t *testing.T) {
 				t.Fatal("rate limit ignored")
 			}
 		})
+	}
+}
+
+func TestUpdateRequiresConfirmedReleaseAndLivePlatformDigest(t *testing.T) {
+	c := New()
+	id := running()
+	id.Reference = "lscr.io/linuxserver/app:v1"
+	id.ObservedID = id.ConfigID
+	confirmed := digest([]byte("original target"))
+	current := confirmed
+	platform := "amd64"
+	c.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "ghcr.io" {
+			t.Fatalf("wrong registry %s", r.URL.Host)
+		}
+		old := imageManifest(id.ConfigID)
+		next := imageManifest(current)
+		switch r.URL.Path {
+		case "/token":
+			return response(200, `{"token":"pull"}`), nil
+		case "/v2/linuxserver/app/tags/list":
+			return response(200, `{"name":"linuxserver/app","tags":["v1","v2"]}`), nil
+		case "/v2/linuxserver/app/manifests/v1":
+			return response(200, imageIndex(platformEntry("linux", "amd64", digest([]byte(old))))), nil
+		case "/v2/linuxserver/app/manifests/v2":
+			return response(200, imageIndex(platformEntry("linux", platform, digest([]byte(next))))), nil
+		case "/v2/linuxserver/app/manifests/" + digest([]byte(old)):
+			return response(200, old), nil
+		case "/v2/linuxserver/app/manifests/" + digest([]byte(next)):
+			return response(200, next), nil
+		default:
+			t.Fatalf("unverified registry target %s", r.URL)
+		}
+		return nil, nil
+	})
+	ctx := context.Background()
+	if got := c.Check(ctx, "host", id); got.NewerTag != "v2" || got.NewerTagImageID != confirmed {
+		t.Fatal(got)
+	}
+	wantManifest := digest([]byte(imageManifest(confirmed)))
+	ref, manifest, err := c.ResolveUpdate(ctx, "host", id, "v2", confirmed)
+	if err != nil || ref != "lscr.io/linuxserver/app:v2" || manifest != wantManifest {
+		t.Fatal(ref, manifest, err)
+	}
+	for _, tag := range []string{"v1", "v3", "other:latest", "ghcr.io/other/app:v2"} {
+		if _, _, err = c.ResolveUpdate(ctx, "host", id, tag, confirmed); err == nil {
+			t.Fatal("accepted unconfirmed target", tag)
+		}
+	}
+	current = digest([]byte("moved tag"))
+	if _, _, err = c.ResolveUpdate(ctx, "host", id, "v2", confirmed); err == nil {
+		t.Fatal("accepted moved tag")
+	}
+	current = confirmed
+	platform = "arm64"
+	if _, _, err = c.ResolveUpdate(ctx, "host", id, "v2", confirmed); err == nil {
+		t.Fatal("accepted incompatible image")
 	}
 }

@@ -33,7 +33,7 @@ Kubeconfig exec plugins execute local programs. Runwake inspects the selected us
 
 ## Docker permissions
 
-A Docker socket is a privileged host capability, including when the socket is mounted read-only. Runwake defaults Docker connections to `read_only`. Both access modes can read image, volume, and network inventory. The `manage` mode enables container start, stop, restart, force-delete, and supported Compose operations through the UI and API. The access mode controls Runwake's own actions. The socket retains the Engine API's privileges.
+A Docker socket is a privileged host capability, including when the socket is mounted read-only. Runwake defaults Docker connections to `read_only`. Both access modes can read image, volume, and network inventory. The `manage` mode enables container start, stop, restart, force-delete, single-container image updates, and supported Compose operations through the UI and API. The access mode controls Runwake's own actions. The socket retains the Engine API's privileges.
 
 The administrator and any configured API bearer token can use actions on
 `manage` connections. Keep shared deployments behind HTTPS, protect those
@@ -51,7 +51,7 @@ Docker socket. Its scope and enrollment labels control which containers it
 selects. The worker acts independently of the Runwake server and its
 connection access mode. Changing a Runwake connection to **View only** disables
 worker start and stop from Runwake. Stop the worker itself to suspend scheduled
-updates. [Worker setup and operations](container-updates.md)
+updates. [Worker setup and operations](container-updates.md#configure-a-host)
 
 ## Log data
 

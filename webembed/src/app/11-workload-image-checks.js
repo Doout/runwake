@@ -1,5 +1,4 @@
   const WORKLOAD_IMAGE_CHECK_CONCURRENCY = 2;
-  const WORKLOAD_IMAGE_CHECK_COVERAGE = "Anonymous checks for public tags on Docker Hub and GitHub Container Registry (GHCR).";
   const WORKLOAD_IMAGE_SCHEDULE_POLL_MS = 30000;
   const WORKLOAD_IMAGE_SCHEDULE_REVALIDATE_MS = 10 * 60 * 1000;
   const WORKLOAD_IMAGE_SCHEDULE_CONCURRENCY = 4;
@@ -59,6 +58,7 @@
   }
 
   function pruneWorkloadImageCheckResults() {
+    pruneRejectedDockerImageUpdates();
     const results = state.workloadImageCheckResults;
     if (!results?.size) return;
     const direct = new Set(state.connections
@@ -140,11 +140,7 @@
   }
 
   function idleWorkloadImageCheckStatus(scope, summary) {
-    if (scope.reason) return scope.reason;
-    const count = scope.groups.length;
-    const compare = `Compare ${count} ${count === 1 ? "image" : "images"} on ${scope.connection.name}`;
-    const status = sameWorkloadImageCheckScope(summary, scope) ? workloadImageCheckSummary(summary) : compare;
-    return `${status}. ${WORKLOAD_IMAGE_CHECK_COVERAGE}`;
+    return sameWorkloadImageCheckScope(summary, scope) ? workloadImageCheckSummary(summary) : "";
   }
 
   function workloadImageUpdateView(items) {
@@ -165,9 +161,12 @@
     const scope = active ? null : workloadImageCheckScope(matches);
     const status = active ? workloadImageCheckSummary(active)
       : idleWorkloadImageCheckStatus(scope, state.workloadImageCheckSummary);
-    panel.hidden = !active && !scope.visible;
+    const menu = document.getElementById("workload-more-options");
+    if (menu) menu.hidden = !active && !scope.visible;
+    const reason = document.getElementById("workload-image-check-reason");
+    if (reason) reason.textContent = !active && scope.reason ? scope.reason : "";
     const button = document.getElementById("check-workload-images");
-    button.hidden = panel.hidden;
+    button.hidden = !active && !scope.visible;
     button.disabled = !active && !scope.connection;
     const buttonText = active ? "Cancel check" : "Check images";
     if (button.textContent !== buttonText) button.textContent = buttonText;
@@ -175,6 +174,7 @@
     const showingUpdates = state.workloadUpdatesScope === workloadImageCheckFilterKey();
     const canShowUpdates = !active && matches.some(item => hasRegistryImageUpdate(workloadRegistryImageResult(item)));
     updateFilter.hidden = !showingUpdates && !canShowUpdates;
+    panel.hidden = !status && updateFilter.hidden;
     const filterText = showingUpdates ? "Show all workloads" : "Show updates";
     if (updateFilter.textContent !== filterText) updateFilter.textContent = filterText;
     const message = document.getElementById("workload-image-check-status");

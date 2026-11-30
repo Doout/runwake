@@ -61,6 +61,20 @@
 
   function bindWorkloadControls() {
     bindWorkloadViewport();
+    const moreOptions = document.getElementById("workload-more-options");
+    moreOptions?.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || !moreOptions.open) return;
+      event.preventDefault();
+      moreOptions.open = false;
+      moreOptions.querySelector("summary").focus();
+    });
+    moreOptions?.addEventListener("focusout", event => {
+      if (!moreOptions.contains(event.relatedTarget)) moreOptions.open = false;
+    });
+    moreOptions?.querySelector("[data-action]")?.addEventListener("click", () => {
+      moreOptions.open = false;
+      moreOptions.querySelector("summary").focus();
+    });
     document.getElementById("workload-image-schedules")?.addEventListener("toggle", event => {
       if (!event.currentTarget.open) return;
       updateWorkloadImageScheduleControls();

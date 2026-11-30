@@ -5,7 +5,7 @@
         <span class="connection-edit-label">Docker permissions</span>
         ${renderFixedChoiceMenu("connection-access-mode", "access_mode", "Docker permissions", [
           { value: "read_only", label: "View only", description: "Inspect workloads without changing them." },
-          { value: "manage", label: "Manage containers", description: "Start, stop, restart, or delete containers and manage Compose projects." },
+          { value: "manage", label: "Manage containers", description: "Start, stop, restart, update, or delete containers and manage Compose projects." },
         ], connection.access_mode === "manage" ? "manage" : "read_only")}
         <span class="hint">Runwake enforces this choice. The Docker endpoint itself remains privileged.</span>
       </div>` : "";

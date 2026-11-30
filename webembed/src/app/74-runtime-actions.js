@@ -3,6 +3,7 @@
     "stop-docker-container",
     "restart-docker-container",
     "delete-docker-container",
+    "update-docker-container",
     "confirm-start-docker-container",
     "confirm-stop-docker-container",
     "confirm-restart-docker-container",
@@ -16,6 +17,9 @@
           break;
         case "delete-docker-container":
           showDeleteDockerContainerConfirmation(target.dataset.connection || "", target.dataset.container || "", target.dataset.name || "Container");
+          break;
+        case "update-docker-container":
+          showDockerImageUpdateConfirmation(target);
           break;
         case "confirm-start-docker-container":
         case "confirm-stop-docker-container":
