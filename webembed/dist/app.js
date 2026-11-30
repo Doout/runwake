@@ -2523,16 +2523,42 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     dockerResources.focus = null;
   }
 
+  function renderResourcePage(selection, content, connection, actions = "") {
+    const origin = selection.from ? navigation.parseRoute(selection.from) : null;
+    const back = origin ? `<a class="btn ghost small activity-back" href="#${html(selection.from)}">← ${origin.path === "/topology" ? "Compose topology" : "Workload"}</a>` : "";
+    if (selection.workload && selection.connection_id) {
+      const project = origin?.params.get("connection_id") === selection.connection_id
+        ? origin.params.get(origin.path === "/topology" ? "project" : "topology_project") : "";
+      const request = { connection_id: selection.connection_id, kind: "Container", name: selection.workload, topology_project: selection.project || project || "", targets: [] };
+      const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
+      shell(`<section class="page activity-page resources-page">
+        ${workloadViewHeader(request, "resources", workload, connection, request.name, back, actions)}
+        ${content}
+      </section>`, "workloads");
+      if (connection && !workload && !state.workloadCachedConnections.has(connection.id)) {
+        hydrateActivityContext(request, ++state.activityRenderID, "resources");
+      }
+      return;
+    }
+    shell(`<section class="page resources-page">
+      <header class="page-header resources-header"><div>${back}
+        <h1 class="page-title">Resources</h1>
+        <p class="page-subtitle">Images, volumes, and networks on a Docker connection.</p>
+      </div>${actions ? `<div class="header-actions">${actions}</div>` : ""}</header>
+      ${content}
+    </section>`, "resources");
+  }
+
   async function renderDockerResources(params) {
     const route = state.route;
     const selection = resourceRouteState(params);
     if (!state.connections.length) {
-      loadingPage("resources", "Resources");
+      renderResourcePage(selection, '<div class="loading" role="status">Loading…</div>');
       try {
         await loadConnections();
       } catch (error) {
         if (route !== state.route || error instanceof AuthenticationRequired) return;
-        shell(`<section class="page resources-page"><header class="page-header resources-header"><h1 class="page-title">Resources</h1></header><div class="notice error" role="alert">${html(error.message)}</div><button type="button" class="btn" data-nav="${html(resourcesRoute(selection))}">Retry</button></section>`, "resources");
+        renderResourcePage(selection, `<div class="notice error" role="alert">${html(error.message)}</div><button type="button" class="btn" data-nav="${html(resourcesRoute(selection))}">Retry</button>`);
         return;
       }
       if (route !== state.route) return;
@@ -2543,25 +2569,18 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       history.replaceState(history.state, "", `#${resourcesRoute(selection)}`);
     }
     const connection = connections.find(item => item.id === selection.connection_id);
-    shell(`<section class="page resources-page">
-      <header class="page-header resources-header">
-        <div>
-          ${selection.from ? `<a class="btn ghost small activity-back" href="#${html(selection.from)}">← ${navigation.parseRoute(selection.from).path === "/topology" ? "Compose topology" : "Workload"}</a>` : ""}
-          <h1 class="page-title">Resources</h1>
-          <p class="page-subtitle">Images, volumes, and networks on a Docker connection.</p>
-        </div>
-        ${connection ? `<div class="header-actions"><button type="button" class="btn" data-action="refresh-docker-resources">Refresh</button></div>` : ""}
-      </header>
-      ${connections.length ? resourceConnectionControl(connections, selection.connection_id) : ""}
+    const contextual = Boolean(selection.workload && selection.connection_id);
+    renderResourcePage(selection, `
+      ${!contextual && connections.length ? resourceConnectionControl(connections, selection.connection_id) : ""}
       ${connection ? `
         <nav class="view-tabs resource-kind-tabs" aria-label="Resource type">${Object.entries(resourceKinds).map(([kind, item]) => `<a class="view-tab ${kind === selection.kind ? "active" : ""}" ${kind === selection.kind ? 'aria-current="page"' : ""} href="#${html(resourcesRoute({ ...selection, kind, resource: "", page: "" }))}">${item.label}</a>`).join("")}</nav>
         <div class="resource-filter-bar">
           <label class="resource-search"><span class="sr-only">Search ${resourceKinds[selection.kind].label.toLowerCase()}</span><input id="resource-search" class="field" type="search" placeholder="Search ${resourceKinds[selection.kind].label.toLowerCase()}…" autocomplete="off" maxlength="200" value="${html(selection.q)}"></label>
           ${resourceUsageControl(selection.usage)}
-          ${selection.project || selection.workload ? `<a class="resource-scope" title="Clear resource scope" href="#${html(resourcesRoute({ ...selection, workload: "", project: "", resource: "", page: "" }))}"><span>${html(selection.workload || selection.project)}</span><span aria-hidden="true">×</span><span class="sr-only">Clear resource scope</span></a>` : ""}
+          ${!contextual && (selection.project || selection.workload) ? `<a class="resource-scope" title="Clear resource scope" href="#${html(resourcesRoute({ ...selection, workload: "", project: "", resource: "", page: "" }))}"><span>${html(selection.workload || selection.project)}</span><span aria-hidden="true">×</span><span class="sr-only">Clear resource scope</span></a>` : ""}
         </div>
-        <div id="resource-results"></div>` : `<div class="resource-empty"><h2>${connections.length ? "Docker connection unavailable" : "No direct Docker connections"}</h2><p>${connections.length ? "Choose a Docker connection to view its resources." : "Add a Docker connection from Connections to view its images, volumes, and networks."}</p>${connections.length ? "" : '<a class="btn" href="#/connections">Open connections</a>'}</div>`}
-      </section>`, "resources");
+        <div id="resource-results"></div>` : `<div class="resource-empty"><h2>${connections.length ? "Docker connection unavailable" : "No direct Docker connections"}</h2><p>${contextual ? "Resources require an available direct Docker connection." : connections.length ? "Choose a Docker connection to view its resources." : "Add a Docker connection from Connections to view its images, volumes, and networks."}</p>${connections.length ? "" : '<a class="btn" href="#/connections">Open connections</a>'}</div>`}
+      `, connection, connection ? '<button type="button" class="btn" data-action="refresh-docker-resources">Refresh</button>' : "");
     bindResourceFilters(selection);
     if (!connection) return;
     if (dockerResources.connection === selection.connection_id && dockerResources.inventory) {
@@ -2630,7 +2649,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
 
   function replaceResourceFilters(changes) {
     const selection = { ...resourceRouteState(routeInfo().params), page: "", ...changes };
-    history.replaceState(history.state, "", `#${resourcesRoute(selection)}`);
+    const hash = `#${resourcesRoute(selection)}`;
+    history.replaceState(history.state, "", hash);
+    const currentTab = document.querySelector('#workload-view-tabs a[aria-current="page"]');
+    if (currentTab) currentTab.href = hash;
     if (dockerResources.inventory && dockerResources.connection === selection.connection_id) drawResourceResults(selection);
   }
 
@@ -2696,7 +2718,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const page = Math.min(selection.page || 1, pages);
     const start = (page - 1) * resourcePageSize;
     const pageItems = matched.slice(start, start + resourcePageSize);
-    const selected = items.find(item => item.id === selection.resource);
+    const selected = items.find(item => item.id === selection.resource && resourceInScope(item, selection));
     const limitedScope = (selection.workload || selection.project) && items.some(item => item.reference_count > (item.references || []).length);
     const warning = collection.status === "partial"
       ? "Inventory is incomplete. Usage and reference counts may be incomplete."
@@ -2707,7 +2729,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       ${error ? `<div class="notice error" role="alert">${html(error)}</div>` : ""}
       ${warning ? `<div class="notice warning" role="status">${html(warning)}</div>` : ""}
       <div class="resource-result-summary">
-        <span role="status">${available ? `${matched.length.toLocaleString()}${matched.length === items.length ? "" : ` of ${items.length.toLocaleString()}`} ${matched.length === 1 ? type.item : type.label.toLowerCase()}` : `${type.label} unavailable`}</span>
+        <span role="status">${available ? `${matched.length.toLocaleString()}${matched.length === items.length ? "" : ` of ${items.length.toLocaleString()}`} ${items.length === 1 && matched.length === 1 ? type.item : type.label.toLowerCase()}` : `${type.label} unavailable`}</span>
         <time datetime="${html(inventory.observed_at)}">Read ${html(formatTime(inventory.observed_at))}</time>
       </div>
       <div class="resource-content ${selected ? "resource-content-selected" : ""}">
@@ -2721,7 +2743,9 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   function resourceTable(items, selection, type, partial) {
     if (!items.length) {
       const filtered = selection.q || selection.usage || selection.project || selection.workload;
-      return `<div class="resource-empty"><h2>${filtered ? `No matching ${type.label.toLowerCase()}` : `No ${type.label.toLowerCase()} returned`}</h2>${filtered ? `<a class="btn" href="#${html(resourcesRoute({ connection_id: selection.connection_id, kind: selection.kind, from: selection.from }))}">Clear filters</a>` : ""}</div>`;
+      const clearable = selection.q || selection.usage || (!selection.workload && selection.project);
+      const cleared = { ...selection, q: "", usage: "", resource: "", page: "", project: selection.workload ? selection.project : "" };
+      return `<div class="resource-empty"><h2>${filtered ? `No matching ${type.label.toLowerCase()}` : `No ${type.label.toLowerCase()} returned`}</h2>${clearable ? `<a class="btn" href="#${html(resourcesRoute(cleared))}">Clear filters</a>` : ""}</div>`;
     }
     return `<div class="resource-table-wrap"><table class="data-table resource-table">
       <thead><tr><th scope="col" aria-label="${type.item} name">Name</th><th scope="col">Usage</th><th scope="col">${type.metadata}</th></tr></thead>
@@ -3489,12 +3513,9 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           </aside>
         </div>
       </section>`;
+    const actions = `${view === "activity" ? '<button type="button" class="btn" data-action="save-activity-view">Save view</button>' : ""}${investigationsAvailable() ? activeInvestigation() ? `<button type="button" class="btn" data-nav="/investigations">${html(activeInvestigation().name)} · ${activeInvestigation().evidence.length}</button>` : `<button type="button" class="btn" data-action="new-investigation">Start investigation</button>` : ""}${view === "metrics" && investigationsAvailable() ? `<button type="button" class="btn primary" data-action="pin-latest-metric">Pin latest sample</button>` : ""}`;
     shell(`<section class="page activity-page ${view === "activity" ? "activity-page-live" : ""}">
-      <header class="page-header activity-header">
-        <div>${resourceBackLink() || composeLogsBackLink(request) || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}<h1 id="activity-title" class="page-title activity-title">${html(title)}</h1><div id="activity-meta" class="activity-meta">${activityMetaHTML(request, connection, workload)}</div></div>
-        <div class="header-actions">${view === "activity" ? '<button type="button" class="btn" data-action="save-activity-view">Save view</button>' : ""}${investigationsAvailable() ? activeInvestigation() ? `<button type="button" class="btn" data-nav="/investigations">${html(activeInvestigation().name)} · ${activeInvestigation().evidence.length}</button>` : `<button type="button" class="btn" data-action="new-investigation">Start investigation</button>` : ""}${view === "metrics" && investigationsAvailable() ? `<button type="button" class="btn primary" data-action="pin-latest-metric">Pin latest sample</button>` : ""}</div>
-      </header>
-      ${workloadViewTabs(request, view, workload)}
+      ${workloadViewHeader(request, view, workload, connection, title, resourceBackLink() || composeLogsBackLink(request), actions)}
       ${content}
     </section>`, "workloads");
     if (view === "metrics") {
@@ -3507,15 +3528,24 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     hydrateActivityContext(request, renderID, view);
   }
 
+  function workloadViewHeader(request, view, workload, connection, title, back, actions) {
+    return `<header class="page-header activity-header">
+      <div>${back || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}<h1 id="activity-title" class="page-title activity-title">${html(title)}</h1><div id="activity-meta" class="activity-meta">${activityMetaHTML(request, connection, workload)}</div></div>
+      ${actions ? `<div class="header-actions">${actions}</div>` : ""}
+    </header>
+    ${workloadViewTabs(request, view, workload)}`;
+  }
+
   async function hydrateActivityContext(request, renderID, view) {
+    const route = state.route;
     const pending = [];
-    if (!state.settings) pending.push(loadSettings());
+    if (!state.settings && view !== "resources") pending.push(loadSettings());
     if (!state.connections.length) pending.push(loadConnections());
     if (request.targets.length < 2 && !state.workloads.some(item => matchesWorkloadRequest(item, request))) pending.push(loadWorkloads([request.connection_id]));
     if (!pending.length) return;
     const results = await Promise.allSettled(pending);
     const failure = results.find(result => result.status === "rejected")?.reason;
-    if (renderID !== state.activityRenderID || state.route?.path !== "/activity") return;
+    if (renderID !== state.activityRenderID || state.route !== route) return;
     const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
     const connection = state.connections.find(item => item.id === request.connection_id);
     if (failure instanceof AuthenticationRequired) return;
@@ -3543,14 +3573,17 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       ? encodeURIComponent(JSON.stringify({ connection_id: request.connection_id, project, focus: workload?.name || request.name, ...(request.resources_return ? { resources_return: request.resources_return } : {}) }))
       : "";
     const connection = state.connections.find(item => item.id === request.connection_id);
-    const resourceRoute = String(request.kind || "").toLowerCase() === "container" && connection && connection.mode !== "agent" && !resourceReturnParams().resources_return
-      ? openResourceScope(request.connection_id, { workload: workload?.name || request.name }) : "";
+    let resourceRoute = "";
+    if (view === "resources") resourceRoute = location.hash.slice(1);
+    else if (String(request.kind || "").toLowerCase() === "container" && connection && connection.mode !== "agent" && !resourceReturnParams().resources_return) {
+      resourceRoute = openResourceScope(request.connection_id, { workload: workload?.name || request.name, project });
+    }
     return `<nav id="workload-view-tabs" class="view-tabs" aria-label="Workload view">
       ${request.targets?.length > 1 ? "" : `<a class="view-tab ${view === "overview" ? "active" : ""}" ${view === "overview" ? 'aria-current="page"' : ""} href="#/activity?${html(activityQuery(request, { view: "overview" }).toString())}">Overview</a>`}
       <button type="button" class="view-tab ${view === "activity" ? "active" : ""}" data-action="show-activity-view" data-request="${encodedRequest}">Logs</button>
       ${request.targets?.length > 1 ? "" : `<button type="button" class="view-tab ${view === "metrics" ? "active" : ""}" data-action="show-metrics-view" data-request="${encodedRequest}">Metrics</button>`}
       ${request.targets?.length > 1 ? "" : topologyRequest ? `<button type="button" class="view-tab ${view === "topology" ? "active" : ""}" data-action="show-topology-view" data-topology-request="${topologyRequest}">Topology</button>` : ""}
-      ${request.targets?.length > 1 || !resourceRoute ? "" : `<a class="view-tab" href="#${html(resourceRoute)}">Resources</a>`}
+      ${request.targets?.length > 1 || !resourceRoute ? "" : `<a class="view-tab ${view === "resources" ? "active" : ""}" ${view === "resources" ? 'aria-current="page"' : ""} href="#${html(resourceRoute)}">Resources</a>`}
     </nav>`;
   }
 

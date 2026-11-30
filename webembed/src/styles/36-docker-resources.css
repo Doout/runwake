@@ -93,3 +93,10 @@
   .shell .nav:has([data-nav="/resources"]) .nav-button { gap: 2px; flex-direction: column; justify-content: center; }
   .shell .nav:has([data-nav="/resources"]) .nav-label { font-size: 11px; }
 }
+
+@media (max-width: 400px) {
+  #workload-view-tabs { justify-content: space-between; gap: 3px; overflow-x: auto; }
+  #workload-view-tabs .view-tab { padding-inline: 0; font-size: 13px; flex-shrink: 0; }
+  .resources-page .resource-table th:first-child { width: 46%; }
+  .resources-page .resource-table th:nth-child(2) { width: 34%; }
+}

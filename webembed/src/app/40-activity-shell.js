@@ -193,12 +193,9 @@
           </aside>
         </div>
       </section>`;
+    const actions = `${view === "activity" ? '<button type="button" class="btn" data-action="save-activity-view">Save view</button>' : ""}${investigationsAvailable() ? activeInvestigation() ? `<button type="button" class="btn" data-nav="/investigations">${html(activeInvestigation().name)} · ${activeInvestigation().evidence.length}</button>` : `<button type="button" class="btn" data-action="new-investigation">Start investigation</button>` : ""}${view === "metrics" && investigationsAvailable() ? `<button type="button" class="btn primary" data-action="pin-latest-metric">Pin latest sample</button>` : ""}`;
     shell(`<section class="page activity-page ${view === "activity" ? "activity-page-live" : ""}">
-      <header class="page-header activity-header">
-        <div>${resourceBackLink() || composeLogsBackLink(request) || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}<h1 id="activity-title" class="page-title activity-title">${html(title)}</h1><div id="activity-meta" class="activity-meta">${activityMetaHTML(request, connection, workload)}</div></div>
-        <div class="header-actions">${view === "activity" ? '<button type="button" class="btn" data-action="save-activity-view">Save view</button>' : ""}${investigationsAvailable() ? activeInvestigation() ? `<button type="button" class="btn" data-nav="/investigations">${html(activeInvestigation().name)} · ${activeInvestigation().evidence.length}</button>` : `<button type="button" class="btn" data-action="new-investigation">Start investigation</button>` : ""}${view === "metrics" && investigationsAvailable() ? `<button type="button" class="btn primary" data-action="pin-latest-metric">Pin latest sample</button>` : ""}</div>
-      </header>
-      ${workloadViewTabs(request, view, workload)}
+      ${workloadViewHeader(request, view, workload, connection, title, resourceBackLink() || composeLogsBackLink(request), actions)}
       ${content}
     </section>`, "workloads");
     if (view === "metrics") {
@@ -211,15 +208,24 @@
     hydrateActivityContext(request, renderID, view);
   }
 
+  function workloadViewHeader(request, view, workload, connection, title, back, actions) {
+    return `<header class="page-header activity-header">
+      <div>${back || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}<h1 id="activity-title" class="page-title activity-title">${html(title)}</h1><div id="activity-meta" class="activity-meta">${activityMetaHTML(request, connection, workload)}</div></div>
+      ${actions ? `<div class="header-actions">${actions}</div>` : ""}
+    </header>
+    ${workloadViewTabs(request, view, workload)}`;
+  }
+
   async function hydrateActivityContext(request, renderID, view) {
+    const route = state.route;
     const pending = [];
-    if (!state.settings) pending.push(loadSettings());
+    if (!state.settings && view !== "resources") pending.push(loadSettings());
     if (!state.connections.length) pending.push(loadConnections());
     if (request.targets.length < 2 && !state.workloads.some(item => matchesWorkloadRequest(item, request))) pending.push(loadWorkloads([request.connection_id]));
     if (!pending.length) return;
     const results = await Promise.allSettled(pending);
     const failure = results.find(result => result.status === "rejected")?.reason;
-    if (renderID !== state.activityRenderID || state.route?.path !== "/activity") return;
+    if (renderID !== state.activityRenderID || state.route !== route) return;
     const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
     const connection = state.connections.find(item => item.id === request.connection_id);
     if (failure instanceof AuthenticationRequired) return;
@@ -247,14 +253,17 @@
       ? encodeURIComponent(JSON.stringify({ connection_id: request.connection_id, project, focus: workload?.name || request.name, ...(request.resources_return ? { resources_return: request.resources_return } : {}) }))
       : "";
     const connection = state.connections.find(item => item.id === request.connection_id);
-    const resourceRoute = String(request.kind || "").toLowerCase() === "container" && connection && connection.mode !== "agent" && !resourceReturnParams().resources_return
-      ? openResourceScope(request.connection_id, { workload: workload?.name || request.name }) : "";
+    let resourceRoute = "";
+    if (view === "resources") resourceRoute = location.hash.slice(1);
+    else if (String(request.kind || "").toLowerCase() === "container" && connection && connection.mode !== "agent" && !resourceReturnParams().resources_return) {
+      resourceRoute = openResourceScope(request.connection_id, { workload: workload?.name || request.name, project });
+    }
     return `<nav id="workload-view-tabs" class="view-tabs" aria-label="Workload view">
       ${request.targets?.length > 1 ? "" : `<a class="view-tab ${view === "overview" ? "active" : ""}" ${view === "overview" ? 'aria-current="page"' : ""} href="#/activity?${html(activityQuery(request, { view: "overview" }).toString())}">Overview</a>`}
       <button type="button" class="view-tab ${view === "activity" ? "active" : ""}" data-action="show-activity-view" data-request="${encodedRequest}">Logs</button>
       ${request.targets?.length > 1 ? "" : `<button type="button" class="view-tab ${view === "metrics" ? "active" : ""}" data-action="show-metrics-view" data-request="${encodedRequest}">Metrics</button>`}
       ${request.targets?.length > 1 ? "" : topologyRequest ? `<button type="button" class="view-tab ${view === "topology" ? "active" : ""}" data-action="show-topology-view" data-topology-request="${topologyRequest}">Topology</button>` : ""}
-      ${request.targets?.length > 1 || !resourceRoute ? "" : `<a class="view-tab" href="#${html(resourceRoute)}">Resources</a>`}
+      ${request.targets?.length > 1 || !resourceRoute ? "" : `<a class="view-tab ${view === "resources" ? "active" : ""}" ${view === "resources" ? 'aria-current="page"' : ""} href="#${html(resourceRoute)}">Resources</a>`}
     </nav>`;
   }
 
