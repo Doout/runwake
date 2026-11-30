@@ -3,12 +3,11 @@
 .compose-operation-options { display: flex; gap: 6px; margin-bottom: 16px; }
 .compose-operation-options [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .compose-operation-content h3 { margin: 0 0 6px; font-size: 1rem; }
-.compose-target-list { list-style: none; margin: 14px 0 0; padding: 0; }
-.compose-target-list li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(72px, 1fr); gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); }
-.compose-target-list li > div { min-width: 0; overflow-wrap: anywhere; }
-.compose-target-list li > div:last-child { text-align: end; }
-.compose-target-list small, .compose-target-list code { display: block; color: var(--muted); }
-.compose-target-list code { font-size: .75rem; }
+.compose-targets { margin-top: 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.compose-targets :is(th, td) { padding: 7px 10px; }
+.compose-targets tbody th { border-bottom: 1px solid var(--border-soft); background: transparent; color: var(--text); font-size: var(--font-size-body); text-transform: none; letter-spacing: normal; }
+.compose-targets tbody tr:last-child th { border-bottom: 0; }
+.compose-targets code { color: var(--muted); font-size: var(--font-size-data); }
 .compose-log-choices { display: grid; gap: 6px; }
 .compose-log-choices label { display: flex; flex-direction: row; align-items: center; overflow-wrap: anywhere; }
 .compose-service-actions { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }

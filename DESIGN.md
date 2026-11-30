@@ -266,6 +266,10 @@ Open merged Compose logs from the project or service topology. Keep the underlyi
 
 Use the same flat evidence surface for image, volume, and network inventories. Keep the Docker connection, resource type, and active filters visible. A resource detail shows observed container references and links to those workloads. Label partial inventories and unknown usage so absence of evidence remains visible.
 
+### Tables
+
+Keep each record on one line, with aligned columns and concise inline evidence. Give tables a local, keyboard-accessible horizontal scroller when space is limited; preserve actions and details rather than hiding columns. Truncate long values with a way to inspect the full value.
+
 ### Workload Inventory
 
 Keep workload identity and scope together so operators can scan state, CPU, and memory across rows. The workload name opens **Overview** for runtime details, with **Logs** and **Metrics** available on demand. A separate **Logs** link opens the log workbench directly from the list.

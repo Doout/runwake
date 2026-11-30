@@ -3943,10 +3943,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return `<article id="${html(service.nodeID)}" class="topology-node topology-service-node" tabindex="0" data-topology-node data-topology-role="service" data-topology-label="${html(service.name)}" data-topology-connection="${html(workloads[0]?.connection_id || "")}" data-topology-project="${html(workloads[0] ? composeProjectName(workloads[0]) : "")}" data-topology-focus="${html(workload?.name || "")}" data-topology-openable="true" data-topology-targets="${html(service.targetIDs.join(" "))}" data-topology-dependencies="${html(service.dependencyIDs.join(" "))}" aria-label="${html(service.name)} service with ${workloads.length} container${workloads.length === 1 ? "" : "s"}. Double-click to ${workload ? "open its connected view" : "show its containers"}. Shift+F10 for actions.">
       <div class="topology-node-heading"><span class="topology-node-mark">S</span><div><strong>${html(service.name)}</strong><small>${workloads.length} container${workloads.length === 1 ? "" : "s"}</small></div><span class="topology-state ${bucket}">${good}/${workloads.length}</span>${topologyNodeToggle(service.name)}</div>
       ${topologyNodeDetails(`<div class="compose-service-actions">${composeScopeButtons(workloads[0].connection_id, composeProjectName(workloads[0]), service.name)}</div>${images.length ? `<div class="topology-image" title="${html(images.join(", "))}">${html(images.join(", "))}</div>` : ""}
-      <div class="topology-container-list">${workloads.map(workload => {
+      <div class="table-scroll" role="region" aria-label="${html(service.name)} containers" tabindex="0"><div class="topology-container-list">${workloads.map(workload => {
         const encoded = encodeURIComponent(JSON.stringify({ connection_id: workload.connection_id, kind: workload.kind, namespace: workload.namespace || "", name: workload.name, topology_project: composeProjectName(workload) }));
         return `<button type="button" class="topology-container-link" data-workload="${encoded}"><span class="topology-container-state ${statusBucket(workload)}" aria-hidden="true"></span><span>${html(workload.name)}</span><span>${html(workload.state || "Unknown")}</span><span aria-hidden="true">→</span></button>`;
-      }).join("")}</div>
+      }).join("")}</div></div>
       ${ports.length ? `<div class="topology-inline-facts"><strong>Ports</strong>${ports.map(port => `<code>${html(port)}</code>`).join("")}</div>` : ""}
       ${dependencies.length ? `<div class="topology-dependencies"><strong>Depends on</strong><span>${dependencies.map(html).join(" · ")}</span></div>` : ""}`)}
     </article>`;
@@ -3957,18 +3957,27 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return `<article id="${html(network.nodeID)}" class="topology-node topology-resource-node" tabindex="0" data-topology-node data-topology-role="network" data-topology-label="${html(displayName)}" data-topology-openable="true" aria-label="${html(displayName)} network with ${network.attachments.length} attachment${network.attachments.length === 1 ? "" : "s"}. Double-click to show attachments. Shift+F10 for actions.">
       <div class="topology-node-heading"><span class="topology-node-mark">N</span><div><strong>${html(displayName)}</strong><small>${html(network.name)} · ${network.attachments.length} attachment${network.attachments.length === 1 ? "" : "s"}</small></div>${topologyNodeToggle(displayName)}</div>
       ${topologyNodeDetails(`${network.gateway ? `<div class="topology-resource-path"><span>Gateway</span><code title="${html(network.networkID)}">${html(network.gateway)}</code></div>` : ""}
-      <div class="topology-attachment-list">${network.attachments.sort(compareTopologyAttachments).map(item => `<div><span title="${html(item.container)}">${html(topologyAttachmentLabel(item))}</span><code title="${item.aliases.length ? `Aliases: ${html(item.aliases.join(", "))}` : ""}">${html(item.address || "attached")}</code></div>`).join("")}</div>`)}
+      ${topologyAttachmentTable(network.attachments, `${displayName} network attachments`, "Address", attachment => attachment.address || "attached", network.attachments.some(attachment => attachment.aliases?.length))}`)}
     </article>`;
   }
 
   function topologyStorageNode(item) {
     const typeLabel = item.kind === "bind" ? "Host path" : item.kind === "volume" ? "Named volume" : item.kind;
     const source = item.kind === "volume" ? item.name : item.source || item.name;
+    const hostPath = item.kind === "bind" ? source : item.kind === "volume" && item.source !== item.name ? item.source : "";
     return `<article id="${html(item.nodeID)}" class="topology-node topology-resource-node" tabindex="0" data-topology-node data-topology-role="storage" data-topology-label="${html(source)}" data-topology-openable="true" aria-label="${html(source)} ${html(typeLabel.toLowerCase())} with ${item.attachments.length} attachment${item.attachments.length === 1 ? "" : "s"}. Double-click to show attachments. Shift+F10 for actions.">
       <div class="topology-node-heading"><span class="topology-node-mark">${item.kind === "bind" ? "H" : "V"}</span><div><strong title="${html(source)}">${html(source)}</strong><small>${html(typeLabel)} · ${item.attachments.length} attachment${item.attachments.length === 1 ? "" : "s"}</small></div>${topologyNodeToggle(source)}</div>
-      ${topologyNodeDetails(`${item.kind === "volume" && item.source && item.source !== item.name ? `<div class="topology-resource-path"><span>Docker host path</span><code title="${html(item.source)}">${html(item.source)}</code></div>` : ""}
-      <div class="topology-attachment-list">${item.attachments.sort(compareTopologyAttachments).map(attachment => `<div><span title="${html(attachment.container)}">${html(topologyAttachmentLabel(attachment))}</span><code>${html(attachment.destination)}${attachment.readOnly ? " · read-only" : ""}</code></div>`).join("")}</div>`)}
+      ${topologyNodeDetails(`${hostPath ? `<div class="topology-resource-path"><span>Docker host path</span><code>${html(hostPath)}</code></div>` : ""}
+      ${topologyAttachmentTable(item.attachments, `${source} storage attachments`, "Destination", attachment => `${attachment.destination}${attachment.readOnly ? " · read-only" : ""}`)}`)}
     </article>`;
+  }
+
+  function topologyAttachmentTable(attachments, label, destinationLabel, destination, aliases = false) {
+    return `<div class="table-scroll topology-attachments" role="region" aria-label="${html(label)}" tabindex="0"><table class="data-table">
+      <thead><tr><th scope="col">Service</th><th scope="col">${destinationLabel}</th><th scope="col">Container</th>${aliases ? '<th scope="col">Aliases</th>' : ""}</tr></thead>
+      <tbody>${[...attachments].sort(compareTopologyAttachments).map(attachment => `<tr>
+        <th scope="row">${html(topologyAttachmentLabel(attachment))}</th><td><code>${html(destination(attachment))}</code></td><td>${html(attachment.container)}</td>
+        ${aliases ? `<td>${html(attachment.aliases?.join(", ") || "—")}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
   }
 
   function topologyAttachmentLabel(attachment) {
@@ -4587,7 +4596,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       const cleared = { ...selection, q: "", usage: "", resource: "", page: "", project: selection.workload ? selection.project : "" };
       return `<div class="resource-empty"><h2>${filtered ? `No matching ${type.label.toLowerCase()}` : `No ${type.label.toLowerCase()} returned`}</h2>${clearable ? `<a class="btn" href="#${html(resourcesRoute(cleared))}">Clear filters</a>` : ""}</div>`;
     }
-    return `<div class="resource-table-wrap"><table class="data-table resource-table">
+    return `<div class="table-wrap table-scroll" role="region" aria-label="${type.label} inventory" tabindex="0"><table class="data-table resource-table">
       <thead><tr><th scope="col" aria-label="${type.item} name">Name</th><th scope="col">Usage</th><th scope="col">${type.metadata}</th></tr></thead>
       <tbody>${items.map((item, index) => {
         const active = item.id === selection.resource;
@@ -4595,8 +4604,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         const subtitle = selection.kind === "images" || selection.kind === "networks" ? id : item.compose_project;
         const value = selection.kind === "images" ? (item.size_bytes == null ? "—" : resourceSize(item.size_bytes)) : item.driver || "—";
         return `<tr class="${active ? "resource-row-selected" : ""}">
-          <th scope="row"><a id="resource-row-${index}" class="resource-name" data-resource-focus="resource-detail-title" href="#${html(resourcesRoute({ ...selection, resource: item.id }))}" ${active ? 'aria-current="true"' : ""}>${html(item.name)}</a>${subtitle ? `<small>${html(subtitle)}</small>` : ""}</th>
-          <td><span class="resource-usage-state ${html(item.usage)}">${html(resourceUsage[item.usage] || "Unknown")}</span>${item.reference_count ? `<small>${partial ? "≥ " : ""}${item.reference_count.toLocaleString()} ${item.reference_count === 1 ? "container" : "containers"}</small>` : ""}</td>
+          <th scope="row"><a id="resource-row-${index}" class="resource-name" data-resource-focus="resource-detail-title" href="#${html(resourcesRoute({ ...selection, resource: item.id }))}" ${active ? 'aria-current="true"' : ""}>${html(item.name)}</a>${subtitle ? ` <small>· ${html(subtitle)}</small>` : ""}</th>
+          <td><span class="resource-usage-state ${html(item.usage)}">${html(resourceUsage[item.usage] || "Unknown")}</span>${item.reference_count ? ` <small>· ${partial ? "≥ " : ""}${item.reference_count.toLocaleString()} ${item.reference_count === 1 ? "container" : "containers"}</small>` : ""}</td>
           <td>${html(value)}</td>
         </tr>`;
       }).join("")}</tbody></table></div>`;
@@ -4624,11 +4633,12 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       ${item.compose_project ? `<section><h3>Compose project</h3><a href="#${html(projectLink(item.compose_project))}">${html(item.compose_project)}</a></section>` : ""}
       <section>
         <h3>Container references${item.reference_count ? ` <span>${partial ? "≥ " : ""}${item.reference_count.toLocaleString()}</span>` : ""}</h3>
-        ${references.length ? `<ul class="resource-references">${references.map(ref => {
+        ${references.length ? `<div class="table-scroll resource-references" role="region" aria-label="Container references" tabindex="0"><table class="data-table">
+          <thead><tr><th scope="col">Container</th><th scope="col">State</th><th scope="col">Compose project / service</th></tr></thead><tbody>${references.map(ref => {
           const activityPath = `/activity?${new URLSearchParams({ connection_id: selection.connection_id, kind: "Container", name: ref.name, topology_project: ref.compose_project || "", resources_return: resourcePath })}`;
-          return `<li><div><a href="#${html(activityPath)}">${html(ref.name)}</a>${ref.state ? `<span class="resource-ref-state">${html(ref.state)}</span>` : ""}</div>
-            ${ref.compose_project ? `<a class="resource-ref-project" href="#${html(projectLink(ref.compose_project))}">${html([ref.compose_project, ref.compose_service].filter(Boolean).join(" / "))}</a>` : ""}</li>`;
-        }).join("")}</ul>` : `<p>${item.usage === "unused" ? "No containers on this connection reference this resource." : "Container references could not be verified."}</p>`}
+          return `<tr><th scope="row"><a href="#${html(activityPath)}">${html(ref.name)}</a></th><td>${html(ref.state || "—")}</td>
+            <td>${ref.compose_project ? `<a href="#${html(projectLink(ref.compose_project))}">${html([ref.compose_project, ref.compose_service].filter(Boolean).join(" / "))}</a>` : "—"}</td></tr>`;
+        }).join("")}</tbody></table></div>` : `<p>${item.usage === "unused" ? "No containers on this connection reference this resource." : "Container references could not be verified."}</p>`}
         ${item.reference_count > references.length ? `<p>Showing ${references.length} of ${item.reference_count.toLocaleString()} observed references.</p>` : ""}
       </section>
     </aside>`;
@@ -5268,7 +5278,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         <section class="metric-plot"><div class="section-head"><h2 class="section-title">CPU</h2><span id="metric-cpu-unit" class="hint"></span></div><div id="metric-cpu-chart" class="metric-chart"><div class="stream-state">Waiting for samples…</div></div></section>
         <section class="metric-plot"><div class="section-head"><h2 class="section-title">Memory</h2><span id="metric-memory-unit" class="hint">Working set</span></div><div id="metric-memory-chart" class="metric-chart"><div class="stream-state">Waiting for samples…</div></div></section>
       </div>
-      <section class="metric-containers"><div class="section-head"><h2 class="section-title">Containers</h2><span id="metric-source" class="hint"></span></div><div id="metric-container-table" class="table-wrap"><div class="stream-state">Waiting for samples…</div></div></section>` : `
+      <section class="metric-containers"><div class="section-head"><h2 id="metric-containers-heading" class="section-title">Containers</h2><span id="metric-source" class="hint"></span></div><div id="metric-container-table" class="table-wrap table-scroll" role="region" aria-labelledby="metric-containers-heading" tabindex="0"><div class="stream-state">Waiting for samples…</div></div></section>` : `
       <section class="log-workbench inspector-collapsed" aria-label="Log workbench">
         ${scopeEnabled ? renderLogScope(targetProfile) : ""}
         <div class="log-command-layer">
@@ -6143,7 +6153,15 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       target.innerHTML = `<div class="stream-state">No container-level samples.</div>`;
       return;
     }
-    target.innerHTML = `<table class="data-table metric-table"><thead><tr><th>Container</th><th>CPU</th><th>Memory</th><th>Network</th></tr></thead><tbody>${items.map(item => `<tr><td><div class="cell-title">${html(item.container)}</div><div class="cell-subtitle">${html(item.pod || metric.name)}</div></td><td>${html(formatCPU(item))}</td><td>${html(formatMemory(item))}</td><td>${item.network_receive_bytes || item.network_transmit_bytes ? `${html(formatBytes(item.network_receive_bytes))} in · ${html(formatBytes(item.network_transmit_bytes))} out` : "—"}</td></tr>`).join("")}</tbody></table>`;
+    target.innerHTML = `<table class="data-table metric-table">
+      <thead><tr><th scope="col">Container</th><th scope="col">CPU</th><th scope="col">Memory</th><th scope="col">Network</th></tr></thead>
+      <tbody>${items.map(item => {
+        const source = item.pod || metric.name;
+        const network = item.network_receive_bytes || item.network_transmit_bytes
+          ? `${formatBytes(item.network_receive_bytes)} in · ${formatBytes(item.network_transmit_bytes)} out` : "—";
+        return `<tr><th scope="row">${html(item.container)}${source && source !== item.container ? ` <small>· ${html(source)}</small>` : ""}</th>
+          <td>${html(formatCPU(item))}</td><td>${html(formatMemory(item))}</td><td>${html(network)}</td></tr>`;
+      }).join("")}</tbody></table>`;
   }
 
   function setStreamStatus(message, kind = "info", hide = false) {
@@ -10360,8 +10378,7 @@ current-context: runwake-openshift
       const ready = plan.targets.filter(target => target.status === "ready").length;
       const heading = apply ? {completed: "Operation complete", partial: "Partially completed", blocked: "Operation blocked"}[plan.status] : `${ready} of ${plan.targets.length} containers to ${operation}`;
       content.innerHTML = `<h3>${html(heading)}</h3>${apply ? "" : '<p class="hint">Order follows dependency labels within this scope. Docker starts containers without waiting for service health. One-off containers are excluded.</p>'}
-        <ol class="compose-target-list">${plan.targets.map(target => `<li><div><strong>${html(target.name)}</strong><small>${html(target.service)} · ${html(target.state)}</small>
-          <code title="${html(target.id)}">${html(target.id)}</code></div><div><strong>${html(target.status)}</strong>${target.detail ? `<small>${html(target.detail)}</small>` : ""}</div></li>`).join("")}</ol>`;
+        ${composeOperationTargets(plan.targets)}`;
       if (!apply && ready) footer.insertAdjacentHTML("beforeend", `<button type="button" class="btn primary" data-action="compose-apply" ${attrs} data-operation="${operation}" data-revision="${html(plan.revision)}">${label} ${ready} container${ready === 1 ? "" : "s"}</button>`);
     } catch (error) {
       if (error instanceof AuthenticationRequired) throw error;
@@ -10369,6 +10386,15 @@ current-context: runwake-openshift
       content.textContent = error.message;
       footer.insertAdjacentHTML("beforeend", `<button type="button" class="btn" data-action="compose-preview" ${attrs} data-operation="${operation}">Refresh preview</button>`);
     }
+  }
+
+  function composeOperationTargets(targets) {
+    if (!targets.length) return "";
+    const hasDetails = targets.some(target => target.detail);
+    return `<div class="table-scroll compose-targets" role="region" aria-label="Operation targets" tabindex="0"><table class="data-table">
+      <thead><tr><th scope="col">Container</th><th scope="col">Result</th><th scope="col">Service</th><th scope="col">State</th><th scope="col">ID</th>${hasDetails ? '<th scope="col">Details</th>' : ""}</tr></thead>
+      <tbody>${targets.map(target => `<tr><th scope="row">${html(target.name)}</th><td>${html(target.status)}</td><td>${html(target.service)}</td><td>${html(target.state)}</td>
+        <td><code>${html(target.id)}</code></td>${hasDetails ? `<td>${html(target.detail || "—")}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
   }
 
   function composeLogsBackLink(request) {
@@ -10501,14 +10527,14 @@ current-context: runwake-openshift
   });
   document.addEventListener("dblclick", event => {
     const node = event.target.closest?.("[data-topology-node]");
-    if (!node || event.target.closest("button, a, input, select, textarea")) return;
+    if (!node || event.target.closest("button, a, input, select, textarea, .topology-attachments")) return;
     event.preventDefault();
     openTopologyNodeView(node);
   });
 
   document.addEventListener("contextmenu", event => {
     const node = event.target.closest?.("[data-topology-node]");
-    if (!node) {
+    if (!node || event.target.closest(".topology-attachments")) {
       closeTopologyContextMenu();
       return;
     }
@@ -10558,7 +10584,7 @@ current-context: runwake-openshift
       }
     }
     const topologyNode = event.target.closest?.("[data-topology-node]");
-    if (topologyNode && !event.target.closest(".topology-context-menu")) {
+    if (topologyNode && !event.target.closest(".topology-context-menu, .topology-attachments")) {
       if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
         event.preventDefault();
         const bounds = topologyNode.getBoundingClientRect();

@@ -83,6 +83,7 @@ check: format-check test vet lint
 	node webembed/container_route_links_test.js
 	node webembed/workload_overview_test.js
 	node webembed/docker_resources_test.js
+	node webembed/inspection_tables_test.js
 
 web-build:
 	./scripts/build-web.sh

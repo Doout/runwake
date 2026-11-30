@@ -291,7 +291,7 @@
       const cleared = { ...selection, q: "", usage: "", resource: "", page: "", project: selection.workload ? selection.project : "" };
       return `<div class="resource-empty"><h2>${filtered ? `No matching ${type.label.toLowerCase()}` : `No ${type.label.toLowerCase()} returned`}</h2>${clearable ? `<a class="btn" href="#${html(resourcesRoute(cleared))}">Clear filters</a>` : ""}</div>`;
     }
-    return `<div class="resource-table-wrap"><table class="data-table resource-table">
+    return `<div class="table-wrap table-scroll" role="region" aria-label="${type.label} inventory" tabindex="0"><table class="data-table resource-table">
       <thead><tr><th scope="col" aria-label="${type.item} name">Name</th><th scope="col">Usage</th><th scope="col">${type.metadata}</th></tr></thead>
       <tbody>${items.map((item, index) => {
         const active = item.id === selection.resource;
@@ -299,8 +299,8 @@
         const subtitle = selection.kind === "images" || selection.kind === "networks" ? id : item.compose_project;
         const value = selection.kind === "images" ? (item.size_bytes == null ? "—" : resourceSize(item.size_bytes)) : item.driver || "—";
         return `<tr class="${active ? "resource-row-selected" : ""}">
-          <th scope="row"><a id="resource-row-${index}" class="resource-name" data-resource-focus="resource-detail-title" href="#${html(resourcesRoute({ ...selection, resource: item.id }))}" ${active ? 'aria-current="true"' : ""}>${html(item.name)}</a>${subtitle ? `<small>${html(subtitle)}</small>` : ""}</th>
-          <td><span class="resource-usage-state ${html(item.usage)}">${html(resourceUsage[item.usage] || "Unknown")}</span>${item.reference_count ? `<small>${partial ? "≥ " : ""}${item.reference_count.toLocaleString()} ${item.reference_count === 1 ? "container" : "containers"}</small>` : ""}</td>
+          <th scope="row"><a id="resource-row-${index}" class="resource-name" data-resource-focus="resource-detail-title" href="#${html(resourcesRoute({ ...selection, resource: item.id }))}" ${active ? 'aria-current="true"' : ""}>${html(item.name)}</a>${subtitle ? ` <small>· ${html(subtitle)}</small>` : ""}</th>
+          <td><span class="resource-usage-state ${html(item.usage)}">${html(resourceUsage[item.usage] || "Unknown")}</span>${item.reference_count ? ` <small>· ${partial ? "≥ " : ""}${item.reference_count.toLocaleString()} ${item.reference_count === 1 ? "container" : "containers"}</small>` : ""}</td>
           <td>${html(value)}</td>
         </tr>`;
       }).join("")}</tbody></table></div>`;
@@ -328,11 +328,12 @@
       ${item.compose_project ? `<section><h3>Compose project</h3><a href="#${html(projectLink(item.compose_project))}">${html(item.compose_project)}</a></section>` : ""}
       <section>
         <h3>Container references${item.reference_count ? ` <span>${partial ? "≥ " : ""}${item.reference_count.toLocaleString()}</span>` : ""}</h3>
-        ${references.length ? `<ul class="resource-references">${references.map(ref => {
+        ${references.length ? `<div class="table-scroll resource-references" role="region" aria-label="Container references" tabindex="0"><table class="data-table">
+          <thead><tr><th scope="col">Container</th><th scope="col">State</th><th scope="col">Compose project / service</th></tr></thead><tbody>${references.map(ref => {
           const activityPath = `/activity?${new URLSearchParams({ connection_id: selection.connection_id, kind: "Container", name: ref.name, topology_project: ref.compose_project || "", resources_return: resourcePath })}`;
-          return `<li><div><a href="#${html(activityPath)}">${html(ref.name)}</a>${ref.state ? `<span class="resource-ref-state">${html(ref.state)}</span>` : ""}</div>
-            ${ref.compose_project ? `<a class="resource-ref-project" href="#${html(projectLink(ref.compose_project))}">${html([ref.compose_project, ref.compose_service].filter(Boolean).join(" / "))}</a>` : ""}</li>`;
-        }).join("")}</ul>` : `<p>${item.usage === "unused" ? "No containers on this connection reference this resource." : "Container references could not be verified."}</p>`}
+          return `<tr><th scope="row"><a href="#${html(activityPath)}">${html(ref.name)}</a></th><td>${html(ref.state || "—")}</td>
+            <td>${ref.compose_project ? `<a href="#${html(projectLink(ref.compose_project))}">${html([ref.compose_project, ref.compose_service].filter(Boolean).join(" / "))}</a>` : "—"}</td></tr>`;
+        }).join("")}</tbody></table></div>` : `<p>${item.usage === "unused" ? "No containers on this connection reference this resource." : "Container references could not be verified."}</p>`}
         ${item.reference_count > references.length ? `<p>Showing ${references.length} of ${item.reference_count.toLocaleString()} observed references.</p>` : ""}
       </section>
     </aside>`;

@@ -60,14 +60,14 @@
   });
   document.addEventListener("dblclick", event => {
     const node = event.target.closest?.("[data-topology-node]");
-    if (!node || event.target.closest("button, a, input, select, textarea")) return;
+    if (!node || event.target.closest("button, a, input, select, textarea, .topology-attachments")) return;
     event.preventDefault();
     openTopologyNodeView(node);
   });
 
   document.addEventListener("contextmenu", event => {
     const node = event.target.closest?.("[data-topology-node]");
-    if (!node) {
+    if (!node || event.target.closest(".topology-attachments")) {
       closeTopologyContextMenu();
       return;
     }
@@ -117,7 +117,7 @@
       }
     }
     const topologyNode = event.target.closest?.("[data-topology-node]");
-    if (topologyNode && !event.target.closest(".topology-context-menu")) {
+    if (topologyNode && !event.target.closest(".topology-context-menu, .topology-attachments")) {
       if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
         event.preventDefault();
         const bounds = topologyNode.getBoundingClientRect();

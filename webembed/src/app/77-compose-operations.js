@@ -38,8 +38,7 @@
       const ready = plan.targets.filter(target => target.status === "ready").length;
       const heading = apply ? {completed: "Operation complete", partial: "Partially completed", blocked: "Operation blocked"}[plan.status] : `${ready} of ${plan.targets.length} containers to ${operation}`;
       content.innerHTML = `<h3>${html(heading)}</h3>${apply ? "" : '<p class="hint">Order follows dependency labels within this scope. Docker starts containers without waiting for service health. One-off containers are excluded.</p>'}
-        <ol class="compose-target-list">${plan.targets.map(target => `<li><div><strong>${html(target.name)}</strong><small>${html(target.service)} · ${html(target.state)}</small>
-          <code title="${html(target.id)}">${html(target.id)}</code></div><div><strong>${html(target.status)}</strong>${target.detail ? `<small>${html(target.detail)}</small>` : ""}</div></li>`).join("")}</ol>`;
+        ${composeOperationTargets(plan.targets)}`;
       if (!apply && ready) footer.insertAdjacentHTML("beforeend", `<button type="button" class="btn primary" data-action="compose-apply" ${attrs} data-operation="${operation}" data-revision="${html(plan.revision)}">${label} ${ready} container${ready === 1 ? "" : "s"}</button>`);
     } catch (error) {
       if (error instanceof AuthenticationRequired) throw error;
@@ -47,6 +46,15 @@
       content.textContent = error.message;
       footer.insertAdjacentHTML("beforeend", `<button type="button" class="btn" data-action="compose-preview" ${attrs} data-operation="${operation}">Refresh preview</button>`);
     }
+  }
+
+  function composeOperationTargets(targets) {
+    if (!targets.length) return "";
+    const hasDetails = targets.some(target => target.detail);
+    return `<div class="table-scroll compose-targets" role="region" aria-label="Operation targets" tabindex="0"><table class="data-table">
+      <thead><tr><th scope="col">Container</th><th scope="col">Result</th><th scope="col">Service</th><th scope="col">State</th><th scope="col">ID</th>${hasDetails ? '<th scope="col">Details</th>' : ""}</tr></thead>
+      <tbody>${targets.map(target => `<tr><th scope="row">${html(target.name)}</th><td>${html(target.status)}</td><td>${html(target.service)}</td><td>${html(target.state)}</td>
+        <td><code>${html(target.id)}</code></td>${hasDetails ? `<td>${html(target.detail || "—")}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
   }
 
   function composeLogsBackLink(request) {

@@ -311,7 +311,15 @@
       target.innerHTML = `<div class="stream-state">No container-level samples.</div>`;
       return;
     }
-    target.innerHTML = `<table class="data-table metric-table"><thead><tr><th>Container</th><th>CPU</th><th>Memory</th><th>Network</th></tr></thead><tbody>${items.map(item => `<tr><td><div class="cell-title">${html(item.container)}</div><div class="cell-subtitle">${html(item.pod || metric.name)}</div></td><td>${html(formatCPU(item))}</td><td>${html(formatMemory(item))}</td><td>${item.network_receive_bytes || item.network_transmit_bytes ? `${html(formatBytes(item.network_receive_bytes))} in · ${html(formatBytes(item.network_transmit_bytes))} out` : "—"}</td></tr>`).join("")}</tbody></table>`;
+    target.innerHTML = `<table class="data-table metric-table">
+      <thead><tr><th scope="col">Container</th><th scope="col">CPU</th><th scope="col">Memory</th><th scope="col">Network</th></tr></thead>
+      <tbody>${items.map(item => {
+        const source = item.pod || metric.name;
+        const network = item.network_receive_bytes || item.network_transmit_bytes
+          ? `${formatBytes(item.network_receive_bytes)} in · ${formatBytes(item.network_transmit_bytes)} out` : "—";
+        return `<tr><th scope="row">${html(item.container)}${source && source !== item.container ? ` <small>· ${html(source)}</small>` : ""}</th>
+          <td>${html(formatCPU(item))}</td><td>${html(formatMemory(item))}</td><td>${html(network)}</td></tr>`;
+      }).join("")}</tbody></table>`;
   }
 
   function setStreamStatus(message, kind = "info", hide = false) {

@@ -368,10 +368,10 @@
     return `<article id="${html(service.nodeID)}" class="topology-node topology-service-node" tabindex="0" data-topology-node data-topology-role="service" data-topology-label="${html(service.name)}" data-topology-connection="${html(workloads[0]?.connection_id || "")}" data-topology-project="${html(workloads[0] ? composeProjectName(workloads[0]) : "")}" data-topology-focus="${html(workload?.name || "")}" data-topology-openable="true" data-topology-targets="${html(service.targetIDs.join(" "))}" data-topology-dependencies="${html(service.dependencyIDs.join(" "))}" aria-label="${html(service.name)} service with ${workloads.length} container${workloads.length === 1 ? "" : "s"}. Double-click to ${workload ? "open its connected view" : "show its containers"}. Shift+F10 for actions.">
       <div class="topology-node-heading"><span class="topology-node-mark">S</span><div><strong>${html(service.name)}</strong><small>${workloads.length} container${workloads.length === 1 ? "" : "s"}</small></div><span class="topology-state ${bucket}">${good}/${workloads.length}</span>${topologyNodeToggle(service.name)}</div>
       ${topologyNodeDetails(`<div class="compose-service-actions">${composeScopeButtons(workloads[0].connection_id, composeProjectName(workloads[0]), service.name)}</div>${images.length ? `<div class="topology-image" title="${html(images.join(", "))}">${html(images.join(", "))}</div>` : ""}
-      <div class="topology-container-list">${workloads.map(workload => {
+      <div class="table-scroll" role="region" aria-label="${html(service.name)} containers" tabindex="0"><div class="topology-container-list">${workloads.map(workload => {
         const encoded = encodeURIComponent(JSON.stringify({ connection_id: workload.connection_id, kind: workload.kind, namespace: workload.namespace || "", name: workload.name, topology_project: composeProjectName(workload) }));
         return `<button type="button" class="topology-container-link" data-workload="${encoded}"><span class="topology-container-state ${statusBucket(workload)}" aria-hidden="true"></span><span>${html(workload.name)}</span><span>${html(workload.state || "Unknown")}</span><span aria-hidden="true">→</span></button>`;
-      }).join("")}</div>
+      }).join("")}</div></div>
       ${ports.length ? `<div class="topology-inline-facts"><strong>Ports</strong>${ports.map(port => `<code>${html(port)}</code>`).join("")}</div>` : ""}
       ${dependencies.length ? `<div class="topology-dependencies"><strong>Depends on</strong><span>${dependencies.map(html).join(" · ")}</span></div>` : ""}`)}
     </article>`;
@@ -382,18 +382,27 @@
     return `<article id="${html(network.nodeID)}" class="topology-node topology-resource-node" tabindex="0" data-topology-node data-topology-role="network" data-topology-label="${html(displayName)}" data-topology-openable="true" aria-label="${html(displayName)} network with ${network.attachments.length} attachment${network.attachments.length === 1 ? "" : "s"}. Double-click to show attachments. Shift+F10 for actions.">
       <div class="topology-node-heading"><span class="topology-node-mark">N</span><div><strong>${html(displayName)}</strong><small>${html(network.name)} · ${network.attachments.length} attachment${network.attachments.length === 1 ? "" : "s"}</small></div>${topologyNodeToggle(displayName)}</div>
       ${topologyNodeDetails(`${network.gateway ? `<div class="topology-resource-path"><span>Gateway</span><code title="${html(network.networkID)}">${html(network.gateway)}</code></div>` : ""}
-      <div class="topology-attachment-list">${network.attachments.sort(compareTopologyAttachments).map(item => `<div><span title="${html(item.container)}">${html(topologyAttachmentLabel(item))}</span><code title="${item.aliases.length ? `Aliases: ${html(item.aliases.join(", "))}` : ""}">${html(item.address || "attached")}</code></div>`).join("")}</div>`)}
+      ${topologyAttachmentTable(network.attachments, `${displayName} network attachments`, "Address", attachment => attachment.address || "attached", network.attachments.some(attachment => attachment.aliases?.length))}`)}
     </article>`;
   }
 
   function topologyStorageNode(item) {
     const typeLabel = item.kind === "bind" ? "Host path" : item.kind === "volume" ? "Named volume" : item.kind;
     const source = item.kind === "volume" ? item.name : item.source || item.name;
+    const hostPath = item.kind === "bind" ? source : item.kind === "volume" && item.source !== item.name ? item.source : "";
     return `<article id="${html(item.nodeID)}" class="topology-node topology-resource-node" tabindex="0" data-topology-node data-topology-role="storage" data-topology-label="${html(source)}" data-topology-openable="true" aria-label="${html(source)} ${html(typeLabel.toLowerCase())} with ${item.attachments.length} attachment${item.attachments.length === 1 ? "" : "s"}. Double-click to show attachments. Shift+F10 for actions.">
       <div class="topology-node-heading"><span class="topology-node-mark">${item.kind === "bind" ? "H" : "V"}</span><div><strong title="${html(source)}">${html(source)}</strong><small>${html(typeLabel)} · ${item.attachments.length} attachment${item.attachments.length === 1 ? "" : "s"}</small></div>${topologyNodeToggle(source)}</div>
-      ${topologyNodeDetails(`${item.kind === "volume" && item.source && item.source !== item.name ? `<div class="topology-resource-path"><span>Docker host path</span><code title="${html(item.source)}">${html(item.source)}</code></div>` : ""}
-      <div class="topology-attachment-list">${item.attachments.sort(compareTopologyAttachments).map(attachment => `<div><span title="${html(attachment.container)}">${html(topologyAttachmentLabel(attachment))}</span><code>${html(attachment.destination)}${attachment.readOnly ? " · read-only" : ""}</code></div>`).join("")}</div>`)}
+      ${topologyNodeDetails(`${hostPath ? `<div class="topology-resource-path"><span>Docker host path</span><code>${html(hostPath)}</code></div>` : ""}
+      ${topologyAttachmentTable(item.attachments, `${source} storage attachments`, "Destination", attachment => `${attachment.destination}${attachment.readOnly ? " · read-only" : ""}`)}`)}
     </article>`;
+  }
+
+  function topologyAttachmentTable(attachments, label, destinationLabel, destination, aliases = false) {
+    return `<div class="table-scroll topology-attachments" role="region" aria-label="${html(label)}" tabindex="0"><table class="data-table">
+      <thead><tr><th scope="col">Service</th><th scope="col">${destinationLabel}</th><th scope="col">Container</th>${aliases ? '<th scope="col">Aliases</th>' : ""}</tr></thead>
+      <tbody>${[...attachments].sort(compareTopologyAttachments).map(attachment => `<tr>
+        <th scope="row">${html(topologyAttachmentLabel(attachment))}</th><td><code>${html(destination(attachment))}</code></td><td>${html(attachment.container)}</td>
+        ${aliases ? `<td>${html(attachment.aliases?.join(", ") || "—")}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
   }
 
   function topologyAttachmentLabel(attachment) {

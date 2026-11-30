@@ -85,7 +85,7 @@
         <section class="metric-plot"><div class="section-head"><h2 class="section-title">CPU</h2><span id="metric-cpu-unit" class="hint"></span></div><div id="metric-cpu-chart" class="metric-chart"><div class="stream-state">Waiting for samples…</div></div></section>
         <section class="metric-plot"><div class="section-head"><h2 class="section-title">Memory</h2><span id="metric-memory-unit" class="hint">Working set</span></div><div id="metric-memory-chart" class="metric-chart"><div class="stream-state">Waiting for samples…</div></div></section>
       </div>
-      <section class="metric-containers"><div class="section-head"><h2 class="section-title">Containers</h2><span id="metric-source" class="hint"></span></div><div id="metric-container-table" class="table-wrap"><div class="stream-state">Waiting for samples…</div></div></section>` : `
+      <section class="metric-containers"><div class="section-head"><h2 id="metric-containers-heading" class="section-title">Containers</h2><span id="metric-source" class="hint"></span></div><div id="metric-container-table" class="table-wrap table-scroll" role="region" aria-labelledby="metric-containers-heading" tabindex="0"><div class="stream-state">Waiting for samples…</div></div></section>` : `
       <section class="log-workbench inspector-collapsed" aria-label="Log workbench">
         ${scopeEnabled ? renderLogScope(targetProfile) : ""}
         <div class="log-command-layer">

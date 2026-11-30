@@ -23,7 +23,7 @@ const context = vm.createContext({
   matchesWorkloadRequest(item, request) { return item.name === request.name && item.connection_id === request.connection_id; },
   registerActionHandler() {}, formatTime: value => value, formatBytes: value => `${value} B`,
   api: async () => ({ observed_at: "now", images: { status: "complete", items: [
-    { id: "mine", name: "my-image", usage: "referenced", references: [{ name: "backend-api-1" }] },
+    { id: "mine", name: "my-image", usage: "referenced", reference_count: 1, references: [{ name: "backend-api-1", state: "running", compose_project: "backend", compose_service: "api" }] },
     { id: "other", name: "other-image", usage: "referenced", references: [{ name: "other-1" }] },
   ] } }),
   AuthenticationRequired: class extends Error {},
@@ -61,6 +61,16 @@ async function run() {
   assert.match(markup, /id="resource-connection"/);
   assert.match(results.innerHTML, /my-image/);
   assert.match(results.innerHTML, /other-image/);
+  assert.match(results.innerHTML, /role="region" aria-label="Images inventory" tabindex="0"/);
+  assert.match(results.innerHTML, />my-image<\/a> <small>· mine<\/small>/);
+  assert.match(results.innerHTML, />Referenced<\/span> <small>· 1 container<\/small>/);
+
+  global.set("resource", "mine");
+  context.drawResourceResults(context.resourceRouteState(global));
+  assert.match(results.innerHTML, /id="resource-row-0"[^>]+aria-current="true"/);
+  assert.match(results.innerHTML, /data-resource-focus="resource-row-0"[^>]+aria-label="Close resource details"/);
+  assert.match(results.innerHTML, /role="region" aria-label="Container references" tabindex="0"/);
+  assert.match(results.innerHTML, /<th scope="row"><a href="[^"]+">backend-api-1<\/a><\/th><td>running<\/td>\s*<td><a href="[^"]+">backend \/ api<\/a><\/td>/);
   console.log("Docker resource context checks passed");
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

@@ -249,6 +249,9 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .kube-overrides-body { padding: 18px 2px 2px; border-top: 1px solid var(--border); }
 
 .table-wrap { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.table-scroll { min-width: 0; max-width: 100%; overflow-x: auto; }
+.table-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.table-scroll > .data-table { table-layout: auto; white-space: nowrap; }
 .data-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .data-table th { height: 38px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--surface-header); color: var(--subtle); font-size: var(--font-size-label); text-transform: uppercase; letter-spacing: .055em; text-align: left; font-weight: 650; }
 .data-table td { padding: 13px 16px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }

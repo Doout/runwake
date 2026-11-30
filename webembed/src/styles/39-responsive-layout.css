@@ -91,7 +91,6 @@
   .metric-strip > div:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
   .metric-plots { grid-template-columns: 1fr; }
   .form-grid .full, .search-wrap { grid-column: auto; }
-  .data-table:where(:not(.workload-table)) :is(th, td):is(:nth-child(2), :nth-child(4)) { display: none; }
   #workload-result-range, #workload-result-state { display: none; }
   .workloads-page .toolbar:has(.workload-filter-menu[hidden]), .workload-filter-grid:has(.workload-filter-menu[hidden]) { grid-template-columns: 1fr; }
   .workload-table { display: block; }
@@ -297,8 +296,6 @@
   .topology-summary span:nth-child(2) { border-right: 0; }
   .topology-summary span:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
   .topology-header { align-items: flex-start; }
-  .topology-container-link { grid-template-columns: 7px minmax(0, 1fr) 14px; }
-  .topology-container-link > span:nth-child(3) { display: none; }
   .connection-status-strip { padding: 0 12px; }
   .connection-status-strip > span { padding: 0 12px; }
   .connection-onboarding { padding: 20px 18px 0; }
