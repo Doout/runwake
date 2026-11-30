@@ -349,6 +349,15 @@ var activeImageUpdates sync.Map
 
 var ErrImageUpdateStale = errors.New("image update changed; check for updates again")
 
+// ImageUpdateRecoveryError reports recovery separately from the triggering failure.
+type ImageUpdateRecoveryError struct {
+	Cause    error
+	Restored bool
+}
+
+func (e *ImageUpdateRecoveryError) Error() string { return e.Cause.Error() }
+func (e *ImageUpdateRecoveryError) Unwrap() error { return e.Cause }
+
 func (c *Client) UpdateContainerImage(ctx context.Context, id string, t ImageUpdateTarget) (string, error) {
 	return c.updateContainerImage(ctx, id, t, localServerIdentity())
 }
@@ -470,7 +479,7 @@ func (c *Client) updateContainerImage(ctx context.Context, id string, t ImageUpd
 		return "", c.recoverUnconfirmedStage(ctx, stage, t.CandidateReference, errors.New("docker did not confirm the staged container ID"))
 	}
 	newID = created.ID
-	stopAttempt, renameAttempt := false, false
+	stopAttempt, stopped, renameAttempt := false, false, false
 	committed := false
 	defer func() {
 		if committed {
@@ -501,10 +510,21 @@ func (c *Client) updateContainerImage(ctx context.Context, id string, t ImageUpd
 			}
 		}
 		if failure == nil && stopAttempt {
-			failure = c.StartContainer(recoverCtx, id)
+			if !stopped {
+				// A stop response can be lost after Docker actually stopped the original.
+				current, inspectErr := c.Inspect(recoverCtx, id)
+				stopped = inspectErr == nil && current.ID == id && !current.State.Running
+			}
+			startErr := c.StartContainer(recoverCtx, id)
+			restored, inspectErr := c.Inspect(recoverCtx, id)
+			if inspectErr != nil || restored.ID != id || restored.Name != "/"+name || restored.Image != old.Image || !restored.State.Running {
+				failure = errors.Join(errors.New("could not verify the original running container"), startErr, inspectErr)
+			}
 		}
 		if failure != nil {
-			err = fmt.Errorf("%s; recovery incomplete for original %.12s and staged %.12s: %w", err.Error(), id, created.ID, failure)
+			err = &ImageUpdateRecoveryError{Cause: fmt.Errorf("%s; recovery incomplete for original %.12s and staged %.12s: %w", err.Error(), id, created.ID, failure)}
+		} else if stopped {
+			err = &ImageUpdateRecoveryError{Cause: err, Restored: true}
 		}
 	}()
 	stageInspect, err := c.updateInspect(ctx, newID)
@@ -548,6 +568,7 @@ func (c *Client) updateContainerImage(ctx context.Context, id string, t ImageUpd
 	if err = c.StopContainer(ctx, id, timeout); err != nil {
 		return "", err
 	}
+	stopped = true
 	renameAttempt = true
 	if err = c.renameUpdate(ctx, id, backup); err != nil {
 		return "", err
@@ -578,7 +599,7 @@ func (c *Client) recoverUnconfirmedStage(ctx context.Context, name, ref string, 
 			return cause
 		}
 	}
-	return fmt.Errorf("%w; check for a stopped staging container named %s", cause, name)
+	return &ImageUpdateRecoveryError{Cause: fmt.Errorf("%w; check for a stopped staging container named %s", cause, name)}
 }
 
 func (c *Client) awaitUpdate(ctx context.Context, id string) error {

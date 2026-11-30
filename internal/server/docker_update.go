@@ -14,6 +14,7 @@ import (
 	"github.com/Doout/runwake/internal/imageregistry"
 	"github.com/Doout/runwake/internal/model"
 	"github.com/Doout/runwake/internal/provider"
+	"github.com/Doout/runwake/internal/store"
 )
 
 var imageIDDigest = regexp.MustCompile("^sha256:[0-9a-f]{64}$")
@@ -32,15 +33,18 @@ type imageUpdateRequest struct {
 }
 
 type imageUpdateResponse struct {
-	Status      string `json:"status"`
-	ContainerID string `json:"container_id"`
-	Reference   string `json:"reference"`
-	Warning     string `json:"warning,omitempty"`
+	Status        string `json:"status"`
+	ContainerID   string `json:"container_id"`
+	Reference     string `json:"reference"`
+	Warning       string `json:"warning,omitempty"`
+	historyDetail string
 }
 
 type updateFailure struct {
-	status  int
-	message string
+	status         int
+	message        string
+	historyOutcome store.ScheduledUpdateOutcome
+	historyDetail  string
 }
 
 func configuredImageTag(ref string) string {
@@ -85,7 +89,7 @@ func (s *Server) handleDockerUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	result, failure := s.replaceDockerImage(r.Context(), conn, engine, id, req, false)
+	result, failure := s.replaceDockerImage(r.Context(), conn, engine, id, req, nil)
 	if failure != nil {
 		if failure.status == http.StatusTooManyRequests {
 			w.Header().Set("Retry-After", "2")
@@ -97,48 +101,42 @@ func (s *Server) handleDockerUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 // The caller holds the endpoint mutation lock through verification, replacement and policy transfer.
-func (s *Server) replaceDockerImage(ctx context.Context, conn model.Connection, engine provider.DockerImageUpdater, id string, req imageUpdateRequest, automatic bool) (imageUpdateResponse, *updateFailure) {
+func (s *Server) replaceDockerImage(ctx context.Context, conn model.Connection, engine provider.DockerImageUpdater, id string, req imageUpdateRequest, verified *imageregistry.Identity) (imageUpdateResponse, *updateFailure) {
 	verify, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	var live imageregistry.Identity
 	var err error
+	automatic := verified != nil
 	if automatic {
-		inspector, ok := engine.(provider.DockerAutoUpdateInspector)
-		if !ok {
-			return imageUpdateResponse{}, &updateFailure{http.StatusNotImplemented, "Automatic update eligibility is unavailable"}
-		}
-		live, _, err = inspector.AutoUpdateIdentity(verify, id)
-		if err != nil {
-			return imageUpdateResponse{}, &updateFailure{http.StatusConflict, err.Error()}
-		}
+		live = *verified
 	} else {
 		live, err = engine.RegistryImageIdentity(verify, id)
 	}
 	if err != nil || !live.Running || live.Reference != req.Reference || live.ObservedID != req.ObservedID {
-		return imageUpdateResponse{}, &updateFailure{http.StatusConflict, "The container or running image changed or could not be verified. Refresh the inventory."}
+		return imageUpdateResponse{}, &updateFailure{status: http.StatusConflict, message: "The container or running image changed or could not be verified. Refresh the inventory."}
 	}
 	target := dockerapi.ImageUpdateTarget{Reference: live.Reference, ObservedID: live.ObservedID, Platform: live.Platform, Source: req.Source, CandidateReference: live.Reference, Automatic: automatic}
 	if req.Source == "registry" {
 		resolver, ok := s.registry.(imageUpdateResolver)
 		if !ok {
-			return imageUpdateResponse{}, &updateFailure{http.StatusNotImplemented, "Registry update verification is unavailable"}
+			return imageUpdateResponse{}, &updateFailure{status: http.StatusNotImplemented, message: "Registry update verification is unavailable"}
 		}
 		select {
 		case s.registryChecks <- struct{}{}:
 		default:
-			return imageUpdateResponse{}, &updateFailure{http.StatusTooManyRequests, "Image checks are busy"}
+			return imageUpdateResponse{}, &updateFailure{status: http.StatusTooManyRequests, message: "Image checks are busy"}
 		}
 		candidate, manifest, resolveErr := resolver.ResolveUpdate(verify, conn.ID, live, req.Tag, req.Config)
 		<-s.registryChecks
 		if resolveErr != nil || (automatic && (candidate != live.Reference || !imageIDDigest.MatchString(manifest))) {
-			return imageUpdateResponse{}, &updateFailure{http.StatusConflict, "The selected registry target changed or could not be verified for this platform. Check the image again."}
+			return imageUpdateResponse{}, &updateFailure{status: http.StatusConflict, message: "The selected registry target changed or could not be verified for this platform. Check the image again."}
 		}
 		target.CandidateReference = candidate
 		target.ConfigID = req.Config
 		target.ManifestID = manifest
 	} else {
 		if automatic || req.Tag != configuredImageTag(live.Reference) {
-			return imageUpdateResponse{}, &updateFailure{http.StatusConflict, "The local tag differs from the configured image"}
+			return imageUpdateResponse{}, &updateFailure{status: http.StatusConflict, message: "The local tag differs from the configured image"}
 		}
 		if live.ManifestID != "" {
 			target.ManifestID = req.Config
@@ -148,19 +146,19 @@ func (s *Server) replaceDockerImage(ctx context.Context, conn model.Connection, 
 	}
 	current, exists := s.state.GetConnection(conn.ID)
 	if !exists || !directDocker(current) || !current.CanManageDocker() || !current.UpdatedAt.Equal(conn.UpdatedAt) || dockerTargetFingerprint(current) != dockerTargetFingerprint(conn) {
-		return imageUpdateResponse{}, &updateFailure{http.StatusConflict, "The Docker connection changed. Refresh the inventory."}
+		return imageUpdateResponse{}, &updateFailure{status: http.StatusConflict, message: "The Docker connection changed. Refresh the inventory."}
 	}
 	if automatic {
 		enrolled, readErr := s.isAutoUpdateEnrolled(conn, id, live.Reference)
 		if readErr != nil || !enrolled {
-			return imageUpdateResponse{}, &updateFailure{http.StatusConflict, "Container enrollment could not be verified."}
+			return imageUpdateResponse{}, &updateFailure{status: http.StatusConflict, message: "Container enrollment could not be verified."}
 		}
 		if saveErr := s.recordAutoUpdate(conn, id, live.Reference, "updating", "Applying verified build of the configured tag."); saveErr != nil {
-			return imageUpdateResponse{}, &updateFailure{http.StatusInternalServerError, "Could not persist the automatic update attempt."}
+			return imageUpdateResponse{}, &updateFailure{status: http.StatusInternalServerError, message: "Could not persist the automatic update attempt."}
 		}
 	}
 	if ctx.Err() != nil {
-		return imageUpdateResponse{}, &updateFailure{http.StatusConflict, "The update was canceled before replacement."}
+		return imageUpdateResponse{}, &updateFailure{status: http.StatusConflict, message: "The update was canceled before replacement."}
 	}
 	// Finish the requested transaction and its recovery if the browser disconnects or scheduling stops.
 	apply, end := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
@@ -173,21 +171,37 @@ func (s *Server) replaceDockerImage(ctx context.Context, conn model.Connection, 
 	}
 	if replacement == "" {
 		if err == nil {
-			return imageUpdateResponse{}, &updateFailure{http.StatusBadGateway, "Docker did not return a replacement container."}
+			return imageUpdateResponse{}, &updateFailure{status: http.StatusBadGateway, message: "Docker did not return a replacement container."}
 		}
 		status := http.StatusBadGateway
 		if errors.Is(err, dockerapi.ErrImageUpdateStale) {
 			status = http.StatusConflict
 		}
-		return imageUpdateResponse{}, &updateFailure{status, err.Error()}
+		failure := &updateFailure{status: status, message: err.Error(), historyDetail: "Docker could not apply the candidate image."}
+		var recovery *dockerapi.ImageUpdateRecoveryError
+		if errors.As(err, &recovery) {
+			if recovery.Restored {
+				failure.historyOutcome = store.ScheduledUpdateRolledBack
+				failure.historyDetail = "Docker restored the original running container after replacement failed."
+			} else {
+				failure.historyOutcome = store.ScheduledUpdateIncomplete
+				failure.historyDetail = "Docker could not confirm recovery. Inspect the original and staging containers."
+			}
+		} else if errors.Is(err, dockerapi.ErrImageUpdateStale) {
+			failure.historyDetail = "The container or candidate image changed during staging."
+		}
+		return imageUpdateResponse{}, failure
 	}
 	result := imageUpdateResponse{Status: "updated", ContainerID: replacement, Reference: target.CandidateReference}
 	if err != nil {
 		result.Warning = err.Error()
+		result.historyDetail = "The replacement is running. Docker could not remove the original container."
 	}
 	dropped, policyErr := s.rekeyAutoUpdate(conn, id, replacement, live.Reference, target.CandidateReference)
 	if policyErr != nil {
-		result.Warning = strings.TrimSpace(result.Warning + " Could not transfer automatic update enrollment. Check the replacement's enrollment.")
+		const transferWarning = "Could not transfer automatic update enrollment. Check the replacement's enrollment."
+		result.Warning = strings.TrimSpace(result.Warning + " " + transferWarning)
+		result.historyDetail = strings.TrimSpace(result.historyDetail + " " + transferWarning)
 		s.logger.Warn("could not transfer automatic update enrollment", "connection", conn.ID, "container", id, "replacement", replacement, "error", policyErr)
 		// An untransferred policy references only the retired full ID. Leave a
 		// visible outcome there if the store can still accept writes.

@@ -160,7 +160,7 @@ func (s *Server) handleAutoUpdates(w http.ResponseWriter, r *http.Request) {
 					writeError(w, http.StatusConflict, fmt.Sprintf("Container %.12s requires a verified running image", id))
 					return
 				}
-				edits[id] = store.AutoUpdateEnrollment{Reference: identity.Reference, Name: item.Name}
+				edits[id] = store.AutoUpdateEnrollment{Reference: identity.Reference, Name: item.Name, ComposeProject: item.ComposeProject}
 			}
 			if verify.Err() != nil {
 				writeError(w, http.StatusConflict, "Could not verify the selected containers before the request timed out")

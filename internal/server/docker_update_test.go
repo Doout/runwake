@@ -3,9 +3,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/Doout/runwake/internal/imageregistry"
 	"github.com/Doout/runwake/internal/model"
 	"github.com/Doout/runwake/internal/provider"
+	"github.com/Doout/runwake/internal/store"
 )
 
 type imageUpdateEngine struct {
@@ -138,8 +142,8 @@ type schedulerVerificationRuntime struct{ autoEnrollmentTestProvider }
 func (p *schedulerVerificationRuntime) ProviderFor(model.Connection) (provider.Provider, error) {
 	return p, nil
 }
-func (p *schedulerVerificationRuntime) AutoUpdateIdentity(context.Context, string) (imageregistry.Identity, string, error) {
-	return p.live, "web", nil
+func (p *schedulerVerificationRuntime) AutoUpdateIdentities(_ context.Context, ids []string) (map[string]dockerapi.AutoUpdateContainer, error) {
+	return map[string]dockerapi.AutoUpdateContainer{ids[0]: {Identity: p.live, Name: "web", ComposeProject: "shop"}}, nil
 }
 
 type changedRegistryTarget struct{ scheduleChecker }
@@ -191,5 +195,91 @@ func TestScheduledUpdatesRequireVerifiedSameTagAndFreshIdentity(t *testing.T) {
 	policy = autoEnrollmentTestRequest(t, h, http.MethodGet, http.StatusOK, false)
 	if len(engine.appliedTargets) != 0 || !strings.Contains(policy.Enrolled[oldID].Detail, "running image changed") {
 		t.Fatal(engine.appliedTargets, policy.Enrolled)
+	}
+
+	page, err := state.ScheduledUpdateHistory(store.ScheduledUpdateHistoryQuery{ConnectionID: conn.ID})
+	if err != nil || len(page.Attempts) != 2 {
+		t.Fatalf("verification failures: %+v, %v", page, err)
+	}
+	for _, attempt := range page.Attempts {
+		if attempt.Outcome != store.ScheduledUpdateFailed || attempt.PreviousDigest != image || attempt.PreviousDigestType != "docker_image_id" || attempt.AttemptedDigest != target || attempt.AttemptedDigestType != "oci_config_digest" || attempt.ReplacementContainerID != "" || attempt.ComposeProject != "shop" || attempt.WorkloadName != "web" {
+			t.Errorf("incorrect verification failure: %+v", attempt)
+		}
+	}
+	// A verified candidate cannot be applied if the journal cannot accept it.
+	engine.live.ObservedID = image
+	s.registry = &manualPolicyResolver{}
+	journal := filepath.Join(state.Dir(), "scheduled-update-history.json")
+	if err := os.Remove(journal); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(journal, 0700); err != nil {
+		t.Fatal(err)
+	}
+	apply()
+	if len(engine.appliedTargets) != 0 {
+		t.Fatal("could not persist attempt but still invoked Docker")
+	}
+}
+
+type recoveryHistoryRuntime struct {
+	schedulerVerificationRuntime
+	apply func() (string, error)
+}
+
+func (p *recoveryHistoryRuntime) UpdateContainerImage(context.Context, string, dockerapi.ImageUpdateTarget) (string, error) {
+	return p.apply()
+}
+
+func TestScheduledUpdateRecordsDockerRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     error
+		outcome store.ScheduledUpdateOutcome
+	}{
+		{"restored", &dockerapi.ImageUpdateRecoveryError{Cause: errors.New("sensitive daemon response"), Restored: true}, store.ScheduledUpdateRolledBack},
+		{"uncertain", &dockerapi.ImageUpdateRecoveryError{Cause: errors.New("sensitive daemon response")}, store.ScheduledUpdateIncomplete},
+		{"failed", errors.New("sensitive daemon response"), store.ScheduledUpdateFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, state, _, _ := newTestServer(t, "")
+			c := model.Connection{ID: "host", Kind: model.ConnectionDocker, Mode: model.ModeDirect, AccessMode: model.AccessManage, Docker: &model.DockerConnection{Endpoint: "unix:///tmp/history.sock"}}
+			if err := state.SaveConnection(c); err != nil {
+				t.Fatal(err)
+			}
+			c, _ = state.GetConnection(c.ID)
+			id := strings.Repeat("a", 64)
+			image := "sha256:" + strings.Repeat("1", 64)
+			runtime := &recoveryHistoryRuntime{}
+			runtime.live = imageregistry.Identity{Running: true, Reference: "nginx:stable", ObservedID: image}
+			query := store.ScheduledUpdateHistoryQuery{ConnectionID: c.ID}
+			runtime.apply = func() (string, error) {
+				page, err := state.ScheduledUpdateHistory(query)
+				if err != nil || len(page.Attempts) != 1 || page.Attempts[0].Outcome != store.ScheduledUpdateRunning {
+					t.Fatalf("expected a journaled attempt before mutation: %+v, %v", page, err)
+				}
+				return "", tc.err
+			}
+			s.registry = &manualPolicyResolver{}
+			_, err := state.AutoUpdateEnrollments(c, func(m map[string]store.AutoUpdateEnrollment) error {
+				m[id] = store.AutoUpdateEnrollment{Reference: runtime.live.Reference}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			finding := imageregistry.Result{Reference: runtime.live.Reference, ObservedID: image, RegistryID: "sha256:" + strings.Repeat("2", 64)}
+			if err = s.applyScheduledImageUpdate(context.Background(), c, runtime, id, finding); err != nil {
+				t.Fatal(err)
+			}
+			page, err := state.ScheduledUpdateHistory(query)
+			if err != nil || len(page.Attempts) != 1 {
+				t.Fatalf("expected one attempt: %+v, %v", page, err)
+			}
+			entry := page.Attempts[0]
+			if entry.Outcome != tc.outcome || entry.ReplacementContainerID != "" || strings.Contains(entry.Detail, "sensitive") {
+				t.Fatalf("wrong recovery: %+v", entry)
+			}
+		})
 	}
 }

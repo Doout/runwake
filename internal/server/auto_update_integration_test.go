@@ -65,7 +65,7 @@ type autoIntegrationRegistry struct {
 
 func (r *autoIntegrationRegistry) Check(_ context.Context, _ string, id imageregistry.Identity) imageregistry.Result {
 	r.checks++
-	return imageregistry.Result{Status: "update_available", Source: "registry", Reference: id.Reference, ObservedID: id.ObservedID, RegistryID: r.target, CheckedAt: time.Now().UTC()}
+	return imageregistry.Result{Status: "update_available", Source: "registry", Reference: id.Reference, ObservedID: id.ObservedID, RunningID: id.ConfigID, RegistryID: r.target, CheckedAt: time.Now().UTC()}
 }
 func (r *autoIntegrationRegistry) ResolveUpdate(_ context.Context, _ string, id imageregistry.Identity, _, _ string) (string, string, error) {
 	return id.Reference, "sha256:" + strings.Repeat("f", 64), nil
@@ -120,5 +120,16 @@ func TestAutomaticUpdateAuthenticatedSchedulerLifecycle(t *testing.T) {
 	s.runImageCheckSchedules(context.Background(), now.Add(6*time.Hour))
 	if len(engine.updated) != 2 {
 		t.Fatalf("disabled enrollment updated: %v", engine.updated)
+	}
+
+	page, err := reopened.ScheduledUpdateHistory(store.ScheduledUpdateHistoryQuery{ConnectionID: "host"})
+	if err != nil || len(page.Attempts) != 2 {
+		t.Fatalf("expected one attempt per replacement, got %+v, %v", page, err)
+	}
+	for i, pair := range [][2]string{{c, d}, {a, c}} {
+		entry := page.Attempts[i]
+		if entry.ContainerID != pair[0] || entry.ReplacementContainerID != pair[1] || entry.Outcome != store.ScheduledUpdateUpdated || entry.PreviousDigestType != "oci_config_digest" || entry.AttemptedDigestType != "oci_config_digest" || entry.FinishedAt == nil {
+			t.Fatalf("incorrect replacement history: %+v", entry)
+		}
 	}
 }

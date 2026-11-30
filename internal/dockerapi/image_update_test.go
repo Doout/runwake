@@ -17,7 +17,7 @@ func TestSingleContainerImageUpdate(t *testing.T) {
 	id, replacement, peer := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
 	original, image, oldManifest, newManifest := "sha256:"+strings.Repeat("1", 64), "sha256:"+strings.Repeat("2", 64), "sha256:"+strings.Repeat("3", 64), "sha256:"+strings.Repeat("4", 64)
 	platform := imageregistry.Platform{OS: "linux", Architecture: "amd64"}
-	for _, scenario := range []string{"success", "unhealthy", "rollback removal failure", "rename responses lost", "moved tag", "dependent", "config drift", "cleanup failure", "stale evidence", "self"} {
+	for _, scenario := range []string{"success", "unhealthy", "rollback removal failure", "unconfirmed restart", "rejected stop", "stop response lost", "rename responses lost", "moved tag", "dependent", "config drift", "cleanup failure", "stale evidence", "self"} {
 		t.Run(scenario, func(t *testing.T) {
 			var operations []string
 			name, stage, oldRunning, newRunning := "app", "", true, false
@@ -49,7 +49,7 @@ func TestSingleContainerImageUpdate(t *testing.T) {
 						status = "running"
 					}
 					health := "healthy"
-					if (scenario == "unhealthy" || scenario == "rollback removal failure") && container == replacement {
+					if (scenario == "unhealthy" || scenario == "rollback removal failure" || scenario == "unconfirmed restart") && container == replacement {
 						health = "unhealthy"
 					}
 					host := map[string]any{"Binds": []string{"/host:/bind:ro"}, "RestartPolicy": map[string]string{"Name": "unless-stopped"}}
@@ -89,7 +89,15 @@ func TestSingleContainerImageUpdate(t *testing.T) {
 					response = map[string]string{"Id": replacement}
 				case "/containers/" + id + "/stop":
 					record("stop original")
+					if scenario == "rejected stop" {
+						http.Error(w, "denied", http.StatusForbidden)
+						return
+					}
 					oldRunning = false
+					if scenario == "stop response lost" {
+						http.Error(w, "response lost", http.StatusBadGateway)
+						return
+					}
 				case "/containers/" + id + "/rename":
 					record("rename original")
 					name = r.URL.Query().Get("name")
@@ -105,7 +113,7 @@ func TestSingleContainerImageUpdate(t *testing.T) {
 					newRunning = true
 				case "/containers/" + id + "/start":
 					record("start original")
-					oldRunning = true
+					oldRunning = scenario != "unconfirmed restart"
 				case "/containers/" + id, "/containers/" + replacement:
 					if r.Method != http.MethodDelete || r.URL.Query().Get("v") != "0" {
 						t.Errorf("unsafe removal %s %v", r.Method, r.URL)
@@ -143,7 +151,26 @@ func TestSingleContainerImageUpdate(t *testing.T) {
 			}
 			got, err := client.updateContainerImage(context.Background(), id, target, serverContainerIdentity{hostname: "runwake-control"})
 			ops := strings.Join(operations, ", ")
+			var recovery *ImageUpdateRecoveryError
+			hasRecovery := errors.As(err, &recovery)
+			wantRestored := scenario == "unhealthy" || scenario == "rename responses lost" || scenario == "stop response lost"
+			wantIncomplete := scenario == "unconfirmed restart" || scenario == "rollback removal failure"
+			if hasRecovery != (wantRestored || wantIncomplete) || hasRecovery && recovery.Restored != wantRestored {
+				t.Fatalf("unexpected recovery classification: %+v", err)
+			}
 			switch scenario {
+			case "stop response lost":
+				if !oldRunning || strings.Contains(ops, "rename original") {
+					t.Fatal("expected verified restoration after lost stop response")
+				}
+			case "unconfirmed restart":
+				if oldRunning || !strings.Contains(ops, "start original") {
+					t.Fatal("expected unsuccessful restart")
+				}
+			case "rejected stop":
+				if !oldRunning || strings.Contains(ops, "rename original") {
+					t.Fatal("original must remain in place")
+				}
 			case "success", "cleanup failure":
 				if got != replacement || (err != nil) != (scenario == "cleanup failure") || ops != "pull, create, stop original, rename original, rename staged, start staged, remove original" {
 					t.Fatalf("result %q %v; operations %s", got, err, ops)

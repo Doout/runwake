@@ -15,8 +15,9 @@ const watchtowerScope = "com.centurylinklabs.watchtower.scope"
 const runwakeWorker = "io.runwake.update-worker"
 
 type AutoUpdateContainer struct {
-	Identity imageregistry.Identity
-	Name     string
+	Identity       imageregistry.Identity
+	Name           string
+	ComposeProject string
 }
 
 func isWatchtowerImage(reference string) bool {
@@ -114,5 +115,5 @@ func (c *Client) autoUpdateIdentity(ctx context.Context, id string, server serve
 	if identity.Platform.OS != "linux" || identity.Platform.Architecture == "" || !isImageDigest(identity.ObservedID) || (identity.ManifestID == "" && identity.ConfigID == "") {
 		return AutoUpdateContainer{}, errors.New("automatic updates require a verifiable Linux image platform")
 	}
-	return AutoUpdateContainer{Identity: identity, Name: strings.TrimPrefix(v.Name, "/")}, nil
+	return AutoUpdateContainer{Identity: identity, Name: strings.TrimPrefix(v.Name, "/"), ComposeProject: v.ContainerInspect.Config.Labels["com.docker.compose.project"]}, nil
 }

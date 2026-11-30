@@ -13,11 +13,12 @@ import (
 )
 
 type AutoUpdateEnrollment struct {
-	Reference     string     `json:"reference"`
-	Name          string     `json:"name,omitempty"`
-	Status        string     `json:"status,omitempty"`
-	Detail        string     `json:"detail,omitempty"`
-	LastAttemptAt *time.Time `json:"last_attempt_at,omitempty"`
+	Reference      string     `json:"reference"`
+	Name           string     `json:"name,omitempty"`
+	ComposeProject string     `json:"compose_project,omitempty"`
+	Status         string     `json:"status,omitempty"`
+	Detail         string     `json:"detail,omitempty"`
+	LastAttemptAt  *time.Time `json:"last_attempt_at,omitempty"`
 }
 
 type autoUpdatePolicy struct {
