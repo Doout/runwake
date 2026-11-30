@@ -218,22 +218,21 @@
     const status = entry?.status;
     const action = status?.enabled ? "Turn off" : "Turn on";
     const stateLabel = status?.enabled ? (status.running ? "Checking now…" : "On") : "Off";
-    const summary = status && [
-      stateLabel,
-      status.last_checked_at ? `Last check ${workloadImageScheduleTime(status.last_checked_at)}`
-        : (status.enabled && !status.running ? "Waiting for first check" : ""),
-      status.enabled && status.next_check_at ? `Next check ${workloadImageScheduleTime(status.next_check_at)}` : "",
-    ].filter(Boolean).join(" · ");
-    return `<div class="workload-image-schedule-row">
-      <div class="workload-image-schedule-info">
-        <strong>Hourly image checks</strong>
-        <div role="status">${summary || (entry?.loadError ? "Status unavailable" : "Loading…")}</div>
-        ${status?.error ? `<div class="workload-image-schedule-error">${html(status.error)}</div>` : ""}
-        ${entry?.loadError ? '<div class="workload-image-schedule-error">Could not load hourly checks. Retrying automatically.</div>' : ""}
-        ${entry?.saveError ? '<div class="workload-image-schedule-error" role="status">Could not save hourly checks. Try again.</div>' : ""}
+    const last = status?.last_checked_at ? workloadImageScheduleTime(status.last_checked_at)
+      : status?.enabled && !status.running ? "Waiting for first check" : "—";
+    const next = status?.enabled && status.next_check_at ? workloadImageScheduleTime(status.next_check_at) : "—";
+    return `<h3 class="fleet-schedule-heading">Hourly image checks</h3>
+      <div class="fleet-table-scroll" role="region" aria-label="Hourly image checks" tabindex="0">
+        <table class="data-table fleet-table schedule-table" aria-label="Hourly image checks">
+          <thead><tr><th scope="col">Status</th><th scope="col">Last check</th><th scope="col">Next check</th><th scope="col">Actions</th></tr></thead>
+          <tbody><tr><td role="status">${status ? stateLabel : entry?.loadError ? "Status unavailable" : "Loading…"}</td>
+            <td>${last}</td><td>${next}</td><td>${status ? `<button type="button" class="table-text-action" data-action="toggle-workload-image-schedule" data-connection="${html(connection.id)}" aria-label="${action} hourly image checks for ${html(connection.name)}" aria-disabled="${Boolean(entry.writing)}">${entry.writing ? "Saving…" : action}</button>` : "—"}</td></tr></tbody>
+        </table>
       </div>
-      ${status ? `<button type="button" class="btn ghost small" data-action="toggle-workload-image-schedule" data-connection="${html(connection.id)}" aria-label="${action} hourly image checks for ${html(connection.name)}" aria-disabled="${Boolean(entry.writing)}">${entry.writing ? "Saving…" : action}</button>` : ""}
-    </div>`;
+      ${status?.error ? `<p class="workload-image-schedule-error" role="status">${html(status.error)}</p>` : ""}
+      ${entry?.loadError ? '<p class="workload-image-schedule-error" role="status">Could not load hourly checks. Retrying automatically.</p>' : ""}
+      ${entry?.saveError ? '<p class="workload-image-schedule-error" role="status">Could not save hourly checks. Try again.</p>' : ""}`;
+
   }
 
   function updateWorkloadImageScheduleControls() {
@@ -243,10 +242,14 @@
     if (!connection) return;
     const markup = workloadImageScheduleRow(connection);
     if (rows.dataset.markup === markup) return;
-    const focused = rows.contains(document.activeElement);
+    const scroller = rows.querySelector(".fleet-table-scroll");
+    const scrollLeft = scroller?.scrollLeft || 0;
+    const focused = rows.contains(document.activeElement) ? document.activeElement : null;
     rows.dataset.markup = markup;
     rows.innerHTML = markup;
-    if (focused) rows.querySelector("button")?.focus({ preventScroll: true });
+    const nextScroller = rows.querySelector(".fleet-table-scroll");
+    nextScroller.scrollLeft = scrollLeft;
+    if (focused) (focused === scroller ? nextScroller : rows.querySelector("button") || nextScroller).focus({ preventScroll: true });
   }
 
   function workloadImageSchedulePath(id) {

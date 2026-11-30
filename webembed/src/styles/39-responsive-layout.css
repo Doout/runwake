@@ -44,17 +44,7 @@
   .fleet-heading .resource-picker { width: 100%; }
   .update-history-controls { gap: 6px 14px; }
   .update-history-controls .resource-picker { flex: 1 1 145px; }
-  .fleet-columns { display: none; }
-  .update-history-list, .workload-auto-update-list { border-top: 1px solid var(--border); }
-  .update-history-attempt .history-grid, .workload-auto-update-list .enrollment-grid { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; }
-  .history-time { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
-  .history-time span { margin: 0; }
-  .history-workload { grid-column: 1; }
-  .history-outcome { grid-column: 1; }
-  .history-log-action { grid-row: 2 / 4; grid-column: 2; }
-  .update-history-digests summary { min-height: 36px; padding-block: 8px; }
-  .workload-auto-update-list .enrollment-grid > :not(button) { grid-column: 1; }
-  .workload-auto-update-list .enrollment-grid button { grid-column: 2; grid-row: 1 / 4; }
+  .fleet-table .table-text-action { min-height: 40px; }
   .workloads-page .toolbar:has(.workload-update-filter:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto; }
   .workload-update-filter { min-height: 44px; }
   .workloads-page .search-wrap .field { min-height: 44px; font-size: var(--font-size-title); }

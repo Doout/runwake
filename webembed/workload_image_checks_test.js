@@ -275,15 +275,22 @@ async function checkScheduledResultsAndControls() {
     },
     [connection("local"), connection("remote"), connection("agent", "agent"), { id: "cluster", kind: "kubernetes" }],
   );
-  const rows = elements["workload-image-schedule-rows"] = { dataset: { connection: "local" }, contains: () => false };
+  let scheduleScroller = { scrollLeft: 200 };
+  const rows = elements["workload-image-schedule-rows"] = {
+    dataset: { connection: "local" }, contains: () => false,
+    querySelector: () => scheduleScroller,
+    set innerHTML(markup) { this.markup = markup; scheduleScroller = { scrollLeft: 0 }; },
+    get innerHTML() { return this.markup; },
+  };
   context.startWorkloadImageSchedulePolling();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, ["local", "remote"].map(id => ["GET", `/api/v1/connections/${id}/docker/image-check-schedule`]));
   assert.equal(timers.size, 1);
+  assert.equal(scheduleScroller.scrollLeft, 200);
   assert.match(rows.innerHTML, /Turn off hourly image checks for local/);
   assert.match(context.workloadImageScheduleRow(connection("remote")), /Turn on hourly image checks for remote/);
-  assert.match(rows.innerHTML, /Last check <time datetime="2026-11-29T14:00:00Z"/);
-  assert.match(rows.innerHTML, /Next check <time datetime="2026-11-29T15:00:00Z"/);
+  assert.match(rows.innerHTML, /<th scope="col">Last check<\/th>[\s\S]*<time datetime="2026-11-29T14:00:00Z"/);
+  assert.match(rows.innerHTML, /<th scope="col">Next check<\/th>[\s\S]*<time datetime="2026-11-29T15:00:00Z"/);
   assert.equal(context.workloadRegistryImageResult(item).status, "update_available");
   assert.equal(context.workloadRegistryImageResult(stale), null);
   assert.equal(context.workloadRegistryImageResult(stopped), null);
@@ -318,7 +325,7 @@ async function checkScheduledResultsAndControls() {
   heldWrite();
   await saving;
   assert.match(rows.innerHTML, />Off/);
-  assert.doesNotMatch(rows.innerHTML, /Next check/);
+  assert.doesNotMatch(rows.innerHTML, /<time datetime=/);
   assert.match(rows.innerHTML, /Turn on hourly image checks for local/);
   assert.equal(context.workloadRegistryImageResult(item).status, "current");
 

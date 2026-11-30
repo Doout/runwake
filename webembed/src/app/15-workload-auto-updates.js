@@ -104,16 +104,13 @@
     updateWorkloadAutoUpdateControls();
   }
 
-  function workloadAutoUpdateResult(enrollment) {
+  function workloadAutoUpdateResultLabel(enrollment) {
     const labels = {
       updated: "Updated", failed: "Update failed", skipped: "Skipped",
       blocked: "Blocked", current: "Tag current", pending: "Waiting for a check",
       updating: "Updating…", unavailable: "Unavailable", error: "Update failed",
     };
-    const label = Object.hasOwn(labels, enrollment.status) ? labels[enrollment.status] : "";
-    const time = enrollment.last_attempt_at;
-    return [label, time ? workloadImageScheduleTime(time) : "", enrollment.detail ? html(enrollment.detail) : ""]
-      .filter(Boolean).join(" · ");
+    return Object.hasOwn(labels, enrollment.status) ? labels[enrollment.status] : "Waiting for a check";
   }
 
   function workloadAutoUpdateList(connection, available = false) {
@@ -137,16 +134,19 @@
         <a href="${html(base)}&amp;enroll=1" ${available ? 'aria-current="page"' : ""}>Eligible${status ? ` (${eligible.length})` : ""}</a>
       </nav></div>
       ${summary ? `<p class="fleet-roster-note" role="status">${html(summary)}</p>` : ""}
-      ${rows.length ? `<div class="fleet-columns enrollment-grid" aria-hidden="true"><span>Container</span><span>Tracked image</span><span>${available ? "Schedule" : "Latest check"}</span><span></span></div>
-      <ul class="workload-auto-update-list">${rows.map(({ id, name, item, enrollment }) => {
-        const result = enrollment ? workloadAutoUpdateResult(enrollment) || "Waiting for a check" : status.schedule_enabled ? "Hourly" : "Paused";
-        return `<li class="enrollment-grid">
-          <div><strong><bdi>${html(name)}</bdi></strong>${item ? "" : "<small>Outside current inventory</small>"}</div>
-          <code>${html(enrollment?.reference || item?.images?.[0] || "Unknown")}</code>
-          <span class="enrollment-result">${result}</span>
-          <button type="button" class="btn ghost small" data-action="${enrollment ? "manage-enrolled-auto-update" : "manage-container-auto-updates"}" data-connection="${html(connection.id)}" data-container="${html(id)}" aria-label="${enrollment ? "Manage auto-updates" : "Enroll"} for ${html(name)}">${enrollment ? "Manage…" : "Enroll…"}</button>
-        </li>`;
-      }).join("")}</ul>` : status ? `<p class="fleet-empty">${available ? "No eligible containers on this connection." : "No enrolled containers. Choose Eligible to enroll a workload."}</p>` : ""}`;
+      ${rows.length ? `<div class="fleet-table-scroll" role="region" aria-label="Container enrollment" tabindex="0">
+      <table class="data-table fleet-table enrollment-table" aria-label="${available ? "Eligible" : "Enrolled"} containers">
+        <colgroup><col><col><col class="result-col">${available ? "" : '<col class="checked-col">'}<col class="action-col"></colgroup>
+        <thead><tr><th scope="col">Container</th><th scope="col">Tracked image</th><th scope="col">${available ? "Schedule" : "Result"}</th>${available ? "" : '<th scope="col">Last attempt</th>'}<th scope="col">Actions</th></tr></thead>
+        <tbody>${rows.map(({ id, name, item, enrollment }) => {
+          const reference = enrollment?.reference || item?.images?.[0] || "Unknown";
+          const result = enrollment ? workloadAutoUpdateResultLabel(enrollment) : status.schedule_enabled ? "Hourly" : "Paused";
+          return `<tr><td><span class="fleet-cell" title="${html(name)}"><strong><bdi>${html(name)}</bdi></strong>${item ? "" : " · Outside current inventory"}</span></td>
+            <td><code class="fleet-cell" title="${html(reference)}">${html(reference)}</code></td>
+            <td>${result}</td>${available ? "" : `<td>${enrollment.last_attempt_at ? workloadImageScheduleTime(enrollment.last_attempt_at) : "—"}</td>`}
+            <td><button type="button" class="table-text-action" data-action="${enrollment ? "manage-enrolled-auto-update" : "manage-container-auto-updates"}" data-connection="${html(connection.id)}" data-container="${html(id)}" aria-label="${enrollment ? "Manage auto-updates" : "Enroll"} for ${html(name)}">${enrollment ? "Manage…" : "Enroll…"}</button></td>
+          </tr>`;
+        }).join("")}</tbody></table></div>` : status ? `<p class="fleet-empty">${available ? "No eligible containers on this connection." : "No enrolled containers. Choose Eligible to enroll a workload."}</p>` : ""}`;
   }
 
   function updateWorkloadAutoUpdateControls() {
@@ -157,11 +157,15 @@
     const rows = root.querySelector("[data-auto-update-rows]");
     const markup = workloadAutoUpdateList(connection, state.route.params.get("enroll") === "1");
     if (rows.dataset.markup === markup) return;
+    const scroller = rows.querySelector(".fleet-table-scroll");
+    const scrollLeft = scroller?.scrollLeft || 0;
     const focused = rows.contains(document.activeElement) ? document.activeElement : null;
     rows.dataset.markup = markup;
     rows.innerHTML = markup;
+    const nextScroller = rows.querySelector(".fleet-table-scroll");
+    if (nextScroller) nextScroller.scrollLeft = scrollLeft;
     if (focused) {
-      const next = [...rows.querySelectorAll("button, a")].find(el => focused.href ? el.href === focused.href : el.dataset.container === focused.dataset.container);
+      const next = focused === scroller ? nextScroller : [...rows.querySelectorAll("button, a")].find(el => focused.href ? el.href === focused.href : el.dataset.container === focused.dataset.container);
       (next || rows.querySelector('[aria-current="page"]'))?.focus({ preventScroll: true });
     }
   }
@@ -281,8 +285,10 @@
       ? "At hourly checks, Runwake will replace the named containers when it finds a new build of their current image tag. Expect a service interruption during each replacement."
       : "Hourly checks are off. Runwake will save enrollment as paused. Once hourly checks are on, a new build of the current image tag can replace the named containers and interrupt service.";
     const list = (targets, text) => targets.length ? `<div><strong>${text}</strong><ul class="docker-auto-update-targets">${targets.map(item => {
-      const reference = workloadAutoUpdateEnrollment(status, item.uid)?.reference || workloadImageReference(item).reference;
-      return `<li><bdi>${html(item.name)}</bdi>${reference ? ` <code>${html(reference)}</code>` : ""}${item.platform ? "" : ` · Outside current inventory (<code>${html(item.uid.slice(0, 12))}</code>)`}</li>`;
+      const record = workloadAutoUpdateEnrollment(status, item.uid);
+      const reference = record?.reference || workloadImageReference(item).reference;
+      const latest = record ? [workloadAutoUpdateResultLabel(record), record.last_attempt_at && workloadImageScheduleTime(record.last_attempt_at), html(record.detail || "")].filter(Boolean).join(" · ") : "";
+      return `<li><bdi>${html(item.name)}</bdi>${reference ? ` <code>${html(reference)}</code>` : ""}${item.platform ? "" : ` · Outside current inventory (<code>${html(item.uid.slice(0, 12))}</code>)`}${latest ? `<p>${latest}</p>` : ""}</li>`;
     }).join("")}</ul></div>` : "";
     const selectionTrigger = trigger.closest(".log-menu-field")?.querySelector(".log-menu-trigger");
     const rowTrigger = trigger.closest(".workload-action-menu")?.querySelector(".connection-menu-trigger");

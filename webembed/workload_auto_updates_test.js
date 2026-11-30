@@ -84,7 +84,10 @@ async function test() {
   assert.match(context.workloadAutoUpdateSelectionAction([app, database], ""), /manage-selected-auto-updates/);
   assert.equal(context.workloadAutoUpdateSelectionAction([app, { ...database, connection_id: "elsewhere" }], ""), "");
   assert.match(context.workloadAutoUpdateList(connection), /Outside current inventory.*\n.*redis:7/);
-  assert.match(context.workloadAutoUpdateList(connection), /Update failed.*Rolled back/);
+  assert.match(context.workloadAutoUpdateList(connection), /<th scope="col">Last attempt<\/th>/);
+  assert.match(context.workloadAutoUpdateList(connection), /Update failed<\/td><td><time/);
+  open("manage-enrolled-auto-update", orphan);
+  assert.match(markup, /Update failed.*Rolled back/);
   open("manage-selected-auto-updates");
   assert.equal(requests.length, 0);
   assert.match(markup, /Hourly checks are off/);

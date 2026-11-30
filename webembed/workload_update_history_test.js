@@ -11,7 +11,7 @@ const state = {
 };
 const location = { hash: "#/workloads" };
 const requests = [];
-let elements;
+let elements, dialogMarkup;
 
 function element(properties = {}) {
   return {
@@ -29,6 +29,7 @@ function fixtures() {
   });
   const controls = new Map([
     [".update-history-list", list],
+    [".update-history-results", list.parentElement],
     ["[data-update-history-failures]", element()],
     ["[data-update-history-notice]", element()],
     ["[data-update-history-refresh]", element()],
@@ -43,6 +44,7 @@ function fixtures() {
 
 const context = vm.createContext({
   state, location, URLSearchParams, AbortController,
+  showModal(content) { dialogMarkup = content; },
   AuthenticationRequired: class extends Error {},
   history: { replaceState(_state, _title, hash) { location.hash = hash; } },
   document: { getElementById: id => elements.get(id) },
@@ -85,10 +87,14 @@ async function test() {
   await settle();
   assert.match(first.list.innerHTML, /api&lt;primary>.*[\s\S]*Rolled back/);
   assert.match(first.list.innerHTML, /Nov 29, 2026, 11:01:02 PM/);
-  assert.match(first.list.innerHTML, /Compose: production/);
-  assert.match(first.list.innerHTML, /Readiness check failed &lt;timeout>/);
-  assert.match(first.list.innerHTML, /Previous Docker image ID/);
-  assert.match(first.list.innerHTML, new RegExp(digest));
+  assert.match(markup, /<table[\s\S]*<th scope="col">Time<\/th>[\s\S]*<th scope="col">Actions<\/th>/);
+  assert.doesNotMatch(first.list.innerHTML, /<details|Readiness check failed|Previous Docker image ID/);
+  const openDetails = (page, id) => page.section.click({ target: { closest: () => ({ focus() {}, dataset: { historyDetails: id } }) } });
+  openDetails(first, attempt.id);
+  assert.match(dialogMarkup, /Compose project<\/dt><dd>production/);
+  assert.match(dialogMarkup, /Readiness check failed &lt;timeout>/);
+  assert.match(dialogMarkup, /Previous Docker image ID/);
+  assert.match(dialogMarkup, new RegExp(digest));
   assert.match(first.list.innerHTML, /history_return=%2Fworkloads%3Fupdate_history%3D1/);
 
   const more = first.controls.get("[data-update-history-more]");
@@ -103,8 +109,10 @@ async function test() {
   more.click();
   requests[2].resolve({ attempts: [attempt, { ...attempt, id: "attempt-2", workload_name: "retired", connection_current: false, outcome: "interrupted" }] });
   await settle();
-  assert.equal(first.list.innerHTML.match(/<li /g).length, 2, "append unseen attempts, without duplicating a retained page boundary");
-  assert.match(first.list.innerHTML, /Connection no longer current[\s\S]*Logs unavailable/);
+  assert.equal(first.list.innerHTML.match(/class="update-history-attempt"/g).length, 2, "append unseen attempts, without duplicating a retained page boundary");
+  assert.match(first.list.innerHTML, /Logs unavailable/);
+  openDetails(first, "attempt-2");
+  assert.match(dialogMarkup, /Connection no longer current/);
   assert.equal(more.hidden, true);
 
   state.route.restoreUpdateHistory = true;
@@ -140,10 +148,13 @@ async function test() {
   context.bindWorkloadUpdateHistory();
   requests[7].resolve({ attempts: [{ ...attempt, trigger: "manual", outcome: "failed", detail: "Manual pull failed" }] });
   await settle();
-  assert.match(reopened.list.innerHTML, /Manual pull failed/, "opening the tab again sees newly recorded failures");
+  openDetails(reopened, attempt.id);
+  assert.match(dialogMarkup, /Manual pull failed/, "opening the tab again sees newly recorded failures");
   const manual = context.updateHistoryAttemptRow({ ...attempt, trigger: "manual", attempted_reference: "nginx:1.28" }, "/workloads?update_history=1");
   assert.match(manual, /Manual/);
-  assert.match(manual, /nginx:stable[\s\S]*→[\s\S]*nginx:1.28/);
+  assert.match(manual, /nginx:[\s\S]*stable → 1.28/);
+  context.showUpdateHistoryDetails({ ...attempt, attempted_reference: "nginx:1.28" });
+  assert.match(dialogMarkup, /nginx:stable[\s\S]*nginx:1.28/);
   console.log("Workload update history checks passed");
 }
 

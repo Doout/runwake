@@ -2101,22 +2101,21 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const status = entry?.status;
     const action = status?.enabled ? "Turn off" : "Turn on";
     const stateLabel = status?.enabled ? (status.running ? "Checking now…" : "On") : "Off";
-    const summary = status && [
-      stateLabel,
-      status.last_checked_at ? `Last check ${workloadImageScheduleTime(status.last_checked_at)}`
-        : (status.enabled && !status.running ? "Waiting for first check" : ""),
-      status.enabled && status.next_check_at ? `Next check ${workloadImageScheduleTime(status.next_check_at)}` : "",
-    ].filter(Boolean).join(" · ");
-    return `<div class="workload-image-schedule-row">
-      <div class="workload-image-schedule-info">
-        <strong>Hourly image checks</strong>
-        <div role="status">${summary || (entry?.loadError ? "Status unavailable" : "Loading…")}</div>
-        ${status?.error ? `<div class="workload-image-schedule-error">${html(status.error)}</div>` : ""}
-        ${entry?.loadError ? '<div class="workload-image-schedule-error">Could not load hourly checks. Retrying automatically.</div>' : ""}
-        ${entry?.saveError ? '<div class="workload-image-schedule-error" role="status">Could not save hourly checks. Try again.</div>' : ""}
+    const last = status?.last_checked_at ? workloadImageScheduleTime(status.last_checked_at)
+      : status?.enabled && !status.running ? "Waiting for first check" : "—";
+    const next = status?.enabled && status.next_check_at ? workloadImageScheduleTime(status.next_check_at) : "—";
+    return `<h3 class="fleet-schedule-heading">Hourly image checks</h3>
+      <div class="fleet-table-scroll" role="region" aria-label="Hourly image checks" tabindex="0">
+        <table class="data-table fleet-table schedule-table" aria-label="Hourly image checks">
+          <thead><tr><th scope="col">Status</th><th scope="col">Last check</th><th scope="col">Next check</th><th scope="col">Actions</th></tr></thead>
+          <tbody><tr><td role="status">${status ? stateLabel : entry?.loadError ? "Status unavailable" : "Loading…"}</td>
+            <td>${last}</td><td>${next}</td><td>${status ? `<button type="button" class="table-text-action" data-action="toggle-workload-image-schedule" data-connection="${html(connection.id)}" aria-label="${action} hourly image checks for ${html(connection.name)}" aria-disabled="${Boolean(entry.writing)}">${entry.writing ? "Saving…" : action}</button>` : "—"}</td></tr></tbody>
+        </table>
       </div>
-      ${status ? `<button type="button" class="btn ghost small" data-action="toggle-workload-image-schedule" data-connection="${html(connection.id)}" aria-label="${action} hourly image checks for ${html(connection.name)}" aria-disabled="${Boolean(entry.writing)}">${entry.writing ? "Saving…" : action}</button>` : ""}
-    </div>`;
+      ${status?.error ? `<p class="workload-image-schedule-error" role="status">${html(status.error)}</p>` : ""}
+      ${entry?.loadError ? '<p class="workload-image-schedule-error" role="status">Could not load hourly checks. Retrying automatically.</p>' : ""}
+      ${entry?.saveError ? '<p class="workload-image-schedule-error" role="status">Could not save hourly checks. Try again.</p>' : ""}`;
+
   }
 
   function updateWorkloadImageScheduleControls() {
@@ -2126,10 +2125,14 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     if (!connection) return;
     const markup = workloadImageScheduleRow(connection);
     if (rows.dataset.markup === markup) return;
-    const focused = rows.contains(document.activeElement);
+    const scroller = rows.querySelector(".fleet-table-scroll");
+    const scrollLeft = scroller?.scrollLeft || 0;
+    const focused = rows.contains(document.activeElement) ? document.activeElement : null;
     rows.dataset.markup = markup;
     rows.innerHTML = markup;
-    if (focused) rows.querySelector("button")?.focus({ preventScroll: true });
+    const nextScroller = rows.querySelector(".fleet-table-scroll");
+    nextScroller.scrollLeft = scrollLeft;
+    if (focused) (focused === scroller ? nextScroller : rows.querySelector("button") || nextScroller).focus({ preventScroll: true });
   }
 
   function workloadImageSchedulePath(id) {
@@ -2935,16 +2938,13 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     updateWorkloadAutoUpdateControls();
   }
 
-  function workloadAutoUpdateResult(enrollment) {
+  function workloadAutoUpdateResultLabel(enrollment) {
     const labels = {
       updated: "Updated", failed: "Update failed", skipped: "Skipped",
       blocked: "Blocked", current: "Tag current", pending: "Waiting for a check",
       updating: "Updating…", unavailable: "Unavailable", error: "Update failed",
     };
-    const label = Object.hasOwn(labels, enrollment.status) ? labels[enrollment.status] : "";
-    const time = enrollment.last_attempt_at;
-    return [label, time ? workloadImageScheduleTime(time) : "", enrollment.detail ? html(enrollment.detail) : ""]
-      .filter(Boolean).join(" · ");
+    return Object.hasOwn(labels, enrollment.status) ? labels[enrollment.status] : "Waiting for a check";
   }
 
   function workloadAutoUpdateList(connection, available = false) {
@@ -2968,16 +2968,19 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         <a href="${html(base)}&amp;enroll=1" ${available ? 'aria-current="page"' : ""}>Eligible${status ? ` (${eligible.length})` : ""}</a>
       </nav></div>
       ${summary ? `<p class="fleet-roster-note" role="status">${html(summary)}</p>` : ""}
-      ${rows.length ? `<div class="fleet-columns enrollment-grid" aria-hidden="true"><span>Container</span><span>Tracked image</span><span>${available ? "Schedule" : "Latest check"}</span><span></span></div>
-      <ul class="workload-auto-update-list">${rows.map(({ id, name, item, enrollment }) => {
-        const result = enrollment ? workloadAutoUpdateResult(enrollment) || "Waiting for a check" : status.schedule_enabled ? "Hourly" : "Paused";
-        return `<li class="enrollment-grid">
-          <div><strong><bdi>${html(name)}</bdi></strong>${item ? "" : "<small>Outside current inventory</small>"}</div>
-          <code>${html(enrollment?.reference || item?.images?.[0] || "Unknown")}</code>
-          <span class="enrollment-result">${result}</span>
-          <button type="button" class="btn ghost small" data-action="${enrollment ? "manage-enrolled-auto-update" : "manage-container-auto-updates"}" data-connection="${html(connection.id)}" data-container="${html(id)}" aria-label="${enrollment ? "Manage auto-updates" : "Enroll"} for ${html(name)}">${enrollment ? "Manage…" : "Enroll…"}</button>
-        </li>`;
-      }).join("")}</ul>` : status ? `<p class="fleet-empty">${available ? "No eligible containers on this connection." : "No enrolled containers. Choose Eligible to enroll a workload."}</p>` : ""}`;
+      ${rows.length ? `<div class="fleet-table-scroll" role="region" aria-label="Container enrollment" tabindex="0">
+      <table class="data-table fleet-table enrollment-table" aria-label="${available ? "Eligible" : "Enrolled"} containers">
+        <colgroup><col><col><col class="result-col">${available ? "" : '<col class="checked-col">'}<col class="action-col"></colgroup>
+        <thead><tr><th scope="col">Container</th><th scope="col">Tracked image</th><th scope="col">${available ? "Schedule" : "Result"}</th>${available ? "" : '<th scope="col">Last attempt</th>'}<th scope="col">Actions</th></tr></thead>
+        <tbody>${rows.map(({ id, name, item, enrollment }) => {
+          const reference = enrollment?.reference || item?.images?.[0] || "Unknown";
+          const result = enrollment ? workloadAutoUpdateResultLabel(enrollment) : status.schedule_enabled ? "Hourly" : "Paused";
+          return `<tr><td><span class="fleet-cell" title="${html(name)}"><strong><bdi>${html(name)}</bdi></strong>${item ? "" : " · Outside current inventory"}</span></td>
+            <td><code class="fleet-cell" title="${html(reference)}">${html(reference)}</code></td>
+            <td>${result}</td>${available ? "" : `<td>${enrollment.last_attempt_at ? workloadImageScheduleTime(enrollment.last_attempt_at) : "—"}</td>`}
+            <td><button type="button" class="table-text-action" data-action="${enrollment ? "manage-enrolled-auto-update" : "manage-container-auto-updates"}" data-connection="${html(connection.id)}" data-container="${html(id)}" aria-label="${enrollment ? "Manage auto-updates" : "Enroll"} for ${html(name)}">${enrollment ? "Manage…" : "Enroll…"}</button></td>
+          </tr>`;
+        }).join("")}</tbody></table></div>` : status ? `<p class="fleet-empty">${available ? "No eligible containers on this connection." : "No enrolled containers. Choose Eligible to enroll a workload."}</p>` : ""}`;
   }
 
   function updateWorkloadAutoUpdateControls() {
@@ -2988,11 +2991,15 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const rows = root.querySelector("[data-auto-update-rows]");
     const markup = workloadAutoUpdateList(connection, state.route.params.get("enroll") === "1");
     if (rows.dataset.markup === markup) return;
+    const scroller = rows.querySelector(".fleet-table-scroll");
+    const scrollLeft = scroller?.scrollLeft || 0;
     const focused = rows.contains(document.activeElement) ? document.activeElement : null;
     rows.dataset.markup = markup;
     rows.innerHTML = markup;
+    const nextScroller = rows.querySelector(".fleet-table-scroll");
+    if (nextScroller) nextScroller.scrollLeft = scrollLeft;
     if (focused) {
-      const next = [...rows.querySelectorAll("button, a")].find(el => focused.href ? el.href === focused.href : el.dataset.container === focused.dataset.container);
+      const next = focused === scroller ? nextScroller : [...rows.querySelectorAll("button, a")].find(el => focused.href ? el.href === focused.href : el.dataset.container === focused.dataset.container);
       (next || rows.querySelector('[aria-current="page"]'))?.focus({ preventScroll: true });
     }
   }
@@ -3112,8 +3119,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       ? "At hourly checks, Runwake will replace the named containers when it finds a new build of their current image tag. Expect a service interruption during each replacement."
       : "Hourly checks are off. Runwake will save enrollment as paused. Once hourly checks are on, a new build of the current image tag can replace the named containers and interrupt service.";
     const list = (targets, text) => targets.length ? `<div><strong>${text}</strong><ul class="docker-auto-update-targets">${targets.map(item => {
-      const reference = workloadAutoUpdateEnrollment(status, item.uid)?.reference || workloadImageReference(item).reference;
-      return `<li><bdi>${html(item.name)}</bdi>${reference ? ` <code>${html(reference)}</code>` : ""}${item.platform ? "" : ` · Outside current inventory (<code>${html(item.uid.slice(0, 12))}</code>)`}</li>`;
+      const record = workloadAutoUpdateEnrollment(status, item.uid);
+      const reference = record?.reference || workloadImageReference(item).reference;
+      const latest = record ? [workloadAutoUpdateResultLabel(record), record.last_attempt_at && workloadImageScheduleTime(record.last_attempt_at), html(record.detail || "")].filter(Boolean).join(" · ") : "";
+      return `<li><bdi>${html(item.name)}</bdi>${reference ? ` <code>${html(reference)}</code>` : ""}${item.platform ? "" : ` · Outside current inventory (<code>${html(item.uid.slice(0, 12))}</code>)`}${latest ? `<p>${latest}</p>` : ""}</li>`;
     }).join("")}</ul></div>` : "";
     const selectionTrigger = trigger.closest(".log-menu-field")?.querySelector(".log-menu-trigger");
     const rowTrigger = trigger.closest(".workload-action-menu")?.querySelector(".connection-menu-trigger");
@@ -3384,9 +3393,12 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         ${picker}
         <label class="update-history-failure-filter"><input type="checkbox" data-update-history-failures ${failures ? "checked" : ""}>Failures only</label>
       </div>
-      <div class="update-history-results" role="region" aria-label="Update attempts" hidden>
-        <div class="fleet-columns history-grid" aria-hidden="true"><span>Started / trigger</span><span>Workload / image</span><span>Outcome</span><span>Logs</span></div>
-        <ol class="update-history-list"></ol>
+      <div class="update-history-results fleet-table-scroll" tabindex="0" role="region" aria-label="Update attempts" hidden>
+        <table class="data-table fleet-table history-table" aria-label="Update attempts">
+          <colgroup><col class="time-col"><col class="trigger-col"><col class="workload-col"><col><col class="outcome-col"><col class="actions-col"></colgroup>
+          <thead><tr>${["Time", "Trigger", "Workload", "Image change", "Outcome", "Actions"].map(label => `<th scope="col">${label}</th>`).join("")}</tr></thead>
+          <tbody class="update-history-list"></tbody>
+        </table>
       </div>
       <footer class="update-history-footer">
         <p data-update-history-notice role="status"></p>
@@ -3422,42 +3434,68 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }).join("");
   }
 
-  function updateHistoryAttemptRow(attempt, returnPath, heading = "") {
-    const [label, tone] = Object.hasOwn(updateHistoryOutcomes, attempt.outcome)
+  function historyOutcome(attempt) {
+    return Object.hasOwn(updateHistoryOutcomes, attempt.outcome)
       ? updateHistoryOutcomes[attempt.outcome] : ["Unknown outcome", "other"];
-    const name = attempt.workload_name || attempt.container_id?.slice(0, 12) || "Unknown container";
+  }
+
+  function historyWorkloadName(attempt) {
+    return attempt.workload_name || attempt.container_id?.slice(0, 12) || "Unknown container";
+  }
+
+  function historyImageChange(attempt) {
+    const previous = attempt.reference || "";
+    const next = attempt.attempted_reference || "";
+    if (!previous || !next || previous === next) return html(previous || next || "Unknown");
+    const oldTag = /^([^@]+):([^/:@]+)$/.exec(previous);
+    const newTag = /^([^@]+):([^/:@]+)$/.exec(next);
+    if (oldTag && newTag && oldTag[1] === newTag[1]) {
+      return `<span class="history-repo">${html(oldTag[1])}:</span><span>${html(oldTag[2])} → ${html(newTag[2])}</span>`;
+    }
+    return `${html(previous)} → ${html(next)}`;
+  }
+
+  function updateHistoryAttemptRow(attempt, returnPath, heading = "") {
+    const [label, tone] = historyOutcome(attempt);
+    const name = html(historyWorkloadName(attempt));
     const logs = updateHistoryLogsLink(attempt, returnPath);
-    const hasDigest = attempt.previous_digest || attempt.attempted_digest;
-    const trigger = attempt.trigger === "manual" ? "Manual" : "Automatic";
-    const changedReference = attempt.attempted_reference && attempt.attempted_reference !== attempt.reference;
-    const oldReference = attempt.reference || "";
-    const newReference = attempt.attempted_reference || "";
-    const previousTag = /^(.+):([^/:@]+)$/.exec(oldReference);
-    const nextTag = /^(.+):([^/:@]+)$/.exec(newReference);
-    const sameRepo = changedReference && previousTag && nextTag && previousTag[1] === nextTag[1];
     const date = new Date(attempt.started_at);
     const exactTime = html(formatTime(attempt.started_at, true));
-    return `<li class="update-history-attempt" tabindex="-1">
-      ${heading ? `<h3 class="history-day">${html(heading)}</h3>` : ""}
-      <div class="history-grid">
-      <div class="history-time"><time datetime="${html(attempt.started_at)}" aria-label="${exactTime}" title="${exactTime}">${Number.isFinite(date.getTime()) ? html(historyClockFormat.format(date)) : "—"}</time><span>${trigger}</span></div>
-      <div class="history-workload"><strong><bdi>${html(name)}</bdi></strong>
-        <div class="history-scope"><bdi>${html(attempt.connection_name || attempt.connection_id)}</bdi>${attempt.compose_project ? ` · <bdi>Compose: ${html(attempt.compose_project)}</bdi>` : ""}</div>
-        ${attempt.connection_current === false ? "<span>Connection no longer current</span>" : ""}
-        ${oldReference || newReference ? `<div class="update-history-reference"><code>${html(oldReference || newReference)}</code>${changedReference && oldReference ? ` → <code>${html(sameRepo ? nextTag[2] : newReference)}</code>` : ""}</div>` : ""}
-        ${hasDigest || changedReference ? `<details class="update-history-digests"><summary>Image details</summary><dl>
-          ${changedReference ? `<dt>Previous reference</dt><dd><code>${html(oldReference || "Unknown")}</code></dd>
-            <dt>Attempted reference</dt><dd><code>${html(newReference)}</code></dd>` : ""}
-          ${hasDigest ? `<dt>Previous ${updateHistoryDigestLabel(attempt.previous_digest_type)}</dt><dd><code>${html(attempt.previous_digest || "Unknown")}</code></dd>
-            <dt>Attempted ${updateHistoryDigestLabel(attempt.attempted_digest_type)}</dt><dd><code>${html(attempt.attempted_digest || "Unknown")}</code></dd>` : ""}
-        </dl></details>` : ""}
-      </div>
-      <div class="history-outcome"><span class="status ${tone}">${label}</span>
-        ${attempt.detail ? `<p class="update-history-detail">${html(attempt.detail)}</p>` : ""}</div>
-      <div class="history-log-action">${logs ? `<a class="update-history-logs table-text-action" href="${html(logs)}" aria-label="View logs for ${html(name)}">View logs</a>`
-        : '<span class="update-history-logs">Logs unavailable</span>'}</div>
-      </div>
-    </li>`;
+    return `${heading ? `<tr class="history-day"><th colspan="6">${html(heading)}</th></tr>` : ""}
+      <tr class="update-history-attempt" tabindex="-1">
+        <td><time datetime="${html(attempt.started_at)}" aria-label="${exactTime}" title="${exactTime}">${Number.isFinite(date.getTime()) ? html(historyClockFormat.format(date)) : "—"}</time></td>
+        <td>${attempt.trigger === "manual" ? "Manual" : "Automatic"}</td>
+        <td><strong class="fleet-cell" title="${name}"><bdi>${name}</bdi></strong></td>
+        <td><code class="fleet-cell history-image">${historyImageChange(attempt)}</code></td>
+        <td><span class="status ${tone}">${label}</span></td>
+        <td><div class="fleet-row-actions"><button type="button" class="table-text-action" data-history-details="${html(attempt.id)}" aria-label="Update details for ${name}">Details</button>
+          ${logs ? `<a class="table-text-action" href="${html(logs)}" aria-label="View logs for ${name}">View logs</a>` : '<span>Logs unavailable</span>'}</div></td>
+      </tr>`;
+  }
+
+  function showUpdateHistoryDetails(attempt) {
+    const [outcome] = historyOutcome(attempt);
+    const fields = [
+      ["Workload", historyWorkloadName(attempt)],
+      ["Outcome", outcome],
+      ["Detail", attempt.detail],
+      ["Started", formatTime(attempt.started_at, true)],
+      ["Finished", attempt.finished_at && formatTime(attempt.finished_at, true)],
+      ["Trigger", attempt.trigger === "manual" ? "Manual" : "Automatic"],
+      ["Connection", attempt.connection_name || attempt.connection_id],
+      ["Connection status", attempt.connection_current === false && "Connection no longer current"],
+      ["Compose project", attempt.compose_project],
+      ["Previous reference", attempt.reference, true],
+      ["Attempted reference", attempt.attempted_reference, true],
+      [`Previous ${updateHistoryDigestLabel(attempt.previous_digest_type)}`, attempt.previous_digest, true],
+      [`Attempted ${updateHistoryDigestLabel(attempt.attempted_digest_type)}`, attempt.attempted_digest, true],
+      ["Container ID", attempt.container_id, true],
+      ["Replacement container ID", attempt.replacement_container_id, true],
+    ];
+    showModal(`<div class="modal-header"><h2 class="modal-title">Update details</h2>
+        <button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close" autofocus>×</button></div>
+      <div class="modal-body"><dl class="history-detail-fields">${fields.filter(([,value]) => value).map(([label, value, code]) =>
+        `<dt>${html(label)}</dt><dd>${code ? `<code>${html(value)}</code>` : html(value)}</dd>`).join("")}</dl></div>`, "history-details-modal");
   }
 
   function stopWorkloadUpdateHistoryRequest() {
@@ -3491,8 +3529,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   function showUpdateHistoryRows(section, page) {
     const list = section.querySelector(".update-history-list");
     list.innerHTML = updateHistoryRows(page.attempts, page.path);
-    list.parentElement.hidden = !page.attempts.length;
-    list.parentElement.scrollTop = 0;
+    section.querySelector(".update-history-results").hidden = !page.attempts.length;
+    section.querySelector(".update-history-results").scrollTop = 0;
   }
 
   async function loadWorkloadUpdateHistory(section, filters, append = false) {
@@ -3526,11 +3564,12 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         return;
       }
       const list = section.querySelector(".update-history-list");
-      const oldLast = list.lastElementChild;
+      const previousCount = page.attempts.length - added.length;
       list.insertAdjacentHTML("beforeend", updateHistoryRows(added, page.path, previousTime));
-      list.parentElement.hidden = !page.attempts.length;
+      section.querySelector(".update-history-results").hidden = !page.attempts.length;
       if (!page.cursor && document.activeElement === section.querySelector("[data-update-history-more]")) {
-        (oldLast?.nextElementSibling || list.lastElementChild)?.focus();
+        const attempts = list.querySelectorAll(".update-history-attempt");
+        (attempts[previousCount] || attempts[attempts.length - 1])?.focus();
       }
     } catch (error) {
       if (controller.signal.aborted || error instanceof AuthenticationRequired) return;
@@ -3547,6 +3586,15 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const section = document.getElementById("workload-update-history");
     if (!section) return;
     const filters = updateHistoryFilters(state.route.params);
+    section.addEventListener("click", event => {
+      const button = event.target.closest("[data-history-details]");
+      if (!button) return;
+      const attempt = workloadUpdateHistory?.attempts.find(item => item.id === button.dataset.historyDetails);
+      if (attempt) {
+        button.focus({ preventScroll: true });
+        showUpdateHistoryDetails(attempt);
+      }
+    });
     const applyFilters = () => {
       writeUpdateHistoryRoute(filters);
       stopWorkloadUpdateHistoryRequest();
