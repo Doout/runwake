@@ -14,10 +14,61 @@ import (
 )
 
 var dockerContainerIDPattern = regexp.MustCompile(`^[a-f0-9]{12,64}$`)
+var fullDockerContainerIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 type dockerComposeRestartRequest struct {
 	Project        string `json:"project"`
 	TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
+}
+
+func (s *Server) handleDockerContainerStart(w http.ResponseWriter, r *http.Request) {
+	s.handleDockerContainerLifecycle(w, r, "start")
+}
+
+func (s *Server) handleDockerContainerStop(w http.ResponseWriter, r *http.Request) {
+	s.handleDockerContainerLifecycle(w, r, "stop")
+}
+
+func (s *Server) handleDockerContainerLifecycle(w http.ResponseWriter, r *http.Request, action string) {
+	controller, connection, ok := s.dockerController(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	lifecycle, ok := controller.(provider.DockerContainerLifecycle)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "Docker container lifecycle actions are not supported by this connection")
+		return
+	}
+	containerID := strings.ToLower(strings.TrimSpace(r.PathValue("container_id")))
+	if !fullDockerContainerIDPattern.MatchString(containerID) {
+		writeError(w, http.StatusBadRequest, "a full Docker container ID is required")
+		return
+	}
+	timeoutSeconds := 0
+	if action == "stop" {
+		var err error
+		timeoutSeconds, err = dockerActionTimeout(r.URL.Query().Get("timeout_seconds"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeoutSeconds+30)*time.Second)
+	defer cancel()
+	var err error
+	status := "started"
+	if action == "start" {
+		err = lifecycle.StartContainer(ctx, containerID)
+	} else {
+		err = lifecycle.StopContainer(ctx, containerID, timeoutSeconds)
+		status = "stopped"
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, action+" container: "+err.Error())
+		return
+	}
+	s.invalidateDockerRuntime(connection.ID)
+	writeJSON(w, http.StatusOK, map[string]string{"status": status})
 }
 
 func (s *Server) handleDockerContainerRestart(w http.ResponseWriter, r *http.Request) {
@@ -103,6 +154,11 @@ func (s *Server) handleDockerComposeRestart(w http.ResponseWriter, r *http.Reque
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeoutSeconds+45)*time.Second)
 	defer cancel()
+	release, ok := s.lockComposeProject(w, connection.ID, request.Project)
+	if !ok {
+		return
+	}
+	defer release()
 	restarted, err := controller.RestartComposeProject(ctx, request.Project, timeoutSeconds)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "restart Compose project: "+err.Error())

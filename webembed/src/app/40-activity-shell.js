@@ -52,6 +52,8 @@
       pod: params.get("pod") || "",
       container: params.get("container") || "",
       topology_project: params.get("topology_project") || "",
+      compose_logs: params.get("compose_logs") || "",
+      resources_return: resourceRelatedRoute(params.get("resources_return"), ["/resources"]),
       targets,
     };
     const view = targets.length > 1 ? "activity" : params.get("view") === "metrics" ? "metrics" : "activity";
@@ -61,7 +63,7 @@
     }
     const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
     const connection = state.connections.find(item => item.id === request.connection_id);
-    const title = targets.length > 1 ? `${targets.length} workloads` : workload?.name || request.name;
+    const title = request.compose_logs || (targets.length > 1 ? `${targets.length} workloads` : workload?.name || request.name);
     personal.addRecent(state.personal, { key: `activity:${JSON.stringify(targets)}`, label: title, detail: targets.length > 1 ? "Merged live logs" : `${connection?.name || request.connection_id} · ${request.namespace || request.kind}`, route: location.hash.replace(/^#/, "") });
     savePersonalState();
     const scopeEnabled = targets.length < 2 && supportsLogScope(request, connection);
@@ -167,6 +169,13 @@
         <div class="log-stage-grid">
           <div class="log-evidence">
             <div class="log-stream-state"><div class="log-stream-primary"><span id="stream-status" class="log-status" role="status" aria-live="polite" aria-atomic="true">Opening live stream…</span><label class="log-events-toggle" title="Include runtime events"><input id="stream-events" type="checkbox"> Events</label></div><div class="log-stream-meta"><span id="log-buffer-count">0 records</span><output id="log-position" class="log-position">0%</output></div></div>
+            <div id="event-log-window" class="event-log-window" hidden>
+              <div class="event-log-window-details">
+                <div><strong>Nearby logs</strong><time></time><span class="event-log-origin"></span></div>
+                <span id="event-log-window-summary" role="status"></span>
+              </div>
+              <button type="button" class="btn small" data-action="close-event-log-window">Back to stream</button>
+            </div>
             <div class="log-canvas">
               <div id="stream" class="stream" tabindex="0" aria-label="Live log records"><div class="stream-state">Waiting for records…</div></div>
               <div id="log-position-rail" class="log-position-rail" aria-hidden="true"><span id="log-position-thumb"></span><div id="log-match-markers"></div></div>
@@ -186,7 +195,7 @@
       </section>`;
     shell(`<section class="page activity-page ${view === "activity" ? "activity-page-live" : ""}">
       <header class="page-header activity-header">
-        <div><button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button><h1 id="activity-title" class="page-title activity-title">${html(title)}</h1><div id="activity-meta" class="activity-meta">${activityMetaHTML(request, connection, workload)}</div></div>
+        <div>${resourceBackLink() || composeLogsBackLink(request) || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}<h1 id="activity-title" class="page-title activity-title">${html(title)}</h1><div id="activity-meta" class="activity-meta">${activityMetaHTML(request, connection, workload)}</div></div>
         <div class="header-actions"><button type="button" class="btn" data-action="save-activity-view">Save view</button>${investigationsAvailable() ? activeInvestigation() ? `<button type="button" class="btn" data-nav="/investigations">${html(activeInvestigation().name)} · ${activeInvestigation().evidence.length}</button>` : `<button type="button" class="btn" data-action="new-investigation">Start investigation</button>` : ""}${view === "metrics" && investigationsAvailable() ? `<button type="button" class="btn primary" data-action="pin-latest-metric">Pin latest sample</button>` : ""}</div>
       </header>
       ${workloadViewTabs(request, view, workload)}
@@ -220,7 +229,7 @@
     const title = document.getElementById("activity-title");
     const meta = document.getElementById("activity-meta");
     const tabs = document.getElementById("workload-view-tabs");
-    if (title) title.textContent = request.targets?.length > 1 ? `${request.targets.length} workloads` : workload?.name || request.name;
+    if (title) title.textContent = request.compose_logs || (request.targets?.length > 1 ? `${request.targets.length} workloads` : workload?.name || request.name);
     if (meta) meta.innerHTML = activityMetaHTML(request, connection, workload);
     if (tabs) tabs.outerHTML = workloadViewTabs(request, paramsView(), workload);
     updateLogTargetOptions(null, logTargetProfile(request, workload));
@@ -234,12 +243,16 @@
     const encodedRequest = encodeURIComponent(JSON.stringify(request));
     const project = request.topology_project || composeProjectName(workload);
     const topologyRequest = project && String(request.kind || "").toLowerCase() === "container"
-      ? encodeURIComponent(JSON.stringify({ connection_id: request.connection_id, project, focus: workload?.name || request.name }))
+      ? encodeURIComponent(JSON.stringify({ connection_id: request.connection_id, project, focus: workload?.name || request.name, ...(request.resources_return ? { resources_return: request.resources_return } : {}) }))
       : "";
+    const connection = state.connections.find(item => item.id === request.connection_id);
+    const resourceRoute = String(request.kind || "").toLowerCase() === "container" && connection?.mode !== "agent" && !resourceReturnParams().resources_return
+      ? openResourceScope(request.connection_id, { workload: workload?.name || request.name }) : "";
     return `<nav id="workload-view-tabs" class="view-tabs" aria-label="Workload view">
       <button type="button" class="view-tab ${view === "activity" ? "active" : ""}" data-action="show-activity-view" data-request="${encodedRequest}">Logs</button>
       ${request.targets?.length > 1 ? "" : `<button type="button" class="view-tab ${view === "metrics" ? "active" : ""}" data-action="show-metrics-view" data-request="${encodedRequest}">Metrics</button>`}
       ${request.targets?.length > 1 ? "" : topologyRequest ? `<button type="button" class="view-tab ${view === "topology" ? "active" : ""}" data-action="show-topology-view" data-topology-request="${topologyRequest}">Topology</button>` : ""}
+      ${request.targets?.length > 1 || !resourceRoute ? "" : `<a class="view-tab" href="#${html(resourceRoute)}">Resources</a>`}
     </nav>`;
   }
 
@@ -294,6 +307,10 @@
     template?.addEventListener("input", debounce(updateCustomFormatter, 120));
     document.getElementById("stream-follow")?.addEventListener("change", event => {
       if (event.target.checked) {
+        if (state.stream?.eventLogPivot) {
+          closeEventLogWindow({ resume: true, restoreFocus: false });
+          return;
+        }
         scrollLogToLatest();
         setStreamStatus("Live · following latest", "info");
       } else {

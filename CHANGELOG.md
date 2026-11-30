@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Added start and graceful stop for managed Docker containers, with state-aware actions and richer runtime details.
+- Added previews and per-container results for start, stop, and restart of existing Compose project or service containers.
+- Added merged live activity for Compose project and service scopes.
+- Added **Nearby logs** navigation from runtime events into the current log buffer.
+- Added read-only Docker image, volume, and network inventory with observed container references.
+- Added opt-in automatic image updates through a scoped Watchtower worker per Docker host, with enrollment and worker state visible in Runwake.
+
 ## 0.1.0 — Initial release
 
 ### Added

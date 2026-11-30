@@ -1,0 +1,13 @@
+.watchtower-panel { margin: 0 0 16px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.watchtower-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+.watchtower-panel h2 { margin: 0; font-size: 16px; }
+.watchtower-panel h3 { margin: 16px 0 8px; font-size: 14px; }
+.watchtower-panel p { color: var(--muted); margin: 8px 0; line-height: 1.5; }
+.watchtower-panel code, .watchtower-panel small { overflow-wrap: anywhere; }
+.watchtower-workers, .watchtower-groups ul { list-style: none; margin: 0; padding: 0; }
+.watchtower-workers li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.watchtower-groups { margin: 12px 0; border-top: 1px solid var(--border); }
+.watchtower-groups details { border-bottom: 1px solid var(--border); }
+.watchtower-groups summary { cursor: pointer; padding: 9px 0; }
+.watchtower-groups summary span { color: var(--muted); margin-left: 6px; }
+.watchtower-groups li { padding: 4px 0 4px 18px; overflow-wrap: anywhere; }

@@ -5,7 +5,7 @@
         <span class="connection-edit-label">Docker permissions</span>
         ${renderFixedChoiceMenu("connection-access-mode", "access_mode", "Docker permissions", [
           { value: "read_only", label: "View only", description: "Inspect workloads without changing them." },
-          { value: "manage", label: "Manage containers", description: "Restart or delete containers and restart Compose projects." },
+          { value: "manage", label: "Manage containers", description: "Start, stop, restart, or delete containers and manage Compose projects." },
         ], connection.access_mode === "manage" ? "manage" : "read_only")}
         <span class="hint">Runwake enforces this choice. The Docker endpoint itself remains privileged.</span>
       </div>` : "";
@@ -60,53 +60,38 @@
     }
   }
 
-  function showRestartDockerContainerConfirmation(connectionID, containerID, name) {
+  function showDockerContainerLifecycleConfirmation(operation, connectionID, containerID, name) {
+    const actions = {
+      start: { label: "Start", mark: "▶", description: "Docker will start this container.", detail: "It will use its existing configuration." },
+      stop: { label: "Stop", mark: "■", description: "Docker will ask this container to shut down.", detail: "Docker will force it to stop if the grace period expires." },
+      restart: { label: "Restart", mark: "↻", description: "Docker will stop and start this container.", detail: "Traffic may be interrupted while the container restarts." },
+    };
+    const action = actions[operation];
+    const titleID = `${operation}-container-title`;
     closeTopologyContextMenu();
     showModal(`<div class="modal-header">
-        <div><h2 id="restart-container-title" class="modal-title">Restart container?</h2><p class="modal-copy">Docker will stop and start this container.</p></div>
+        <div><h2 id="${titleID}" class="modal-title">${action.label} container?</h2><p class="modal-copy">${action.description}</p></div>
         <button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close">×</button>
       </div>
       <div class="modal-body">
         <div class="runtime-action-confirmation">
-          <span class="runtime-action-mark" aria-hidden="true">↻</span>
-          <div><strong>${html(name)}</strong><p>Traffic may be interrupted while the container restarts. Its restart policy remains unchanged.</p></div>
+          <span class="runtime-action-mark" aria-hidden="true">${action.mark}</span>
+          <div><strong>${html(name)}</strong><p>${action.detail}</p></div>
         </div>
         <div id="docker-action-error" class="notice error remove-error" role="alert" hidden></div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn" data-action="close-modal" autofocus>Cancel</button>
-        <button type="button" class="btn primary" data-action="confirm-restart-docker-container" data-connection="${html(connectionID)}" data-container="${html(containerID)}" data-name="${html(name)}">Restart</button>
+        <button type="button" class="btn primary" data-action="confirm-${operation}-docker-container" data-connection="${html(connectionID)}" data-container="${html(containerID)}" data-name="${html(name)}">${action.label}</button>
       </div>`, "confirm-modal");
-    modalRoot.querySelector(".modal")?.setAttribute("aria-labelledby", "restart-container-title");
-    modalRoot.querySelector("[autofocus]")?.focus();
-  }
-
-  function showRestartComposeProjectConfirmation(connectionID, project) {
-    closeTopologyContextMenu();
-    const count = state.workloads.filter(item => item.connection_id === connectionID && composeProjectName(item) === project).length;
-    showModal(`<div class="modal-header">
-        <div><h2 id="restart-compose-title" class="modal-title">Restart Compose project?</h2><p class="modal-copy">Docker will restart every container currently in this project.</p></div>
-        <button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close">×</button>
-      </div>
-      <div class="modal-body">
-        <div class="runtime-action-confirmation">
-          <span class="runtime-action-mark" aria-hidden="true">↻</span>
-          <div><strong>${html(project)}</strong><p>${count ? `${count} observed container${count === 1 ? "" : "s"} will be restarted.` : "All matching containers reported by Docker will be restarted."} Service traffic may be interrupted.</p></div>
-        </div>
-        <div id="docker-action-error" class="notice error remove-error" role="alert" hidden></div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn" data-action="close-modal" autofocus>Cancel</button>
-        <button type="button" class="btn primary" data-action="confirm-restart-compose-project" data-connection="${html(connectionID)}" data-project="${html(project)}">Restart project</button>
-      </div>`, "confirm-modal");
-    modalRoot.querySelector(".modal")?.setAttribute("aria-labelledby", "restart-compose-title");
+    modalRoot.querySelector(".modal")?.setAttribute("aria-labelledby", titleID);
     modalRoot.querySelector("[autofocus]")?.focus();
   }
 
   function showDeleteDockerContainerConfirmation(connectionID, containerID, name) {
     closeTopologyContextMenu();
     showModal(`<div class="modal-header">
-        <div><h2 id="delete-container-title" class="modal-title">Delete container?</h2><p class="modal-copy">This force-removes the container and cannot be undone.</p></div>
+        <div><h2 id="delete-container-title" class="modal-title">Delete container?</h2><p class="modal-copy">Docker will force-remove the container and delete its anonymous volumes.</p></div>
         <button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close">×</button>
       </div>
       <div class="modal-body">
@@ -142,7 +127,7 @@
     const titleID = `${operation}-selected-containers-title`;
     closeTopologyContextMenu();
     showModal(`<div class="modal-header">
-        <div><h2 id="${titleID}" class="modal-title">${deleting ? "Delete" : "Restart"} ${count} container${count === 1 ? "" : "s"}?</h2><p class="modal-copy">${deleting ? "Docker will force-remove every selected container. This cannot be undone." : "Docker will stop and start every selected container."}</p></div>
+        <div><h2 id="${titleID}" class="modal-title">${deleting ? "Delete" : "Restart"} ${count} container${count === 1 ? "" : "s"}?</h2><p class="modal-copy">${deleting ? "Docker will force-remove the selected containers and delete their anonymous volumes." : "Docker will stop and start every selected container."}</p></div>
         <button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close">×</button>
       </div>
       <div class="modal-body">
@@ -237,7 +222,7 @@
       toast(options.successMessage(response));
       const route = routeInfo();
       if (route.path === "/workloads") {
-        refreshWorkloads([options.connectionID]);
+        refreshWorkloads([options.connectionID], { afterMutation: true });
       } else if (route.path === "/topology") {
         await refreshTopology({
           connection_id: route.params.get("connection_id") || "",

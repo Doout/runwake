@@ -14,6 +14,10 @@
     const container = document.getElementById("stream");
     if (!container || !state.stream) return;
     const stream = state.stream;
+    if (stream.eventLogPivot) {
+      renderEventLogWindow(stream, container, stream.renderedCount !== stream.records.length);
+      return;
+    }
     const filter = currentLogFilter();
     const signature = JSON.stringify([filter.needle, filter.mode, filter.level, filter.source, filter.httpPath, filter.httpMethod, filter.httpStatus, filter.before, filter.after, stream.profile.mode, stream.profile.pattern, stream.profile.template]);
     const active = logFilterActive(filter);
@@ -87,6 +91,7 @@
     }
     if (rebuild) refreshSelectedLogInspector();
     updateLogNavigationButtons();
+    restoreLogViewAfterEvent(stream, container);
     if (document.getElementById("stream-follow")?.checked) scrollLogToLatest();
     scheduleLogPositionUpdate();
   }
@@ -218,7 +223,7 @@
   function activityRecordDedupeKey(record) {
     // Sequence numbers identify one upstream stream only. A reconnect may
     // restart that stream and assign new sequences to the same tailed logs.
-    const content = [record.connection_id, record.workload, record.timestamp, record.type, record.level, record.source, record.pod, record.container, record.message];
+    const content = [record._sourceKey, record.connection_id, record.namespace, record.workload, record.timestamp, record.type, record.level, record.source, record.pod, record.container, record.runtime_uid, record.message];
     return content.some(value => value !== undefined && value !== null && value !== "")
       ? `c:${JSON.stringify(content)}`
       : `s:${record.sequence || ""}`;
@@ -241,6 +246,7 @@
     if (!previous || record.source !== "kubernetes-log" || previous.source !== record.source) return false;
     if (record.type !== "log" || previous.type !== "log") return false;
     if (record.timestamp !== previous.timestamp || record.pod !== previous.pod || record.container !== previous.container) return false;
+    if (record.runtime_uid !== previous.runtime_uid) return false;
     if (parseStructuredLog(record.message)) return false;
     if (Number(previous._lineCount || 1) >= 400 || String(previous.message || "").length + String(record.message || "").length > 512 * 1024) return false;
     previous.message = `${previous.message || ""}\n${record.message || ""}`;
@@ -275,7 +281,7 @@
     row.setAttribute("role", "group");
     const time = document.createElement("div");
     time.className = "stream-time";
-    const timestamp = structured?.timestamp || record.timestamp;
+    const timestamp = state.stream?.eventLogPivot ? record.timestamp : structured?.timestamp || record.timestamp;
     time.textContent = formatTime(timestamp);
     time.title = formatTime(timestamp, true);
     const type = document.createElement("div");
@@ -318,6 +324,7 @@
       source.textContent = origin;
       metadata.append(source);
     }
+    if (canPivotToEventLogs(record)) metadata.insertAdjacentHTML("beforeend", eventLogPivotButton(record, key));
     if (longEntry) {
       const toggle = document.createElement("button");
       toggle.className = "log-entry-toggle";
@@ -439,7 +446,7 @@
     const stream = state.stream;
     const target = document.getElementById("log-results");
     const summary = document.getElementById("log-results-summary");
-    if (!stream || !target || !summary || document.getElementById("log-inspector")?.hidden) return;
+    if (!stream || stream.eventLogPivot || !target || !summary || document.getElementById("log-inspector")?.hidden) return;
     const filter = currentLogFilter();
     const active = logFilterActive(filter);
     if (!active) {
@@ -563,7 +570,7 @@
     const railHeight = thumb.parentElement?.clientHeight || 0;
     const thumbTravel = Math.max(0, railHeight - (thumb.offsetHeight || 20));
     thumb.style.top = `${Math.round(bufferRatio * thumbTravel)}px`;
-    if (userScroll) {
+    if (userScroll && !stream.eventLogPivot) {
       const follow = document.getElementById("stream-follow");
       const distanceFromBottom = Math.max(0, range - container.scrollTop);
       if (follow && distanceFromBottom <= 16 && !follow.checked) {
@@ -660,6 +667,10 @@
   function moveLogJump(direction) {
     const stream = state.stream;
     if (!stream) return;
+    if (stream.eventLogPivot) {
+      if (direction < 0) closeEventLogWindow();
+      return;
+    }
     const next = stream.jumpIndex + direction;
     if (next < 0 || next >= stream.jumpHistory.length) return;
     const anchor = stream.jumpHistory[next];
@@ -681,8 +692,8 @@
     };
     setDisabled("previous-log-match", !stream?.matchIndexes.length);
     setDisabled("next-log-match", !stream?.matchIndexes.length);
-    setDisabled("log-jump-back", !stream || stream.jumpIndex <= 0);
-    setDisabled("log-jump-forward", !stream || stream.jumpIndex < 0 || stream.jumpIndex >= stream.jumpHistory.length - 1);
+    setDisabled("log-jump-back", !stream || (!stream.eventLogPivot && stream.jumpIndex <= 0));
+    setDisabled("log-jump-forward", !stream || Boolean(stream.eventLogPivot) || stream.jumpIndex < 0 || stream.jumpIndex >= stream.jumpHistory.length - 1);
   }
 
   function selectLogRecord(index) {
@@ -718,11 +729,13 @@
     const origin = displayLogOrigin(record);
     const correlations = personal.correlationIDs(record);
     const handoffs = availableHandoffs(record);
-    const focusActions = record.pod ? `<div class="log-record-focus">
+    const pivotAction = !stream.eventLogPivot ? eventLogPivotButton(record, key) : "";
+    const sourceActions = record.pod && !stream.eventLogPivot ? `
       <span>Focus the live stream</span>
       <button type="button" class="log-focus-choice" data-action="focus-log-pod" data-pod="${html(record.pod)}">Only this pod</button>
       ${record.container ? `<button type="button" class="log-focus-choice" data-action="focus-log-source" data-pod="${html(record.pod)}" data-container="${html(record.container)}">Only this source</button>` : ""}
-    </div>` : "";
+    ` : "";
+    const focusActions = pivotAction || sourceActions ? `<div class="log-record-focus">${pivotAction}${sourceActions}</div>` : "";
     target.innerHTML = `
       <div class="log-record-meta"><span>${html(formatTime(record.timestamp, true))}</span><span>${html(origin || record.type || "record")}</span></div>
       ${correlations.length ? `<div class="log-correlation"><span>Correlation</span>${correlations.map(item => `<code>${html(item.key)}=${html(item.value)}</code>`).join("")}</div>` : ""}

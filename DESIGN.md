@@ -244,7 +244,7 @@ Topology context menus use a compact node header with the same `P/S/C/N/V/H` mar
 
 ### Runtime Actions
 
-Docker connections expose a clear **Docker permissions** choice and default to **View only**. **Manage containers** is labeled in the connection registry before actions appear. Container restart/delete actions live in the fixed workload action column and the matching topology context menu; Compose restart is visible in the project header. Restart and deletion always open protected confirmation overlays that name the target, state the operational consequence, disable duplicate submission, and keep errors in the decision region. Destructive deletion uses failure red; restart remains a neutral or primary deliberate action.
+Docker connections expose a clear **Docker permissions** choice and default to **View only**. **Manage containers** is labeled in the connection registry before actions appear. The fixed workload action column and topology context menus present the container actions that apply to the observed state. Keep project and service actions in their Compose scope. Protected confirmation overlays name the target, state the operational consequence, disable duplicate submission, and keep errors in the decision region. Destructive deletion uses failure red. Restart remains a neutral or primary deliberate action.
 
 ### Navigation
 
@@ -253,6 +253,14 @@ The fixed left rail uses muted labels at rest, a tonal active surface, and restr
 ### Evidence Workbench
 
 The log workbench combines a stable command strip, a scrollable evidence canvas, a position rail, and a reversible result navigator. Search, format, and context operations never destroy or persist the underlying stream.
+
+**Nearby logs** opens an in-buffer time window from an eligible event. Show the event time and source, explain an unavailable window, and preserve the prior log view so the operator can return to it. Keep the connection and workload scope visible during the pivot.
+
+Open merged Compose logs from the project or service topology. Keep the underlying container source identifiable on each record. For large scopes, ask the operator which sources to open.
+
+### Docker Resources
+
+Use the same flat evidence surface for image, volume, and network inventories. Keep the Docker connection, resource type, and active filters visible. A resource detail shows observed container references and links to those workloads. Label partial inventories and unknown usage so absence of evidence remains visible.
 
 ### Large Inventories
 

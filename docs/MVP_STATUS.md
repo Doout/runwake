@@ -1,6 +1,6 @@
 # MVP boundary
 
-This first Runwake MVP is intentionally small. It is a live viewer, not a log platform.
+Runwake focuses on live workload visibility and explicitly enabled Docker operations.
 
 ## Implemented
 
@@ -30,17 +30,22 @@ This first Runwake MVP is intentionally small. It is a live viewer, not a log pl
 
 - direct Engine connections over Unix socket, SSH, plain HTTP/TCP, or TLS;
 - encrypted CA/client certificate/client key material;
-- container discovery and exact inspect state;
+- container discovery with observed state, health, exit code, OOM status, and start and finish times when available;
 - Compose topology across projects, services, containers, networks, ports, named volumes, and bind-mounted host paths;
+- merged logs from up to 12 selected containers in a Compose project or service, with runtime events available through the activity controls;
+- read-only images, volumes, and networks with observed references from running and stopped containers;
 - on-demand stdout/stderr logs and container lifecycle events;
 - current CPU, working-set memory, limits, network and block I/O, and process count from Docker stats;
-- read-only access by default, with an explicit per-connection opt-in for container restart, force-delete, and Compose-project restart;
+- read-only access by default, with an explicit per-connection opt-in for container start, stop, restart, and force-delete;
+- previewed start, stop, and restart of existing Compose project or service containers, with ordering from discovered in-scope dependencies;
+- optional per-host Watchtower worker with explicit container enrollment. The **Automatic updates** view shows observed configuration and lets a managed connection stop or start the worker;
 
 ### Runtime behavior
 
 - one shared upstream stream when multiple viewers open the same workload;
 - 500-record in-memory replay buffer per active stream;
 - explicit dropped-record notice for a slow browser;
+- nearby-log navigation from an eligible runtime event to buffered logs from the same source within two minutes on each side;
 - logs and activity records are not persisted;
 - overview metrics use an in-memory snapshot cache; selected-workload history exists only in the browser and is bounded to ten minutes or 600 samples;
 
@@ -56,7 +61,7 @@ This first Runwake MVP is intentionally small. It is a live viewer, not a log pl
 - durable log retention or full-text indexing;
 - durable metric retention, Prometheus-compatible storage, traces, alerts, or generated incident diagnoses;
 - multi-user identity, per-user authorization, or multi-tenancy;
-- Kubernetes workload mutation, workload editing or scaling, and Docker actions beyond container restart/delete and Compose-project restart;
+- Kubernetes workload mutation, Compose deployment or editing, and Docker image, volume, or network removal from the resource view;
 - private registry credential management;
 - remote agents;
 - native desktop release signing, notarization, and installers.
@@ -73,4 +78,4 @@ OpenShift, EKS, GKE, and AKS setup can derive fields from provider login command
 - Compose and Kubernetes YAML parsing;
 - local HTTP startup and API smoke test.
 
-Live integration against a real Kubernetes cluster, Docker daemon, cloud credential helper, and signed native Wails build requires those external targets and toolchains and is not claimed by this repository snapshot.
+Disposable Docker integration checks covered resource inventory, container lifecycle, and Compose plans. See [Verification](verification.md) for the tested scope. Live Kubernetes, cloud credential helpers, and native desktop signing require separate validation.

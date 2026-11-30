@@ -48,6 +48,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     workloadMetricsLoading: false,
     workloadMetricsLoaded: false,
     workloadBrowseMode: "auto",
+    watchtowerConnectionID: "",
     activityRenderID: 0,
     topologyRenderID: 0,
     topologyObserver: null,
@@ -217,6 +218,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         <div class="brand"><img class="brand-mark" src="/icon.svg" alt=""><span>Runwake</span></div>
         <nav class="nav" aria-label="Primary">
           ${navButton("workloads", "▦", "Workloads", active)}
+          ${navButton("resources", "⬡", "Resources", active)}
           ${investigationsAvailable() ? navButton("investigations", "◎", "Investigations", active) : ""}
           ${navButton("connections", "↔", "Connections", active)}
           ${navButton("settings", "⚙", "Settings", active)}
@@ -231,7 +233,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function navButton(name, symbol, label, active) {
-    return `<button type="button" class="nav-button ${name === active ? "active" : ""}" data-nav="/${name}">
+    return `<button type="button" class="nav-button ${name === active ? "active" : ""}" data-nav="/${name}" aria-label="${label}" ${name === active ? 'aria-current="page"' : ""}>
       <span class="nav-icon" aria-hidden="true">${symbol}</span><span class="nav-label">${label}</span>
     </button>`;
   }
@@ -346,12 +348,16 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     stopMetricStream();
     stopWorkloadStream();
     stopTopologyLayout();
+    stopResourceInventory();
     const route = routeInfo();
     const previousPath = state.route?.path;
+    if (previousPath === "/workloads" && route.path !== "/workloads") state.watchtowerConnectionID = "";
     state.route = route;
     if (previousPath && previousPath !== route.path) window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     try {
       if (!state.meta) await loadMeta();
+      if (state.route !== route) return;
+      if (route.path === "/resources") return await renderDockerResources(route.params);
       if (route.path === "/connections") return renderConnections();
       if (route.path === "/investigations") {
         if (!investigationsAvailable()) return navigate("/workloads");
@@ -368,6 +374,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function renderLogin() {
+    clearResourceInventory();
     stopActivityStream();
     stopWorkloadStream();
     app.className = "login-screen";
@@ -416,7 +423,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       for (const id of state.workloadObservedAt.keys()) {
         if (!available.has(id)) state.workloadObservedAt.delete(id);
       }
-      const uncachedConnections = state.connections
+      const discoveryConnections = state.watchtowerConnectionID
+        ? state.connections.filter(connection => connection.id === state.watchtowerConnectionID)
+        : state.connections;
+      const uncachedConnections = discoveryConnections
         .map(connection => connection.id)
         .filter(id => !state.workloadCachedConnections.has(id));
       if (uncachedConnections.length) await loadCachedWorkloads(uncachedConnections);
@@ -427,7 +437,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       throw error;
     }
     if (renderID !== state.workloadRenderID) return;
-    const missingConnections = state.connections
+    const discoveryConnections = state.watchtowerConnectionID
+      ? state.connections.filter(connection => connection.id === state.watchtowerConnectionID)
+      : state.connections;
+    const missingConnections = discoveryConnections
       .map(connection => connection.id)
       .filter(id => !state.workloadCachedConnections.has(id) || state.workloadPendingConnections.has(id));
     state.workloadRefreshing = missingConnections.length > 0;
@@ -440,14 +453,18 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
     if (missingConnections.length) {
       startWorkloadStream(renderID, true, missingConnections);
-    } else if (!state.metrics.size) {
-      loadWorkloadMetrics(renderID);
+    } else if (!state.metrics.size && discoveryConnections.length) {
+      loadWorkloadMetrics(renderID, state.watchtowerConnectionID ? [state.watchtowerConnectionID] : []);
     }
   }
 
-  function refreshWorkloads(connectionFilter = []) {
-    if (state.workloadRefreshing) return;
-    const connectionIDs = filterValues(connectionFilter);
+  function refreshWorkloads(connectionFilter = [], { afterMutation = false } = {}) {
+    if (state.workloadRefreshing && !afterMutation) return;
+    let connectionIDs = filterValues(connectionFilter);
+    if (state.workloadRefreshing && connectionIDs.length) {
+      const currentScope = filterValues(state.workloadRefreshScope);
+      connectionIDs = currentScope.length ? [...new Set([...currentScope, ...connectionIDs])] : [];
+    }
     const targetConnectionIDs = connectionIDs.length
       ? connectionIDs
       : state.connections.map(connection => connection.id);
@@ -488,6 +505,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           <div><h1 class="page-title">Workloads</h1></div>
           <div class="header-actions workload-header-actions">${state.connections.length ? `<button type="button" class="btn workload-header-action" data-action="save-workload-view" aria-label="Save workload view" title="Save workload view"><span class="workload-action-symbol" aria-hidden="true">☆</span><span class="workload-action-label">Save view</span></button>` : ""}<button type="button" id="refresh-workloads" class="btn workload-header-action" data-action="refresh-workloads" aria-label="${html(workloadRefreshTitle())}" title="${html(workloadRefreshTitle())}" ${state.workloadRefreshing ? "disabled" : ""}><span class="workload-action-symbol workload-refresh-symbol" aria-hidden="true">↻</span><span class="workload-action-label">${html(workloadRefreshLabel())}</span></button><button type="button" class="btn primary workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection"><span class="workload-action-symbol" aria-hidden="true">＋</span><span class="workload-action-label">Add connection</span></button></div>
         </header>
+        <div id="watchtower-panel">${watchtowerPanel()}</div>
         <div id="workload-errors">${workloadErrorNotice()}</div>
         <div id="metrics-availability">${metricsAvailability()}</div>
         ${state.connections.length ? `
@@ -767,6 +785,18 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       updateWorkloadWindow(true);
     }
     updateNamespaceOptions();
+    const watchtower = document.getElementById("watchtower-panel");
+    if (watchtower && state.watchtowerConnectionID) {
+      const openGroups = [...watchtower.querySelectorAll("details")].map(item => item.open);
+      const focused = watchtower.contains(document.activeElement) ? document.activeElement : null;
+      const focusAction = focused?.dataset.action;
+      const focusContainer = focused?.dataset.container;
+      const focusSummary = focused?.tagName === "SUMMARY" ? [...watchtower.querySelectorAll("summary")].indexOf(focused) : -1;
+      watchtower.innerHTML = watchtowerPanel();
+      watchtower.querySelectorAll("details").forEach((item, index) => { item.open = Boolean(openGroups[index]); });
+      if (focusSummary >= 0) watchtower.querySelectorAll("summary")[focusSummary]?.focus();
+      else if (focusAction) [...watchtower.querySelectorAll("[data-action]")].find(item => item.dataset.action === focusAction && item.dataset.container === focusContainer)?.focus();
+    }
     const errors = document.getElementById("workload-errors");
     if (errors) errors.innerHTML = workloadErrorNotice();
     const status = document.getElementById("workload-inventory-status");
@@ -1050,6 +1080,26 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return Boolean(connection && connection.mode === "direct" && connection.access_mode === "manage");
   }
 
+  function dockerContainerLifecycleAction(item) {
+    if (!/^[a-f0-9]{64}$/i.test(item.uid || "")) return "";
+    const runtimeState = item.docker?.state || String(item.state || "").split(" · ")[0];
+    if (runtimeState === "created" || runtimeState === "exited") return "start";
+    if (runtimeState === "running" || runtimeState === "restarting") return "stop";
+    return "";
+  }
+
+  function dockerWorkloadStateDetail(item) {
+    const runtime = item.docker;
+    if (!runtime) return "";
+    const stopped = ["exited", "dead", "restarting"].includes(runtime.state);
+    const detail = [];
+    if (runtime.oom_killed) detail.push("OOM killed");
+    if (stopped && Number.isInteger(runtime.exit_code)) detail.push(`Exit code ${runtime.exit_code}`);
+    if (stopped && runtime.finished_at) detail.push(`Finished ${relativeTime(runtime.finished_at)}`);
+    if (["running", "paused"].includes(runtime.state) && runtime.started_at) detail.push(`Started ${relativeTime(runtime.started_at)}`);
+    return detail.join(" · ");
+  }
+
   function workloadActionCell(item) {
     if (item.platform !== "docker") return `<td class="workload-action-cell"><span aria-hidden="true">—</span></td>`;
     if (!canManageDockerConnection(item.connection_id)) {
@@ -1059,12 +1109,14 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       return `<td class="workload-action-cell"><span class="workload-access-note unavailable" title="The Docker Engine did not return a container ID">Unavailable</span></td>`;
     }
     const menuID = `workload-actions-${item.connection_id}-${item.uid}`;
+    const lifecycleAction = dockerContainerLifecycleAction(item);
     return `<td class="workload-action-cell">
       <div class="connection-action-menu workload-action-menu">
         <button type="button" class="connection-menu-trigger" data-action="toggle-connection-menu" aria-label="Runtime actions for ${html(item.name)}" aria-haspopup="menu" aria-controls="${html(menuID)}" aria-expanded="false">
           <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.4"></circle><circle cx="10" cy="10" r="1.4"></circle><circle cx="16" cy="10" r="1.4"></circle></svg>
         </button>
         <div id="${html(menuID)}" class="connection-menu" role="menu" aria-label="${html(item.name)} runtime actions" hidden>
+          ${lifecycleAction ? `<button type="button" role="menuitem" data-action="${lifecycleAction}-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" data-name="${html(item.name)}">${lifecycleAction === "start" ? "Start" : "Stop"} container</button>` : ""}
           <button type="button" role="menuitem" data-action="restart-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" data-name="${html(item.name)}">Restart container</button>
           <div class="connection-menu-separator" role="separator"></div>
           <button type="button" class="danger" role="menuitem" data-action="delete-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" data-name="${html(item.name)}">Delete container</button>
@@ -1076,9 +1128,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   function workloadRow(item, rowIndex = -1) {
     const readiness = item.desired ? `${Number(item.ready || 0)}/${item.desired} ready` : "";
     const restarts = item.restarts ? `${item.restarts} restart${item.restarts === 1 ? "" : "s"}` : "";
-    const detail = [readiness, restarts].filter(Boolean).join(" · ") || "No replica details";
     const metric = state.metrics.get(metricKey(item));
     const docker = item.platform === "docker";
+    const runtimeDetail = docker ? dockerWorkloadStateDetail(item) : "";
+    const detail = [runtimeDetail || readiness, restarts].filter(Boolean).join(" · ") || "No replica details";
     const composeProject = docker ? composeProjectName(item) : "";
     const composeService = docker ? composeServiceName(item) : "";
     const encoded = encodeURIComponent(JSON.stringify({
@@ -1104,7 +1157,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       <td class="workload-select-cell"><label class="workload-select-control" title="Select ${html(item.name)}"><input type="checkbox" data-select-workload="${html(selectionKey)}" data-request="${encoded}" aria-label="Select ${html(item.name)}" ${state.selectedWorkloads.has(selectionKey) ? "checked" : ""}></label></td>
       <td><div class="cell-title">${html(item.name)}</div><div class="cell-subtitle">${html(item.kind || item.platform)}</div><div class="workload-mobile-location">${html(locationPrimary)} · ${html(locationSecondary)}</div></td>
       <td>${locationPrimaryHTML}<div class="location-route"><span>${html(locationType)}</span><span aria-hidden="true">·</span><span title="${html(locationSecondary)}">${html(locationSecondary)}</span></div></td>
-      <td><span class="status ${statusBucket(item)}">${html(item.state || "Unknown")}</span><div class="cell-subtitle">${html(detail)}</div></td>
+      <td><span class="status ${statusBucket(item)}">${html(item.state || "Unknown")}</span><div class="cell-subtitle" title="${html(detail)}">${html(detail)}</div></td>
       <td data-metric-cell="cpu">${metricCPUCell(metric)}</td>
       <td data-metric-cell="memory">${metricMemoryCell(metric)}</td>
       ${workloadActionCell(item)}
@@ -1295,6 +1348,12 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           ? filterInputValues(event.target.value)
           : event.target.value;
         state.workloadBrowseMode = "auto";
+        if (key === "connection" && state.watchtowerConnectionID &&
+            (filterValues(state.filters.connection).length !== 1 || !filterValues(state.filters.connection).includes(state.watchtowerConnectionID))) {
+          state.watchtowerConnectionID = "";
+          renderWorkloads();
+          return;
+        }
         updateWorkloadView(true);
       });
     });
@@ -1366,6 +1425,56 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
     updateWorkloadFilterDraftSummary(field);
   }
+  // Label-derived configuration only; registry availability and worker flags are not inspected.
+  function watchtowerClassification(workload, workers) {
+    const labels = workload.labels || {};
+    const enable = labels["com.centurylinklabs.watchtower.enable"];
+    const scope = labels["com.centurylinklabs.watchtower.scope"] || "";
+    if (enable === "false" || labels["com.docker.job.id"]) return "Excluded";
+    if (enable !== "true" || !scope) return "Unconfigured";
+    if (!workers.some(worker => worker.labels?.["com.centurylinklabs.watchtower.scope"] === scope)) return "Unconfigured";
+    if (workload.docker?.state && workload.docker.state !== "running") return "Excluded";
+    if (!workload.docker?.state) return "Unconfigured";
+    if (labels["com.centurylinklabs.watchtower.monitor-only"] === "true") return "Monitor only";
+    return "Enrolled";
+  }
+
+  function watchtowerWorkerState(worker) {
+    const runtime = worker.docker?.state || "";
+    if (runtime === "running") return "Running";
+    if (["created", "exited", "dead"].includes(runtime)) return "Stopped";
+    return "Unknown";
+  }
+
+  function watchtowerPanel() {
+    const connection = dockerConnection(state.watchtowerConnectionID);
+    if (!connection) return "";
+    const items = state.workloads.filter(item => item.connection_id === connection.id && item.platform === "docker");
+    const workers = items.filter(item => item.labels?.["io.runwake.update-worker"] === "true" && item.labels?.["com.centurylinklabs.watchtower.scope"]);
+    const targets = items.filter(item => !workers.includes(item));
+    const observed = state.workloadCachedConnections.has(connection.id);
+    const workerRows = workers.map(worker => {
+      const scope = worker.labels["com.centurylinklabs.watchtower.scope"];
+      const workerState = watchtowerWorkerState(worker);
+      const operation = workerState === "Running" ? "stop" : workerState === "Stopped" ? "start" : "";
+      const action = operation && canManageDockerConnection(connection.id) && /^[a-f0-9]{64}$/i.test(worker.uid || "")
+        ? `<button type="button" class="btn small" data-action="${operation}-docker-container" data-connection="${html(connection.id)}" data-container="${html(worker.uid)}" data-name="${html(worker.name)}">${operation === "stop" ? "Pause worker" : "Resume worker"}</button>` : "";
+      return `<li><span><strong>${html(worker.name)}</strong> · ${html(workerState)}<br><small>Scope: ${html(scope)}</small></span>${action}</li>`;
+    }).join("");
+    const groups = ["Enrolled", "Monitor only", "Excluded", "Unconfigured"].map(label => {
+      const matches = targets.filter(item => watchtowerClassification(item, workers) === label);
+      return `<details><summary>${label} <span>${matches.length}</span></summary>${matches.length ? `<ul>${matches.slice(0, 100).map(item => `<li>${html(item.name)}${item.labels?.["com.centurylinklabs.watchtower.scope"] ? ` <small>· ${html(item.labels["com.centurylinklabs.watchtower.scope"])}</small>` : ""}</li>`).join("")}</ul>${matches.length > 100 ? `<p>Showing 100 of ${matches.length}; use the workload list to inspect more.</p>` : ""}` : `<p>None observed.</p>`}</details>`;
+    }).join("");
+    return `<section class="watchtower-panel" aria-labelledby="watchtower-title"><div class="watchtower-heading"><div><h2 id="watchtower-title">Automatic updates · ${html(connection.name)}</h2><p>Watchtower configuration from the current workload inventory. Refresh to check the latest state.</p></div><button type="button" class="btn ghost small" data-action="close-watchtower">Close</button></div>
+      ${!observed ? `<p role="status">Inventory is not yet available for this connection.</p>` : ""}
+      ${state.workloadErrors[connection.id] ? `<p role="status">The latest refresh failed; displayed inventory may be stale.</p>` : ""}
+      <h3>Update workers</h3>${workers.length ? `<ul class="watchtower-workers">${workerRows}</ul>` : `<p>No scoped Runwake update worker observed on this connection.</p>`}
+      ${!canManageDockerConnection(connection.id) ? `<p>To pause or resume a worker here, enable Manage containers on this direct Docker connection.</p>` : ""}
+      <div class="watchtower-groups">${groups}</div>
+      <p>To enroll a container, set <code>com.centurylinklabs.watchtower.enable=true</code> and set <code>com.centurylinklabs.watchtower.scope</code> to the worker’s scope, then recreate the container. Set <code>com.centurylinklabs.watchtower.monitor-only=true</code> to monitor without updating, or <code>enable=false</code> to exclude it. Pause the worker to stop its update checks.</p>
+      <p>Use named volumes or bind mounts for persistent data. Watchtower attaches fresh anonymous volumes when it replaces a container.</p>
+      <p>Enrolled means matching labels and a running container; the worker may be stopped. Stopped containers and Docker jobs are excluded. These labels describe configuration, not update availability. Worker options and runtime conditions can affect behavior.</p></section>`;
+  }
 
   function renderTopology(params) {
     const renderID = ++state.topologyRenderID;
@@ -1396,13 +1505,14 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     shell(`<section class="page topology-page ${request.focus ? "topology-page-focused" : ""}">
       <header class="page-header topology-header">
         <div>
-          <button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>
+          ${resourceBackLink() || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}
           <h1 class="page-title activity-title">${html(request.focus || request.project)}</h1>
           <div class="activity-meta"><button type="button" class="activity-meta-link" data-action="filter-workloads-from-topology" data-connection="${html(request.connection_id)}" aria-label="Show workloads from ${html(connectionLabel)}">${html(connectionLabel)}</button>${request.focus ? `<span>${html(request.project)}</span>` : ""}<span>Docker Compose</span><span>${managed ? "Manage containers" : "View only"}</span></div>
         </div>
         <div class="topology-header-actions">
+          ${!request.focus && connection?.mode !== "agent" && !resourceReturnParams().resources_return ? `<a class="btn" href="#${html(openResourceScope(request.connection_id, { project: request.project }))}">Resources</a>` : ""}
           ${request.focus ? `<button type="button" class="btn ghost" data-action="show-full-topology" data-connection="${html(request.connection_id)}" data-project="${html(request.project)}">Full project</button>` : ""}
-          ${!request.focus && managed ? `<button type="button" class="btn" data-action="restart-compose-project" data-connection="${html(request.connection_id)}" data-project="${html(request.project)}">Restart project</button>` : ""}
+          ${!request.focus && model ? composeScopeButtons(request.connection_id, request.project) : ""}
           <button type="button" id="refresh-topology" class="btn" data-action="refresh-topology" data-connection="${html(request.connection_id)}" data-project="${html(request.project)}" data-focus="${html(request.focus)}" ${state.topologyRefreshing ? "disabled" : ""}>${state.topologyRefreshing ? "Refreshing…" : "Refresh"}</button>
         </div>
       </header>
@@ -1477,6 +1587,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       pod: "",
       container: "",
       topology_project: request.project,
+      ...resourceReturnParams(),
     };
   }
 
@@ -1688,6 +1799,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   function topologyFocusNode(workload, service, targetIDs, dependencyIDs) {
     const image = workload.images?.[0] || "";
     const ports = [...new Set([...service.ports.values()].map(formatDockerPort))];
+    const lifecycleAction = dockerContainerLifecycleAction(workload);
+    const runtimeDetail = dockerWorkloadStateDetail(workload);
     const activityRequest = encodeURIComponent(JSON.stringify({
       connection_id: workload.connection_id,
       kind: workload.kind,
@@ -1697,9 +1810,9 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       container: "",
       topology_project: composeProjectName(workload),
     }));
-    return `<article id="topology-focus" class="topology-node topology-focus-node" tabindex="0" data-topology-node data-topology-role="focus" data-topology-label="${html(workload.name)}" data-topology-connection="${html(workload.connection_id)}" data-topology-project="${html(composeProjectName(workload))}" data-topology-container="${html(workload.uid || "")}" data-topology-request="${activityRequest}" data-topology-openable="true" data-topology-targets="${html(targetIDs.join(" "))}" data-topology-dependencies="${html(dependencyIDs.join(" "))}" aria-label="${html(workload.name)} container. Double-click to open logs. Shift+F10 for actions.">
+    return `<article id="topology-focus" class="topology-node topology-focus-node" tabindex="0" data-topology-node data-topology-role="focus" data-topology-label="${html(workload.name)}" data-topology-connection="${html(workload.connection_id)}" data-topology-project="${html(composeProjectName(workload))}" data-topology-container="${html(workload.uid || "")}" data-topology-lifecycle-action="${html(lifecycleAction)}" data-topology-request="${activityRequest}" data-topology-openable="true" data-topology-targets="${html(targetIDs.join(" "))}" data-topology-dependencies="${html(dependencyIDs.join(" "))}" aria-label="${html(workload.name)} container. Double-click to open logs. Shift+F10 for actions.">
       <div class="topology-node-heading"><span class="topology-node-mark">C</span><div><strong>${html(workload.name)}</strong><small>${html(service.name)}</small></div><span class="status ${statusBucket(workload)}">${html(workload.state || "Unknown")}</span>${topologyNodeToggle(workload.name, true)}</div>
-      ${topologyNodeDetails(`${image ? `<div class="topology-image" title="${html(image)}">${html(image)}</div>` : ""}${ports.length ? `<div class="topology-inline-facts"><strong>Ports</strong>${ports.map(port => `<code>${html(port)}</code>`).join("")}</div>` : ""}`, true)}
+      ${topologyNodeDetails(`${image ? `<div class="topology-image" title="${html(image)}">${html(image)}</div>` : ""}${runtimeDetail ? `<div class="topology-inline-facts"><span>${html(runtimeDetail)}</span></div>` : ""}${ports.length ? `<div class="topology-inline-facts"><strong>Ports</strong>${ports.map(port => `<code>${html(port)}</code>`).join("")}</div>` : ""}`, true)}
     </article>`;
   }
 
@@ -1731,7 +1844,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const dependencies = [...service.dependencies].sort();
     return `<article id="${html(service.nodeID)}" class="topology-node topology-service-node" tabindex="0" data-topology-node data-topology-role="service" data-topology-label="${html(service.name)}" data-topology-connection="${html(workloads[0]?.connection_id || "")}" data-topology-project="${html(workloads[0] ? composeProjectName(workloads[0]) : "")}" data-topology-focus="${html(workload?.name || "")}" data-topology-openable="true" data-topology-targets="${html(service.targetIDs.join(" "))}" data-topology-dependencies="${html(service.dependencyIDs.join(" "))}" aria-label="${html(service.name)} service with ${workloads.length} container${workloads.length === 1 ? "" : "s"}. Double-click to ${workload ? "open its connected view" : "show its containers"}. Shift+F10 for actions.">
       <div class="topology-node-heading"><span class="topology-node-mark">S</span><div><strong>${html(service.name)}</strong><small>${workloads.length} container${workloads.length === 1 ? "" : "s"}</small></div><span class="topology-state ${bucket}">${good}/${workloads.length}</span>${topologyNodeToggle(service.name)}</div>
-      ${topologyNodeDetails(`${images.length ? `<div class="topology-image" title="${html(images.join(", "))}">${html(images.join(", "))}</div>` : ""}
+      ${topologyNodeDetails(`<div class="compose-service-actions">${composeScopeButtons(workloads[0].connection_id, composeProjectName(workloads[0]), service.name)}</div>${images.length ? `<div class="topology-image" title="${html(images.join(", "))}">${html(images.join(", "))}</div>` : ""}
       <div class="topology-container-list">${workloads.map(workload => {
         const encoded = encodeURIComponent(JSON.stringify({ connection_id: workload.connection_id, kind: workload.kind, namespace: workload.namespace || "", name: workload.name, topology_project: composeProjectName(workload) }));
         return `<button type="button" class="topology-container-link" data-workload="${encoded}"><span class="topology-container-state ${statusBucket(workload)}" aria-hidden="true"></span><span>${html(workload.name)}</span><span>${html(workload.state || "Unknown")}</span><span aria-hidden="true">→</span></button>`;
@@ -1845,7 +1958,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const focus = node.dataset.topologyFocus || "";
     if (role === "project") {
       if (routeInfo().params.get("focus")) {
-        navigate(`/topology?${new URLSearchParams({ connection_id: connection, project }).toString()}`);
+        navigate(`/topology?${new URLSearchParams({ connection_id: connection, project, ...resourceReturnParams() }).toString()}`);
       } else {
         setAllTopologyNodes(true);
       }
@@ -1853,11 +1966,11 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
     if (role === "focus" && node.dataset.topologyRequest) {
       const request = JSON.parse(decodeURIComponent(node.dataset.topologyRequest));
-      navigate(`/activity?${new URLSearchParams(request).toString()}`);
+      navigate(`/activity?${new URLSearchParams({ ...request, ...resourceReturnParams() }).toString()}`);
       return;
     }
     if (focus && connection && project) {
-      navigate(`/topology?${new URLSearchParams({ connection_id: connection, project, focus }).toString()}`);
+      navigate(`/topology?${new URLSearchParams({ connection_id: connection, project, focus, ...resourceReturnParams() }).toString()}`);
       return;
     }
     if (node.querySelector(":scope > .topology-node-details")) toggleTopologyNode(node, true);
@@ -1874,6 +1987,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       containers: '<rect x="2.5" y="3" width="11" height="4" rx="1"/><rect x="2.5" y="9" width="11" height="4" rx="1"/><path d="M5 5h.01M5 11h.01"/>',
       attachments: '<path d="M6.4 9.6 4.8 11.2a2.1 2.1 0 0 1-3-3l2.5-2.5a2.1 2.1 0 0 1 3 0M9.6 6.4l1.6-1.6a2.1 2.1 0 0 1 3 3l-2.5 2.5a2.1 2.1 0 0 1-3 0M5.8 10.2l4.4-4.4"/>',
       copy: '<rect x="5.5" y="5.5" width="7" height="7" rx="1.3"/><path d="M10.5 5.5V4.2a1.7 1.7 0 0 0-1.7-1.7H4.2a1.7 1.7 0 0 0-1.7 1.7v4.6a1.7 1.7 0 0 0 1.7 1.7h1.3"/>',
+      start: '<path d="m5 3.5 7 4.5-7 4.5z"/>',
+      stop: '<rect x="4" y="4" width="8" height="8" rx="1"/>',
       restart: '<path d="M12.8 5.4V2.7l-1.7 1.7A5.3 5.3 0 1 0 13 9.8"/><path d="M12.8 2.7h-2.7"/>',
       delete: '<path d="M3.5 4.5h9M6 4.5V3h4v1.5M5 6.5l.5 6h5l.5-6"/>',
     };
@@ -1928,19 +2043,24 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         actions.push(topologyContextAction("set-all-topology-nodes", hasCollapsed ? "Expand all details" : "Collapse all details", { expanded: hasCollapsed }, hasCollapsed ? "expand" : "collapse"));
       }
       actions.push(topologyContextAction("filter-topology-node-workloads", "Show project workloads", { connection, search: project }, "workloads"));
-      if (managed) actions.push(topologyContextAction("restart-compose-project", "Restart project", { connection, project }, "restart"));
+      actions.push(topologyContextAction("compose-logs", "Project logs", { connection, project }, "logs"));
+      if (managed) actions.push(topologyContextAction("compose-preview", "Manage project", { connection, project }, "restart"));
     } else if (role === "focus") {
       actions.push(topologyContextAction("open-topology-logs", "Open logs", { request: node.dataset.topologyRequest || "" }, "logs"));
       actions.push(topologyContextAction("open-topology-project", "Open project topology", { connection, project }, "topology"));
       actions.push(topologyContextAction("filter-topology-node-workloads", "Show in workloads", { connection, search: label }, "workloads"));
       if (managed && containerID) {
+        const lifecycleAction = node.dataset.topologyLifecycleAction;
         actions.push(`<div class="topology-context-separator" role="separator"></div>`);
+        if (lifecycleAction) actions.push(topologyContextAction(`${lifecycleAction}-docker-container`, lifecycleAction === "start" ? "Start container" : "Stop container", { connection, container: containerID, name: label }, lifecycleAction));
         actions.push(topologyContextAction("restart-docker-container", "Restart container", { connection, container: containerID, name: label }, "restart"));
         actions.push(topologyContextAction("delete-docker-container", "Delete container", { connection, container: containerID, name: label }, "delete"));
       }
     } else if (role === "service" || role === "dependency") {
       if (focus) actions.push(topologyContextAction("open-topology-connected", "Open connected view", { connection, project, focus }, "connected"));
       if (details) actions.push(topologyContextAction("toggle-topology-context-node", expanded ? "Collapse details" : "Show containers", { node: node.id }, expanded ? "collapse" : "containers"));
+      actions.push(topologyContextAction("compose-logs", "Service logs", { connection, project, service: label }, "logs"));
+      if (managed) actions.push(topologyContextAction("compose-preview", "Manage service", { connection, project, service: label }, "restart"));
       actions.push(topologyContextAction("filter-topology-node-workloads", "Show service workloads", { connection, search: label }, "workloads"));
     } else if (details) {
       actions.push(topologyContextAction("toggle-topology-context-node", expanded ? "Hide attachments" : "Show attached containers", { node: node.id }, expanded ? "collapse" : "attachments"));
@@ -2076,6 +2196,334 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     if (state.topologyDrawFrame) cancelAnimationFrame(state.topologyDrawFrame);
     state.topologyDrawFrame = 0;
   }
+  const resourceKinds = {
+    images: { label: "Images", item: "image", metadata: "Size" },
+    volumes: { label: "Volumes", item: "volume", metadata: "Driver" },
+    networks: { label: "Networks", item: "network", metadata: "Driver" },
+  };
+  const resourceUsage = { referenced: "Referenced", unused: "Unused", unknown: "Unknown" };
+  const resourcePageSize = 60;
+  const resourceRefreshAge = 30_000;
+  const dockerResources = { connection: "", inventory: null, fetchedAt: 0, controller: null, focus: null };
+
+  function resourcesRoute(params = {}) {
+    const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value)).toString();
+    return query ? `/resources?${query}` : "/resources";
+  }
+
+  function resourceRouteState(params) {
+    const kind = params.get("kind");
+    const usage = params.get("usage");
+    const page = Number(params.get("page"));
+    return {
+      connection_id: (params.get("connection_id") || "").slice(0, 128),
+      kind: Object.hasOwn(resourceKinds, kind) ? kind : "images",
+      q: (params.get("q") || "").slice(0, 200),
+      usage: Object.hasOwn(resourceUsage, usage) ? usage : "",
+      project: (params.get("project") || "").slice(0, 512),
+      workload: (params.get("workload") || "").slice(0, 512),
+      resource: (params.get("resource") || "").slice(0, 512),
+      page: Number.isSafeInteger(page) && page > 1 ? Math.min(page, 100) : "",
+      from: resourceRelatedRoute(params.get("from"), ["/activity", "/topology"]),
+    };
+  }
+
+  function resourceRelatedRoute(value, allowed) {
+    if (!value || value.length > 6000) return "";
+    return allowed.includes(value.split("?", 1)[0]) ? value : "";
+  }
+
+  function resourceReturnParams() {
+    const returnTo = resourceRelatedRoute(routeInfo().params.get("resources_return"), ["/resources"]);
+    return returnTo ? { resources_return: returnTo } : {};
+  }
+
+  function resourceBackLink() {
+    const { resources_return: returnTo } = resourceReturnParams();
+    return returnTo ? `<a class="btn ghost small activity-back" href="#${html(returnTo)}">← Resources</a>` : "";
+  }
+
+  function openResourceScope(connectionID, context) {
+    if (!connectionID) return "";
+    return resourcesRoute({ connection_id: connectionID, ...context, from: location.hash.slice(1) });
+  }
+
+  function resourceConnections() {
+    return state.connections.filter(item => item.kind === "docker" && item.mode === "direct");
+  }
+
+  function stopResourceInventory() {
+    dockerResources.controller?.abort();
+    dockerResources.controller = null;
+  }
+
+  function clearResourceInventory() {
+    stopResourceInventory();
+    dockerResources.connection = "";
+    dockerResources.inventory = null;
+    dockerResources.fetchedAt = 0;
+    dockerResources.focus = null;
+  }
+
+  async function renderDockerResources(params) {
+    const route = state.route;
+    const selection = resourceRouteState(params);
+    if (!state.connections.length) {
+      loadingPage("resources", "Resources");
+      try {
+        await loadConnections();
+      } catch (error) {
+        if (route !== state.route || error instanceof AuthenticationRequired) return;
+        shell(`<section class="page resources-page"><header class="page-header resources-header"><h1 class="page-title">Resources</h1></header><div class="notice error" role="alert">${html(error.message)}</div><button type="button" class="btn" data-nav="${html(resourcesRoute(selection))}">Retry</button></section>`, "resources");
+        return;
+      }
+      if (route !== state.route) return;
+    }
+    const connections = resourceConnections();
+    if (!selection.connection_id && connections.length) {
+      selection.connection_id = connections[0].id;
+      history.replaceState(history.state, "", `#${resourcesRoute(selection)}`);
+    }
+    const connection = connections.find(item => item.id === selection.connection_id);
+    shell(`<section class="page resources-page">
+      <header class="page-header resources-header">
+        <div>
+          ${selection.from ? `<a class="btn ghost small activity-back" href="#${html(selection.from)}">← ${navigation.parseRoute(selection.from).path === "/topology" ? "Compose topology" : "Workload"}</a>` : ""}
+          <h1 class="page-title">Resources</h1>
+          <p class="page-subtitle">Images, volumes, and networks on a Docker connection.</p>
+        </div>
+        ${connection ? `<div class="header-actions"><button type="button" class="btn" data-action="refresh-docker-resources">Refresh</button></div>` : ""}
+      </header>
+      ${connections.length ? resourceConnectionControl(connections, selection.connection_id) : ""}
+      ${connection ? `
+        <nav class="view-tabs resource-kind-tabs" aria-label="Resource type">${Object.entries(resourceKinds).map(([kind, item]) => `<a class="view-tab ${kind === selection.kind ? "active" : ""}" ${kind === selection.kind ? 'aria-current="page"' : ""} href="#${html(resourcesRoute({ ...selection, kind, resource: "", page: "" }))}">${item.label}</a>`).join("")}</nav>
+        <div class="resource-filter-bar">
+          <label class="resource-search"><span class="sr-only">Search ${resourceKinds[selection.kind].label.toLowerCase()}</span><input id="resource-search" class="field" type="search" placeholder="Search ${resourceKinds[selection.kind].label.toLowerCase()}…" autocomplete="off" maxlength="200" value="${html(selection.q)}"></label>
+          ${resourceUsageControl(selection.usage)}
+          ${selection.project || selection.workload ? `<a class="resource-scope" title="Clear resource scope" href="#${html(resourcesRoute({ ...selection, workload: "", project: "", resource: "", page: "" }))}"><span>${html(selection.workload || selection.project)}</span><span aria-hidden="true">×</span><span class="sr-only">Clear resource scope</span></a>` : ""}
+        </div>
+        <div id="resource-results"></div>` : `<div class="resource-empty"><h2>${connections.length ? "Docker connection unavailable" : "No direct Docker connections"}</h2><p>${connections.length ? "Choose a Docker connection to view its resources." : "Add a Docker connection from Connections to view its images, volumes, and networks."}</p>${connections.length ? "" : '<a class="btn" href="#/connections">Open connections</a>'}</div>`}
+      </section>`, "resources");
+    bindResourceFilters(selection);
+    if (!connection) return;
+    if (dockerResources.connection === selection.connection_id && dockerResources.inventory) {
+      drawResourceResults(selection);
+      if (Date.now() - dockerResources.fetchedAt < resourceRefreshAge) return;
+    }
+    await fetchResourceInventory(selection);
+  }
+
+  function resourceConnectionControl(connections, selected) {
+    return resourcePicker("resource-connection", "Docker connection", "Choose a Docker connection", connections.map(item => [item.id, item.name]), selected, true);
+  }
+
+  function resourceUsageControl(selected) {
+    return resourcePicker("resource-usage", "Container reference usage", "Any usage", [["all", "Any usage"], ...Object.entries(resourceUsage)], selected || "all");
+  }
+
+  function resourcePicker(id, label, placeholder, options, selected, showLabel = false) {
+    const selectedLabel = options.find(([value]) => value === selected)?.[1] || "";
+    return `<ui-combobox id="${id}" class="resource-picker" auto-highlight="always" default-value="${html(selectedLabel ? selected : "")}">
+      ${showLabel ? `<span class="resource-picker-label">${label}</span>` : ""}
+      <div class="resource-picker-field">
+        <ui-combobox-input><input class="field" aria-label="${label}" placeholder="${placeholder}" value="${html(selectedLabel)}" autocomplete="off"></ui-combobox-input>
+        <ui-combobox-trigger><button type="button" aria-label="Show ${label.toLowerCase()} options"><span aria-hidden="true"></span></button></ui-combobox-trigger>
+      </div>
+      <ui-combobox-content class="resource-picker-popup" align="start" side-offset="5" hidden>
+        <ui-combobox-empty>No options found</ui-combobox-empty>
+        <ui-combobox-list>${options.map(([value, name]) => `<ui-combobox-item value="${html(value)}" label="${html(name)}"><span>${html(name)}</span><ui-combobox-item-indicator aria-hidden="true">✓</ui-combobox-item-indicator></ui-combobox-item>`).join("")}</ui-combobox-list>
+      </ui-combobox-content>
+    </ui-combobox>`;
+  }
+
+  function bindResourceFilters(selection) {
+    document.getElementById("resource-connection")?.addEventListener("valuechange", ({ detail }) => {
+      if (!detail.value || detail.value === selection.connection_id) return;
+      const current = resourceRouteState(routeInfo().params);
+      navigate(resourcesRoute({ ...current, connection_id: detail.value, workload: "", project: "", resource: "", page: "", from: "" }));
+    });
+    document.getElementById("resource-search")?.addEventListener("input", ({ target }) => {
+      replaceResourceFilters({ q: target.value, resource: "" });
+    });
+    document.getElementById("resource-usage")?.addEventListener("valuechange", ({ detail }) => {
+      if (!detail.value) return;
+      replaceResourceFilters({ usage: detail.value === "all" ? "" : detail.value, resource: "" });
+    });
+    document.getElementById("resource-results")?.addEventListener("click", event => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const link = event.target.closest("[data-resource-focus]");
+      if (!link) return;
+      const { resourceFocus: id } = link.dataset;
+      dockerResources.focus = id;
+      if (link.hash === location.hash) focusResourceResult();
+    });
+  }
+
+  function focusResourceResult() {
+    const id = dockerResources.focus;
+    if (!id) return;
+    dockerResources.focus = null;
+    (document.getElementById(id) || document.getElementById("resource-search"))?.focus();
+  }
+
+  function resourceSize(bytes) {
+    return bytes === 0 ? "0 B" : formatBytes(bytes);
+  }
+
+  function replaceResourceFilters(changes) {
+    const selection = { ...resourceRouteState(routeInfo().params), page: "", ...changes };
+    history.replaceState(history.state, "", `#${resourcesRoute(selection)}`);
+    if (dockerResources.inventory && dockerResources.connection === selection.connection_id) drawResourceResults(selection);
+  }
+
+  async function fetchResourceInventory(selection) {
+    const results = document.getElementById("resource-results");
+    const button = document.querySelector('[data-action="refresh-docker-resources"]');
+    stopResourceInventory();
+    const controller = new AbortController();
+    dockerResources.controller = controller;
+    const retained = dockerResources.connection === selection.connection_id && dockerResources.inventory;
+    results?.setAttribute("aria-busy", "true");
+    if (!retained && results) results.innerHTML = '<div class="loading" role="status">Reading Docker resources…</div>';
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Refreshing…";
+    }
+    try {
+      const response = await api(`/api/v1/connections/${encodeURIComponent(selection.connection_id)}/docker/resources`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      dockerResources.connection = selection.connection_id;
+      dockerResources.inventory = response;
+      dockerResources.fetchedAt = Date.now();
+      drawResourceResults(resourceRouteState(routeInfo().params));
+    } catch (error) {
+      if (controller.signal.aborted || error instanceof AuthenticationRequired || !results) return;
+      const message = retained ? `Refresh failed. Showing the last inventory. ${error.message}` : error.message;
+      if (retained) drawResourceResults(resourceRouteState(routeInfo().params), message);
+      else results.innerHTML = `<div class="notice error" role="alert">${html(message)}</div>`;
+    } finally {
+      if (dockerResources.controller === controller) dockerResources.controller = null;
+      if (button?.isConnected) {
+        button.disabled = false;
+        button.textContent = "Refresh";
+      }
+      results?.removeAttribute("aria-busy");
+    }
+  }
+
+  function resourceInScope(item, selection) {
+    const references = item.references || [];
+    if (selection.workload) return references.some(ref => ref.name === selection.workload);
+    if (!selection.project) return true;
+    return item.compose_project === selection.project || references.some(ref => ref.compose_project === selection.project);
+  }
+
+  function resourceMatches(item, selection) {
+    if (selection.usage && selection.usage !== item.usage) return false;
+    if (!resourceInScope(item, selection)) return false;
+    const query = selection.q.trim().toLowerCase();
+    if (!query) return true;
+    return [item.id, item.name, item.driver, item.scope, item.compose_project, item.compose_name, ...(item.tags || [])]
+      .some(value => value?.toLowerCase().includes(query));
+  }
+
+  function drawResourceResults(selection, error = "") {
+    const target = document.getElementById("resource-results");
+    if (!target) return;
+    const inventory = dockerResources.inventory;
+    const collection = inventory[selection.kind];
+    const items = collection.items || [];
+    const matched = items.filter(item => resourceMatches(item, selection));
+    const pages = Math.max(1, Math.ceil(matched.length / resourcePageSize));
+    const page = Math.min(selection.page || 1, pages);
+    const start = (page - 1) * resourcePageSize;
+    const pageItems = matched.slice(start, start + resourcePageSize);
+    const selected = items.find(item => item.id === selection.resource);
+    const limitedScope = (selection.workload || selection.project) && items.some(item => item.reference_count > (item.references || []).length);
+    const warning = collection.status === "partial"
+      ? "Inventory is incomplete. Usage and reference counts may be incomplete."
+      : limitedScope ? "Some container references are omitted, so this scope may miss matches." : "";
+    const available = collection.status !== "unavailable";
+    const type = resourceKinds[selection.kind];
+    target.innerHTML = `
+      ${error ? `<div class="notice error" role="alert">${html(error)}</div>` : ""}
+      ${warning ? `<div class="notice warning" role="status">${html(warning)}</div>` : ""}
+      <div class="resource-result-summary">
+        <span role="status">${available ? `${matched.length.toLocaleString()}${matched.length === items.length ? "" : ` of ${items.length.toLocaleString()}`} ${matched.length === 1 ? type.item : type.label.toLowerCase()}` : `${type.label} unavailable`}</span>
+        <time datetime="${html(inventory.observed_at)}">Read ${html(formatTime(inventory.observed_at))}</time>
+      </div>
+      <div class="resource-content ${selected ? "resource-content-selected" : ""}">
+        ${available ? resourceTable(pageItems, selection, type, collection.status === "partial") : `<div class="resource-empty"><h2>${type.label} unavailable</h2><p>Docker did not return the ${type.item} list. Refresh to try again.</p></div>`}
+        ${selected ? resourceDetail(selected, selection, type, collection.status === "partial", pageItems.indexOf(selected)) : selection.resource && available ? '<p class="notice info">This resource is no longer in the current inventory.</p>' : ""}
+      </div>
+      ${pages > 1 ? resourcePagination(selection, page, pages) : ""}`;
+    focusResourceResult();
+  }
+
+  function resourceTable(items, selection, type, partial) {
+    if (!items.length) {
+      const filtered = selection.q || selection.usage || selection.project || selection.workload;
+      return `<div class="resource-empty"><h2>${filtered ? `No matching ${type.label.toLowerCase()}` : `No ${type.label.toLowerCase()} returned`}</h2>${filtered ? `<a class="btn" href="#${html(resourcesRoute({ connection_id: selection.connection_id, kind: selection.kind, from: selection.from }))}">Clear filters</a>` : ""}</div>`;
+    }
+    return `<div class="resource-table-wrap"><table class="data-table resource-table">
+      <thead><tr><th scope="col" aria-label="${type.item} name">Name</th><th scope="col">Usage</th><th scope="col">${type.metadata}</th></tr></thead>
+      <tbody>${items.map((item, index) => {
+        const active = item.id === selection.resource;
+        const id = item.id.startsWith("sha256:") ? item.id.slice(7, 19) : item.id.slice(0, 12);
+        const subtitle = selection.kind === "images" || selection.kind === "networks" ? id : item.compose_project;
+        const value = selection.kind === "images" ? (item.size_bytes == null ? "—" : resourceSize(item.size_bytes)) : item.driver || "—";
+        return `<tr class="${active ? "resource-row-selected" : ""}">
+          <th scope="row"><a id="resource-row-${index}" class="resource-name" data-resource-focus="resource-detail-title" href="#${html(resourcesRoute({ ...selection, resource: item.id }))}" ${active ? 'aria-current="true"' : ""}>${html(item.name)}</a>${subtitle ? `<small>${html(subtitle)}</small>` : ""}</th>
+          <td><span class="resource-usage-state ${html(item.usage)}">${html(resourceUsage[item.usage] || "Unknown")}</span>${item.reference_count ? `<small>${partial ? "≥ " : ""}${item.reference_count.toLocaleString()} ${item.reference_count === 1 ? "container" : "containers"}</small>` : ""}</td>
+          <td>${html(value)}</td>
+        </tr>`;
+      }).join("")}</tbody></table></div>`;
+  }
+
+  function resourceDetail(item, selection, type, partial, rowIndex) {
+    const resourcePath = resourcesRoute(selection);
+    const references = item.references || [];
+    const projectLink = project => `/topology?${new URLSearchParams({ connection_id: selection.connection_id, project, resources_return: resourcePath })}`;
+    const facts = [
+      ["ID", item.id === item.name ? "" : item.id, "mono"],
+      ["Driver", item.driver, ""],
+      ["Scope", item.scope, ""],
+      ["Size", item.size_bytes == null ? "" : resourceSize(item.size_bytes), ""],
+      ["Created", item.created_at ? formatTime(item.created_at, true) : "", ""],
+      ["Compose name", item.compose_name, ""],
+    ];
+    return `<aside class="resource-detail" aria-labelledby="resource-detail-title">
+      <header>
+        <div><div class="resource-detail-kind">${type.item}</div><h2 id="resource-detail-title" tabindex="-1">${html(item.name)}</h2></div>
+        <a class="btn ghost small" data-resource-focus="${rowIndex >= 0 ? `resource-row-${rowIndex}` : "resource-search"}" href="#${html(resourcesRoute({ ...selection, resource: "" }))}" aria-label="Close resource details">Close</a>
+      </header>
+      ${facts.some(([, value]) => value) ? `<dl>${facts.filter(([, value]) => value).map(([label, value, format]) => `<div><dt>${label}</dt><dd class="${format}">${html(value)}</dd></div>`).join("")}</dl>` : ""}
+      ${item.tags?.length > 1 ? `<section><h3>Tags</h3><ul class="resource-tags">${item.tags.map(tag => `<li><code>${html(tag)}</code></li>`).join("")}</ul></section>` : ""}
+      ${item.compose_project ? `<section><h3>Compose project</h3><a href="#${html(projectLink(item.compose_project))}">${html(item.compose_project)}</a></section>` : ""}
+      <section>
+        <h3>Container references${item.reference_count ? ` <span>${partial ? "≥ " : ""}${item.reference_count.toLocaleString()}</span>` : ""}</h3>
+        ${references.length ? `<ul class="resource-references">${references.map(ref => {
+          const activityPath = `/activity?${new URLSearchParams({ connection_id: selection.connection_id, kind: "Container", name: ref.name, topology_project: ref.compose_project || "", resources_return: resourcePath })}`;
+          return `<li><div><a href="#${html(activityPath)}">${html(ref.name)}</a>${ref.state ? `<span class="resource-ref-state">${html(ref.state)}</span>` : ""}</div>
+            ${ref.compose_project ? `<a class="resource-ref-project" href="#${html(projectLink(ref.compose_project))}">${html([ref.compose_project, ref.compose_service].filter(Boolean).join(" / "))}</a>` : ""}</li>`;
+        }).join("")}</ul>` : `<p>${item.usage === "unused" ? "No containers on this connection reference this resource." : "Container references could not be verified."}</p>`}
+        ${item.reference_count > references.length ? `<p>Showing ${references.length} of ${item.reference_count.toLocaleString()} observed references.</p>` : ""}
+      </section>
+    </aside>`;
+  }
+
+  function resourcePagination(selection, page, pages) {
+    const link = (number, title) => `<a class="btn small" href="#${html(resourcesRoute({ ...selection, page: number === 1 ? "" : number, resource: "" }))}">${title}</a>`;
+    return `<nav class="resource-pagination" aria-label="Resource pages"><span>Page ${page} of ${pages}</span><div>${page > 1 ? link(page - 1, "Previous") : ""}${page < pages ? link(page + 1, "Next") : ""}</div></nav>`;
+  }
+
+  registerActionHandler("docker resources", ["refresh-docker-resources"], async action => {
+    switch (action) {
+      case "refresh-docker-resources":
+        await fetchResourceInventory(resourceRouteState(routeInfo().params));
+        break;
+    }
+  });
 
   async function renderConnections() {
     loadingPage("connections", "Connections");
@@ -2163,6 +2611,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           </button>
           <div id="${html(menuID)}" class="connection-menu" role="menu" aria-label="${html(item.name)} actions" hidden>
             <button type="button" role="menuitem" data-action="edit-connection" data-id="${html(item.id)}">Edit</button>
+            ${item.kind === "docker" ? `<button type="button" role="menuitem" data-action="view-watchtower" data-id="${html(item.id)}">Automatic updates</button>` : ""}
             <button type="button" role="menuitem" data-action="view-connection-workloads" data-id="${html(item.id)}">View workloads</button>
             <button type="button" role="menuitem" data-action="test-connection" data-id="${html(item.id)}">Test</button>
             <div class="connection-menu-separator" role="separator"></div>
@@ -2565,6 +3014,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       pod: params.get("pod") || "",
       container: params.get("container") || "",
       topology_project: params.get("topology_project") || "",
+      compose_logs: params.get("compose_logs") || "",
+      resources_return: resourceRelatedRoute(params.get("resources_return"), ["/resources"]),
       targets,
     };
     const view = targets.length > 1 ? "activity" : params.get("view") === "metrics" ? "metrics" : "activity";
@@ -2574,7 +3025,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
     const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
     const connection = state.connections.find(item => item.id === request.connection_id);
-    const title = targets.length > 1 ? `${targets.length} workloads` : workload?.name || request.name;
+    const title = request.compose_logs || (targets.length > 1 ? `${targets.length} workloads` : workload?.name || request.name);
     personal.addRecent(state.personal, { key: `activity:${JSON.stringify(targets)}`, label: title, detail: targets.length > 1 ? "Merged live logs" : `${connection?.name || request.connection_id} · ${request.namespace || request.kind}`, route: location.hash.replace(/^#/, "") });
     savePersonalState();
     const scopeEnabled = targets.length < 2 && supportsLogScope(request, connection);
@@ -2680,6 +3131,13 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         <div class="log-stage-grid">
           <div class="log-evidence">
             <div class="log-stream-state"><div class="log-stream-primary"><span id="stream-status" class="log-status" role="status" aria-live="polite" aria-atomic="true">Opening live stream…</span><label class="log-events-toggle" title="Include runtime events"><input id="stream-events" type="checkbox"> Events</label></div><div class="log-stream-meta"><span id="log-buffer-count">0 records</span><output id="log-position" class="log-position">0%</output></div></div>
+            <div id="event-log-window" class="event-log-window" hidden>
+              <div class="event-log-window-details">
+                <div><strong>Nearby logs</strong><time></time><span class="event-log-origin"></span></div>
+                <span id="event-log-window-summary" role="status"></span>
+              </div>
+              <button type="button" class="btn small" data-action="close-event-log-window">Back to stream</button>
+            </div>
             <div class="log-canvas">
               <div id="stream" class="stream" tabindex="0" aria-label="Live log records"><div class="stream-state">Waiting for records…</div></div>
               <div id="log-position-rail" class="log-position-rail" aria-hidden="true"><span id="log-position-thumb"></span><div id="log-match-markers"></div></div>
@@ -2699,7 +3157,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       </section>`;
     shell(`<section class="page activity-page ${view === "activity" ? "activity-page-live" : ""}">
       <header class="page-header activity-header">
-        <div><button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button><h1 id="activity-title" class="page-title activity-title">${html(title)}</h1><div id="activity-meta" class="activity-meta">${activityMetaHTML(request, connection, workload)}</div></div>
+        <div>${resourceBackLink() || composeLogsBackLink(request) || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}<h1 id="activity-title" class="page-title activity-title">${html(title)}</h1><div id="activity-meta" class="activity-meta">${activityMetaHTML(request, connection, workload)}</div></div>
         <div class="header-actions"><button type="button" class="btn" data-action="save-activity-view">Save view</button>${investigationsAvailable() ? activeInvestigation() ? `<button type="button" class="btn" data-nav="/investigations">${html(activeInvestigation().name)} · ${activeInvestigation().evidence.length}</button>` : `<button type="button" class="btn" data-action="new-investigation">Start investigation</button>` : ""}${view === "metrics" && investigationsAvailable() ? `<button type="button" class="btn primary" data-action="pin-latest-metric">Pin latest sample</button>` : ""}</div>
       </header>
       ${workloadViewTabs(request, view, workload)}
@@ -2733,7 +3191,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const title = document.getElementById("activity-title");
     const meta = document.getElementById("activity-meta");
     const tabs = document.getElementById("workload-view-tabs");
-    if (title) title.textContent = request.targets?.length > 1 ? `${request.targets.length} workloads` : workload?.name || request.name;
+    if (title) title.textContent = request.compose_logs || (request.targets?.length > 1 ? `${request.targets.length} workloads` : workload?.name || request.name);
     if (meta) meta.innerHTML = activityMetaHTML(request, connection, workload);
     if (tabs) tabs.outerHTML = workloadViewTabs(request, paramsView(), workload);
     updateLogTargetOptions(null, logTargetProfile(request, workload));
@@ -2747,12 +3205,16 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const encodedRequest = encodeURIComponent(JSON.stringify(request));
     const project = request.topology_project || composeProjectName(workload);
     const topologyRequest = project && String(request.kind || "").toLowerCase() === "container"
-      ? encodeURIComponent(JSON.stringify({ connection_id: request.connection_id, project, focus: workload?.name || request.name }))
+      ? encodeURIComponent(JSON.stringify({ connection_id: request.connection_id, project, focus: workload?.name || request.name, ...(request.resources_return ? { resources_return: request.resources_return } : {}) }))
       : "";
+    const connection = state.connections.find(item => item.id === request.connection_id);
+    const resourceRoute = String(request.kind || "").toLowerCase() === "container" && connection?.mode !== "agent" && !resourceReturnParams().resources_return
+      ? openResourceScope(request.connection_id, { workload: workload?.name || request.name }) : "";
     return `<nav id="workload-view-tabs" class="view-tabs" aria-label="Workload view">
       <button type="button" class="view-tab ${view === "activity" ? "active" : ""}" data-action="show-activity-view" data-request="${encodedRequest}">Logs</button>
       ${request.targets?.length > 1 ? "" : `<button type="button" class="view-tab ${view === "metrics" ? "active" : ""}" data-action="show-metrics-view" data-request="${encodedRequest}">Metrics</button>`}
       ${request.targets?.length > 1 ? "" : topologyRequest ? `<button type="button" class="view-tab ${view === "topology" ? "active" : ""}" data-action="show-topology-view" data-topology-request="${topologyRequest}">Topology</button>` : ""}
+      ${request.targets?.length > 1 || !resourceRoute ? "" : `<a class="view-tab" href="#${html(resourceRoute)}">Resources</a>`}
     </nav>`;
   }
 
@@ -2807,6 +3269,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     template?.addEventListener("input", debounce(updateCustomFormatter, 120));
     document.getElementById("stream-follow")?.addEventListener("change", event => {
       if (event.target.checked) {
+        if (state.stream?.eventLogPivot) {
+          closeEventLogWindow({ resume: true, restoreFocus: false });
+          return;
+        }
         scrollLogToLatest();
         setStreamStatus("Live · following latest", "info");
       } else {
@@ -3119,6 +3585,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     setStreamStatus(`Opening ${pod || "all pods"} · ${container || "all containers"}…`, "info");
   }
   function startActivityStream(request, retainedRecords = [], options = {}) {
+    closeEventLogWindow({ restoreFocus: false });
     stopActivityStream();
     const events = document.getElementById("stream-events")?.checked === true;
     const previous = document.getElementById("stream-previous")?.checked !== false;
@@ -3164,7 +3631,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
     updateLogSourceOptions();
     updateLogTargetOptions(null, targetProfile);
-    if (retained.length) scheduleActivityRender(true);
+    scheduleActivityRender(true);
     if (Number.isFinite(options.scrollTop)) requestAnimationFrame(() => {
       const container = document.getElementById("stream");
       const follow = document.getElementById("stream-follow");
@@ -3444,6 +3911,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const container = document.getElementById("stream");
     if (!container || !state.stream) return;
     const stream = state.stream;
+    if (stream.eventLogPivot) {
+      renderEventLogWindow(stream, container, stream.renderedCount !== stream.records.length);
+      return;
+    }
     const filter = currentLogFilter();
     const signature = JSON.stringify([filter.needle, filter.mode, filter.level, filter.source, filter.httpPath, filter.httpMethod, filter.httpStatus, filter.before, filter.after, stream.profile.mode, stream.profile.pattern, stream.profile.template]);
     const active = logFilterActive(filter);
@@ -3517,6 +3988,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
     if (rebuild) refreshSelectedLogInspector();
     updateLogNavigationButtons();
+    restoreLogViewAfterEvent(stream, container);
     if (document.getElementById("stream-follow")?.checked) scrollLogToLatest();
     scheduleLogPositionUpdate();
   }
@@ -3648,7 +4120,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   function activityRecordDedupeKey(record) {
     // Sequence numbers identify one upstream stream only. A reconnect may
     // restart that stream and assign new sequences to the same tailed logs.
-    const content = [record.connection_id, record.workload, record.timestamp, record.type, record.level, record.source, record.pod, record.container, record.message];
+    const content = [record._sourceKey, record.connection_id, record.namespace, record.workload, record.timestamp, record.type, record.level, record.source, record.pod, record.container, record.runtime_uid, record.message];
     return content.some(value => value !== undefined && value !== null && value !== "")
       ? `c:${JSON.stringify(content)}`
       : `s:${record.sequence || ""}`;
@@ -3671,6 +4143,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     if (!previous || record.source !== "kubernetes-log" || previous.source !== record.source) return false;
     if (record.type !== "log" || previous.type !== "log") return false;
     if (record.timestamp !== previous.timestamp || record.pod !== previous.pod || record.container !== previous.container) return false;
+    if (record.runtime_uid !== previous.runtime_uid) return false;
     if (parseStructuredLog(record.message)) return false;
     if (Number(previous._lineCount || 1) >= 400 || String(previous.message || "").length + String(record.message || "").length > 512 * 1024) return false;
     previous.message = `${previous.message || ""}\n${record.message || ""}`;
@@ -3705,7 +4178,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     row.setAttribute("role", "group");
     const time = document.createElement("div");
     time.className = "stream-time";
-    const timestamp = structured?.timestamp || record.timestamp;
+    const timestamp = state.stream?.eventLogPivot ? record.timestamp : structured?.timestamp || record.timestamp;
     time.textContent = formatTime(timestamp);
     time.title = formatTime(timestamp, true);
     const type = document.createElement("div");
@@ -3748,6 +4221,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       source.textContent = origin;
       metadata.append(source);
     }
+    if (canPivotToEventLogs(record)) metadata.insertAdjacentHTML("beforeend", eventLogPivotButton(record, key));
     if (longEntry) {
       const toggle = document.createElement("button");
       toggle.className = "log-entry-toggle";
@@ -3869,7 +4343,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const stream = state.stream;
     const target = document.getElementById("log-results");
     const summary = document.getElementById("log-results-summary");
-    if (!stream || !target || !summary || document.getElementById("log-inspector")?.hidden) return;
+    if (!stream || stream.eventLogPivot || !target || !summary || document.getElementById("log-inspector")?.hidden) return;
     const filter = currentLogFilter();
     const active = logFilterActive(filter);
     if (!active) {
@@ -3993,7 +4467,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const railHeight = thumb.parentElement?.clientHeight || 0;
     const thumbTravel = Math.max(0, railHeight - (thumb.offsetHeight || 20));
     thumb.style.top = `${Math.round(bufferRatio * thumbTravel)}px`;
-    if (userScroll) {
+    if (userScroll && !stream.eventLogPivot) {
       const follow = document.getElementById("stream-follow");
       const distanceFromBottom = Math.max(0, range - container.scrollTop);
       if (follow && distanceFromBottom <= 16 && !follow.checked) {
@@ -4090,6 +4564,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   function moveLogJump(direction) {
     const stream = state.stream;
     if (!stream) return;
+    if (stream.eventLogPivot) {
+      if (direction < 0) closeEventLogWindow();
+      return;
+    }
     const next = stream.jumpIndex + direction;
     if (next < 0 || next >= stream.jumpHistory.length) return;
     const anchor = stream.jumpHistory[next];
@@ -4111,8 +4589,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     };
     setDisabled("previous-log-match", !stream?.matchIndexes.length);
     setDisabled("next-log-match", !stream?.matchIndexes.length);
-    setDisabled("log-jump-back", !stream || stream.jumpIndex <= 0);
-    setDisabled("log-jump-forward", !stream || stream.jumpIndex < 0 || stream.jumpIndex >= stream.jumpHistory.length - 1);
+    setDisabled("log-jump-back", !stream || (!stream.eventLogPivot && stream.jumpIndex <= 0));
+    setDisabled("log-jump-forward", !stream || Boolean(stream.eventLogPivot) || stream.jumpIndex < 0 || stream.jumpIndex >= stream.jumpHistory.length - 1);
   }
 
   function selectLogRecord(index) {
@@ -4148,11 +4626,13 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const origin = displayLogOrigin(record);
     const correlations = personal.correlationIDs(record);
     const handoffs = availableHandoffs(record);
-    const focusActions = record.pod ? `<div class="log-record-focus">
+    const pivotAction = !stream.eventLogPivot ? eventLogPivotButton(record, key) : "";
+    const sourceActions = record.pod && !stream.eventLogPivot ? `
       <span>Focus the live stream</span>
       <button type="button" class="log-focus-choice" data-action="focus-log-pod" data-pod="${html(record.pod)}">Only this pod</button>
       ${record.container ? `<button type="button" class="log-focus-choice" data-action="focus-log-source" data-pod="${html(record.pod)}" data-container="${html(record.container)}">Only this source</button>` : ""}
-    </div>` : "";
+    ` : "";
+    const focusActions = pivotAction || sourceActions ? `<div class="log-record-focus">${pivotAction}${sourceActions}</div>` : "";
     target.innerHTML = `
       <div class="log-record-meta"><span>${html(formatTime(record.timestamp, true))}</span><span>${html(origin || record.type || "record")}</span></div>
       ${correlations.length ? `<div class="log-correlation"><span>Correlation</span>${correlations.map(item => `<code>${html(item.key)}=${html(item.value)}</code>`).join("")}</div>` : ""}
@@ -4545,6 +5025,186 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return String(record?.type || "").toLowerCase() === "event"
       || /(?:^|-)event$/.test(String(record?.source || "").toLowerCase());
   }
+  const eventLogWindowMinutes = 2;
+  const eventLogRecordsPerSide = 100;
+
+  function canPivotToEventLogs(record) {
+    if (record?.source === "kubernetes-event" && !record.pod) return false;
+    return isRuntimeEventRecord(record) || (record?.source === "kubernetes-pod" && record.type === "state"
+      && ["Pod phase changed", "Container restart count changed", "Container state changed"].includes(record.message));
+  }
+
+  function eventLogWindow(records, event) {
+    const timestamp = eventLogTimestamp(event.timestamp);
+    if (!Number.isFinite(timestamp)) {
+      return { indexes: [], nearest: -1, status: "timestamp-unavailable" };
+    }
+    const radius = eventLogWindowMinutes * 60 * 1000;
+    const hasDockerIdentity = event.source === "docker-event" && event.runtime_uid;
+    const before = [];
+    const after = [];
+    let earliest = Infinity;
+    let latest = -Infinity;
+    if (event._sourceKey) records.forEach((record, index) => {
+      if (record.type !== "log" || record._sourceKey !== event._sourceKey) return;
+      if (event.runtime_uid && record.runtime_uid !== event.runtime_uid) return;
+      if (event.pod && record.pod !== event.pod) return;
+      if (!hasDockerIdentity && event.container && record.container !== event.container) return;
+      const time = eventLogTimestamp(record.timestamp);
+      if (!Number.isFinite(time)) return;
+      earliest = Math.min(earliest, time);
+      latest = Math.max(latest, time);
+      if (Math.abs(time - timestamp) <= radius) (time <= timestamp ? before : after).push({ index, time });
+    });
+    const inOrder = (a, b) => a.time - b.time || a.index - b.index;
+    before.sort(inOrder);
+    after.sort(inOrder);
+    const previous = before.at(-1);
+    const next = after[0];
+    const indexes = [...before.slice(-eventLogRecordsPerSide), ...after.slice(0, eventLogRecordsPerSide)].map(item => item.index);
+    if (indexes.length) {
+      const nearest = previous && (!next || timestamp - previous.time <= next.time - timestamp) ? previous : next;
+      return { indexes, nearest: nearest.index, status: "available" };
+    }
+    const status = earliest === Infinity ? "no-source-logs"
+      : timestamp + radius < earliest || timestamp - radius > latest ? "window-unavailable" : "no-window-logs";
+    return { indexes, nearest: -1, status };
+  }
+
+  function eventLogTimestamp(timestamp) {
+    return String(timestamp || "").startsWith("0001-01-01") ? NaN : Date.parse(timestamp);
+  }
+
+  function eventLogPivotButton(record, key) {
+    return canPivotToEventLogs(record)
+      ? `<button type="button" class="log-focus-choice" data-action="show-event-log-window" data-key="${html(key)}">Nearby logs</button>`
+      : "";
+  }
+
+  function openEventLogWindow(key, invoker) {
+    const stream = state.stream;
+    if (stream?.eventLogPivot) return;
+    const event = stream?.records.find((record, index) => activityRecordKey(record, index) === key);
+    const container = document.getElementById("stream");
+    const follow = document.getElementById("stream-follow");
+    if (!canPivotToEventLogs(event) || !container || !follow) return;
+    stream.eventLogPivot = {
+      event,
+      key,
+      inspectorInvoker: Boolean(invoker.closest("#log-inspector")),
+      selectedKey: stream.selectedKey,
+      follow: follow.checked,
+      lastRecord: stream.records.at(-1),
+      scrollTop: container.scrollTop,
+      anchor: eventLogViewportAnchor(container),
+      positioned: false,
+    };
+    follow.checked = false;
+    document.getElementById("stream-search").disabled = true;
+    document.querySelector('[data-action="toggle-log-filters"]').disabled = true;
+    setLogToolPanel("filters", false);
+    const header = document.getElementById("event-log-window");
+    const timestamp = header.querySelector("time");
+    const hasTimestamp = Number.isFinite(eventLogTimestamp(event.timestamp));
+    timestamp.textContent = hasTimestamp ? formatTime(event.timestamp, true) : "Timestamp unavailable";
+    timestamp.dateTime = hasTimestamp ? event.timestamp : "";
+    timestamp.title = event.timestamp || "";
+    const origin = [event.workload, event.pod, event.container, event.fields?.reason || event.fields?.action].filter(Boolean);
+    header.querySelector(".event-log-origin").textContent = [...new Set(origin)].join(" · ");
+    document.getElementById("log-inspector").classList.add("event-log-focused");
+    container.setAttribute("aria-describedby", "event-log-window-summary");
+    header.hidden = false;
+    header.querySelector("button").focus();
+    scheduleActivityRender(true);
+  }
+
+  function closeEventLogWindow({ resume = false, restoreFocus = true } = {}) {
+    const stream = state.stream;
+    const pivot = stream?.eventLogPivot;
+    if (!pivot) return;
+    stream.eventLogPivot = null;
+    stream.selectedKey = pivot.selectedKey;
+    stream.eventLogReturn = { ...pivot, restoreFocus, resume };
+    document.getElementById("event-log-window").hidden = true;
+    document.getElementById("log-inspector").classList.remove("event-log-focused");
+    document.getElementById("stream").removeAttribute("aria-describedby");
+    document.getElementById("stream-search").disabled = false;
+    document.querySelector('[data-action="toggle-log-filters"]').disabled = false;
+    document.getElementById("stream-follow").checked = resume || (pivot.follow && pivot.lastRecord === stream.records.at(-1));
+    scheduleActivityRender(true);
+  }
+
+  function eventLogViewportAnchor(container) {
+    const top = container.getBoundingClientRect().top;
+    for (const row of container.querySelectorAll(".stream-row")) {
+      const bounds = row.getBoundingClientRect();
+      if (bounds.bottom > top) return { key: row.dataset.key, offset: bounds.top - top };
+    }
+    return null;
+  }
+
+  function restoreEventLogViewport(container, anchor) {
+    if (!anchor) return false;
+    const row = container.querySelector(`.stream-row[data-key="${CSS.escape(anchor.key)}"]`);
+    if (!row) return false;
+    container.scrollTop += row.getBoundingClientRect().top - container.getBoundingClientRect().top - anchor.offset;
+    return true;
+  }
+
+  function restoreLogViewAfterEvent(stream, container) {
+    const returning = stream.eventLogReturn;
+    if (!returning) return;
+    stream.eventLogReturn = null;
+    if (!document.getElementById("stream-follow").checked && !restoreEventLogViewport(container, returning.anchor)) {
+      container.scrollTop = returning.scrollTop;
+      if (returning.anchor) toast("The prior position has left the live buffer.");
+    }
+    if (returning.restoreFocus) {
+      const inspector = document.getElementById("log-inspector");
+      const returnRoot = returning.inspectorInvoker && !inspector?.hidden ? document.getElementById("log-record-detail") : container;
+      const invoker = !returning.resume && returnRoot?.querySelector(`[data-action="show-event-log-window"][data-key="${CSS.escape(returning.key)}"]`);
+      (invoker || container).focus({ preventScroll: true });
+    }
+  }
+
+  function renderEventLogWindow(stream, container, recalculate) {
+    const pivot = stream.eventLogPivot;
+    if (!recalculate && !stream.fullRender) return;
+    const { indexes, nearest, status } = eventLogWindow(stream.records, pivot.event);
+    const message = {
+      "timestamp-unavailable": "This event has no runtime timestamp.",
+      "no-source-logs": "No timestamped logs from this source are buffered.",
+      "window-unavailable": "This event window is outside the buffered logs for this source.",
+      "no-window-logs": `No matching logs are buffered within ${eventLogWindowMinutes} minutes of this event.`,
+      "available": `Showing nearest ${logBufferSummary(stream.records, indexes)} within ±${eventLogWindowMinutes} min`,
+    }[status];
+    const summary = document.getElementById("event-log-window-summary");
+    if (summary.textContent !== message) summary.textContent = message;
+    const anchor = eventLogViewportAnchor(container);
+    const focused = document.activeElement?.closest(".stream-row[data-key]");
+    if (indexes.length) {
+      const fragment = document.createDocumentFragment();
+      for (const index of indexes) fragment.append(activityRow(stream.records[index], index, false));
+      container.replaceChildren(fragment);
+      if (!pivot.positioned || !restoreEventLogViewport(container, anchor)) {
+        const row = container.querySelector(`.stream-row[data-index="${nearest}"]`);
+        if (row) container.scrollTop += row.getBoundingClientRect().top - container.getBoundingClientRect().top - (container.clientHeight - row.offsetHeight) / 2;
+        pivot.positioned = true;
+      }
+      if (focused) container.querySelector(`.stream-row[data-key="${CSS.escape(focused.dataset.key)}"]`)?.focus({ preventScroll: true });
+    } else {
+      container.replaceChildren();
+      pivot.positioned = false;
+    }
+    stream.matchIndexes = [];
+    stream.visibleIndexes = indexes;
+    stream.renderedCount = stream.records.length;
+    stream.fullRender = false;
+    renderLogMatchMarkers();
+    updateLogNavigationButtons();
+    refreshSelectedLogInspector();
+    scheduleLogPositionUpdate();
+  }
   function showAddConnection(kind = "kubernetes") {
     if (kind === "agent" && !remoteAgentsAvailable()) {
       toast("Remote agents are coming soon");
@@ -4687,7 +5347,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         <legend>Docker permissions</legend>
         <div class="runtime-permission-options">
           <label class="choice"><input type="radio" name="access_mode" value="read_only" checked><span><span class="choice-title">View only</span><span class="choice-copy">Inspect containers, logs, events, and metrics without changing workloads.</span></span></label>
-          <label class="choice"><input type="radio" name="access_mode" value="manage"><span><span class="choice-title">Manage containers</span><span class="choice-copy">Restart or delete containers, and restart Compose projects.</span></span></label>
+          <label class="choice"><input type="radio" name="access_mode" value="manage"><span><span class="choice-title">Manage containers</span><span class="choice-copy">Start, stop, restart, or delete containers and manage Compose workloads.</span></span></label>
         </div>
         <p class="runtime-permission-note">Runwake enforces this choice in its interface and API. The Docker endpoint itself remains privileged.</p>
       </fieldset>
@@ -6066,6 +6726,7 @@ current-context: runwake-openshift
     ] : [];
     const base = [
       { id: "workloads", label: "Open workloads", detail: "Navigation", run: () => navigate("/workloads") },
+      { id: "resources", label: "Open resources", detail: "Navigation", run: () => navigate("/resources") },
       ...investigationCommands,
       { id: "connections", label: "Open connections", detail: "Navigation", run: () => navigate("/connections") },
       { id: "settings", label: "Open settings", detail: "Navigation", run: () => navigate("/settings") },
@@ -6150,20 +6811,32 @@ current-context: runwake-openshift
   }
 
   function showModal(content, className = "") {
-    if (!modalRoot.querySelector('[role="dialog"]')) modalReturnFocus = document.activeElement;
-    modalRoot.innerHTML = `<div class="modal-backdrop" data-action="backdrop"><section class="modal ${className}" role="dialog" aria-modal="true" tabindex="-1">${content}</section></div>`;
-    const dialog = modalRoot.querySelector('[role="dialog"]');
+    if (!modalRoot.childElementCount) modalReturnFocus = document.activeElement;
+    const isConfirmation = className.split(/\s+/).includes("confirm-modal");
+    if (isConfirmation) {
+      modalRoot.innerHTML = `<ui-alert-dialog><ui-alert-dialog-backdrop class="sdk-alert-backdrop" hidden></ui-alert-dialog-backdrop><ui-alert-dialog-content class="modal ${className} sdk-alert-content" hidden tabindex="-1">${content}</ui-alert-dialog-content></ui-alert-dialog>`;
+    } else {
+      modalRoot.innerHTML = `<div class="modal-backdrop" data-action="backdrop"><section class="modal ${className}" role="dialog" aria-modal="true" tabindex="-1">${content}</section></div>`;
+    }
+    const dialog = modalRoot.querySelector(isConfirmation ? "ui-alert-dialog-content" : '[role="dialog"]');
     const title = dialog?.querySelector(".modal-title, h1, h2, h3");
     if (title) {
       if (!title.id) title.id = `modal-title-${++modalTitleSequence}`;
       dialog.setAttribute("aria-labelledby", title.id);
     } else if (dialog?.classList.contains("command-palette-modal")) dialog.setAttribute("aria-label", "Command palette");
     else dialog?.setAttribute("aria-label", "Dialog");
-    dialog?.addEventListener("keydown", trapModalFocus);
+    if (!isConfirmation) dialog?.addEventListener("keydown", trapModalFocus);
+    if (isConfirmation) {
+      const alert = modalRoot.querySelector("ui-alert-dialog");
+      alert.addEventListener("openchange", event => {
+        if (!event.detail.value) closeModal();
+      });
+      alert.open = true;
+    }
     app.inert = true;
     app.setAttribute("aria-hidden", "true");
     document.body.classList.add("modal-open");
-    requestAnimationFrame(() => {
+    if (!isConfirmation) requestAnimationFrame(() => {
       const preferred = dialog?.querySelector("[autofocus]") || modalFocusableElements(dialog)[0] || dialog;
       preferred?.focus({ preventScroll: true });
     });
@@ -6238,7 +6911,7 @@ current-context: runwake-openshift
         <span class="connection-edit-label">Docker permissions</span>
         ${renderFixedChoiceMenu("connection-access-mode", "access_mode", "Docker permissions", [
           { value: "read_only", label: "View only", description: "Inspect workloads without changing them." },
-          { value: "manage", label: "Manage containers", description: "Restart or delete containers and restart Compose projects." },
+          { value: "manage", label: "Manage containers", description: "Start, stop, restart, or delete containers and manage Compose projects." },
         ], connection.access_mode === "manage" ? "manage" : "read_only")}
         <span class="hint">Runwake enforces this choice. The Docker endpoint itself remains privileged.</span>
       </div>` : "";
@@ -6293,53 +6966,38 @@ current-context: runwake-openshift
     }
   }
 
-  function showRestartDockerContainerConfirmation(connectionID, containerID, name) {
+  function showDockerContainerLifecycleConfirmation(operation, connectionID, containerID, name) {
+    const actions = {
+      start: { label: "Start", mark: "▶", description: "Docker will start this container.", detail: "It will use its existing configuration." },
+      stop: { label: "Stop", mark: "■", description: "Docker will ask this container to shut down.", detail: "Docker will force it to stop if the grace period expires." },
+      restart: { label: "Restart", mark: "↻", description: "Docker will stop and start this container.", detail: "Traffic may be interrupted while the container restarts." },
+    };
+    const action = actions[operation];
+    const titleID = `${operation}-container-title`;
     closeTopologyContextMenu();
     showModal(`<div class="modal-header">
-        <div><h2 id="restart-container-title" class="modal-title">Restart container?</h2><p class="modal-copy">Docker will stop and start this container.</p></div>
+        <div><h2 id="${titleID}" class="modal-title">${action.label} container?</h2><p class="modal-copy">${action.description}</p></div>
         <button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close">×</button>
       </div>
       <div class="modal-body">
         <div class="runtime-action-confirmation">
-          <span class="runtime-action-mark" aria-hidden="true">↻</span>
-          <div><strong>${html(name)}</strong><p>Traffic may be interrupted while the container restarts. Its restart policy remains unchanged.</p></div>
+          <span class="runtime-action-mark" aria-hidden="true">${action.mark}</span>
+          <div><strong>${html(name)}</strong><p>${action.detail}</p></div>
         </div>
         <div id="docker-action-error" class="notice error remove-error" role="alert" hidden></div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn" data-action="close-modal" autofocus>Cancel</button>
-        <button type="button" class="btn primary" data-action="confirm-restart-docker-container" data-connection="${html(connectionID)}" data-container="${html(containerID)}" data-name="${html(name)}">Restart</button>
+        <button type="button" class="btn primary" data-action="confirm-${operation}-docker-container" data-connection="${html(connectionID)}" data-container="${html(containerID)}" data-name="${html(name)}">${action.label}</button>
       </div>`, "confirm-modal");
-    modalRoot.querySelector(".modal")?.setAttribute("aria-labelledby", "restart-container-title");
-    modalRoot.querySelector("[autofocus]")?.focus();
-  }
-
-  function showRestartComposeProjectConfirmation(connectionID, project) {
-    closeTopologyContextMenu();
-    const count = state.workloads.filter(item => item.connection_id === connectionID && composeProjectName(item) === project).length;
-    showModal(`<div class="modal-header">
-        <div><h2 id="restart-compose-title" class="modal-title">Restart Compose project?</h2><p class="modal-copy">Docker will restart every container currently in this project.</p></div>
-        <button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close">×</button>
-      </div>
-      <div class="modal-body">
-        <div class="runtime-action-confirmation">
-          <span class="runtime-action-mark" aria-hidden="true">↻</span>
-          <div><strong>${html(project)}</strong><p>${count ? `${count} observed container${count === 1 ? "" : "s"} will be restarted.` : "All matching containers reported by Docker will be restarted."} Service traffic may be interrupted.</p></div>
-        </div>
-        <div id="docker-action-error" class="notice error remove-error" role="alert" hidden></div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn" data-action="close-modal" autofocus>Cancel</button>
-        <button type="button" class="btn primary" data-action="confirm-restart-compose-project" data-connection="${html(connectionID)}" data-project="${html(project)}">Restart project</button>
-      </div>`, "confirm-modal");
-    modalRoot.querySelector(".modal")?.setAttribute("aria-labelledby", "restart-compose-title");
+    modalRoot.querySelector(".modal")?.setAttribute("aria-labelledby", titleID);
     modalRoot.querySelector("[autofocus]")?.focus();
   }
 
   function showDeleteDockerContainerConfirmation(connectionID, containerID, name) {
     closeTopologyContextMenu();
     showModal(`<div class="modal-header">
-        <div><h2 id="delete-container-title" class="modal-title">Delete container?</h2><p class="modal-copy">This force-removes the container and cannot be undone.</p></div>
+        <div><h2 id="delete-container-title" class="modal-title">Delete container?</h2><p class="modal-copy">Docker will force-remove the container and delete its anonymous volumes.</p></div>
         <button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close">×</button>
       </div>
       <div class="modal-body">
@@ -6375,7 +7033,7 @@ current-context: runwake-openshift
     const titleID = `${operation}-selected-containers-title`;
     closeTopologyContextMenu();
     showModal(`<div class="modal-header">
-        <div><h2 id="${titleID}" class="modal-title">${deleting ? "Delete" : "Restart"} ${count} container${count === 1 ? "" : "s"}?</h2><p class="modal-copy">${deleting ? "Docker will force-remove every selected container. This cannot be undone." : "Docker will stop and start every selected container."}</p></div>
+        <div><h2 id="${titleID}" class="modal-title">${deleting ? "Delete" : "Restart"} ${count} container${count === 1 ? "" : "s"}?</h2><p class="modal-copy">${deleting ? "Docker will force-remove the selected containers and delete their anonymous volumes." : "Docker will stop and start every selected container."}</p></div>
         <button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close">×</button>
       </div>
       <div class="modal-body">
@@ -6470,7 +7128,7 @@ current-context: runwake-openshift
       toast(options.successMessage(response));
       const route = routeInfo();
       if (route.path === "/workloads") {
-        refreshWorkloads([options.connectionID]);
+        refreshWorkloads([options.connectionID], { afterMutation: true });
       } else if (route.path === "/topology") {
         await refreshTopology({
           connection_id: route.params.get("connection_id") || "",
@@ -6624,6 +7282,8 @@ current-context: runwake-openshift
     "edit-connection",
     "save-connection-edit",
     "view-connection-workloads",
+    "view-watchtower",
+    "close-watchtower",
     "switch-add-kind",
     "settings-tab",
     "manage-ssh-profiles",
@@ -6671,7 +7331,18 @@ current-context: runwake-openshift
         case "save-connection-edit":
           await saveConnectionEdit(target.dataset.id);
           break;
+        case "close-watchtower":
+          state.watchtowerConnectionID = "";
+          await renderWorkloads();
+          break;
+        case "view-watchtower":
+          state.watchtowerConnectionID = target.dataset.id || "";
+          state.filters = { search: "", connection: [state.watchtowerConnectionID], namespace: [], status: "" };
+          state.workloadBrowseMode = "auto";
+          navigate("/workloads");
+          break;
         case "view-connection-workloads":
+          state.watchtowerConnectionID = "";
           state.filters.connection = target.dataset.id ? [target.dataset.id] : [];
           state.filters.namespace = [];
           state.filters.status = "";
@@ -6943,6 +7614,11 @@ current-context: runwake-openshift
         case "clear-filters":
           state.filters = { search: "", connection: [], namespace: [], status: "" };
           state.workloadBrowseMode = "auto";
+          if (state.watchtowerConnectionID) {
+            state.watchtowerConnectionID = "";
+            await renderWorkloads();
+            break;
+          }
           syncWorkloadFilterControls();
           updateWorkloadView(true);
           break;
@@ -6969,32 +7645,39 @@ current-context: runwake-openshift
     }
   });
   registerActionHandler("runtime operations", [
+    "start-docker-container",
+    "stop-docker-container",
     "restart-docker-container",
     "delete-docker-container",
-    "restart-compose-project",
+    "confirm-start-docker-container",
+    "confirm-stop-docker-container",
     "confirm-restart-docker-container",
-    "confirm-delete-docker-container",
-    "confirm-restart-compose-project"
+    "confirm-delete-docker-container"
   ], async (action, { target, event }) => {
     switch (action) {
+        case "start-docker-container":
+        case "stop-docker-container":
         case "restart-docker-container":
-          showRestartDockerContainerConfirmation(target.dataset.connection || "", target.dataset.container || "", target.dataset.name || "Container");
+          showDockerContainerLifecycleConfirmation(action.split("-")[0], target.dataset.connection || "", target.dataset.container || "", target.dataset.name || "Container");
           break;
         case "delete-docker-container":
           showDeleteDockerContainerConfirmation(target.dataset.connection || "", target.dataset.container || "", target.dataset.name || "Container");
           break;
-        case "restart-compose-project":
-          showRestartComposeProjectConfirmation(target.dataset.connection || "", target.dataset.project || "");
-          break;
-        case "confirm-restart-docker-container":
+        case "confirm-start-docker-container":
+        case "confirm-stop-docker-container":
+        case "confirm-restart-docker-container": {
+          const operation = action.split("-")[1];
+          const pendingLabels = { start: "Starting…", stop: "Stopping…", restart: "Restarting…" };
+          const completed = { start: "started", stop: "stopped", restart: "restarted" };
           await performDockerRuntimeAction(target, {
             connectionID: target.dataset.connection || "",
-            path: `/api/v1/connections/${encodeURIComponent(target.dataset.connection || "")}/docker/containers/${encodeURIComponent(target.dataset.container || "")}/restart`,
+            path: `/api/v1/connections/${encodeURIComponent(target.dataset.connection || "")}/docker/containers/${encodeURIComponent(target.dataset.container || "")}/${operation}`,
             request: { method: "POST" },
-            pendingLabel: "Restarting…",
-            successMessage: () => `${target.dataset.name || "Container"} restarted`,
+            pendingLabel: pendingLabels[operation],
+            successMessage: () => `${target.dataset.name || "Container"} ${completed[operation]}`,
           });
           break;
+        }
         case "confirm-delete-docker-container":
           await performDockerRuntimeAction(target, {
             connectionID: target.dataset.connection || "",
@@ -7003,15 +7686,6 @@ current-context: runwake-openshift
             pendingLabel: "Deleting…",
             removeContainerID: target.dataset.container || "",
             successMessage: () => `${target.dataset.name || "Container"} deleted`,
-          });
-          break;
-        case "confirm-restart-compose-project":
-          await performDockerRuntimeAction(target, {
-            connectionID: target.dataset.connection || "",
-            path: `/api/v1/connections/${encodeURIComponent(target.dataset.connection || "")}/docker/compose/restart`,
-            request: { method: "POST", body: JSON.stringify({ project: target.dataset.project || "" }) },
-            pendingLabel: "Restarting…",
-            successMessage: response => `${target.dataset.project || "Compose project"} restarted · ${response?.containers || 0} container${response?.containers === 1 ? "" : "s"}`,
           });
           break;
       default:
@@ -7041,16 +7715,16 @@ current-context: runwake-openshift
           break;
         case "open-topology-project":
           closeTopologyContextMenu();
-          navigate(`/topology?${new URLSearchParams({ connection_id: target.dataset.connection || "", project: target.dataset.project || "" }).toString()}`);
+          navigate(`/topology?${new URLSearchParams({ connection_id: target.dataset.connection || "", project: target.dataset.project || "", ...resourceReturnParams() }).toString()}`);
           break;
         case "open-topology-connected":
           closeTopologyContextMenu();
-          navigate(`/topology?${new URLSearchParams({ connection_id: target.dataset.connection || "", project: target.dataset.project || "", focus: target.dataset.focus || "" }).toString()}`);
+          navigate(`/topology?${new URLSearchParams({ connection_id: target.dataset.connection || "", project: target.dataset.project || "", focus: target.dataset.focus || "", ...resourceReturnParams() }).toString()}`);
           break;
         case "open-topology-logs": {
           const request = JSON.parse(decodeURIComponent(target.dataset.request || ""));
           closeTopologyContextMenu();
-          navigate(`/activity?${new URLSearchParams(request).toString()}`);
+          navigate(`/activity?${new URLSearchParams({ ...request, ...resourceReturnParams() }).toString()}`);
           break;
         }
         case "toggle-topology-context-node": {
@@ -7088,7 +7762,7 @@ current-context: runwake-openshift
           applyTopologyZoom(1);
           break;
         case "show-full-topology":
-          navigate(`/topology?${new URLSearchParams({ connection_id: target.dataset.connection || "", project: target.dataset.project || "" }).toString()}`);
+          navigate(`/topology?${new URLSearchParams({ connection_id: target.dataset.connection || "", project: target.dataset.project || "", ...resourceReturnParams() }).toString()}`);
           break;
       default:
         return;
@@ -7106,6 +7780,8 @@ current-context: runwake-openshift
     "log-jump-forward",
     "jump-log-match",
     "select-log-record",
+    "show-event-log-window",
+    "close-event-log-window",
     "format-log-record",
     "copy-log-record",
     "toggle-log-entry",
@@ -7153,6 +7829,7 @@ current-context: runwake-openshift
           startActivityStream(state.stream.request, state.stream.records, { liveOnly: true, scrollTop: container?.scrollTop, follow: document.getElementById("stream-follow")?.checked });
         } break;
         case "clear-stream": if (state.stream) {
+          closeEventLogWindow({ restoreFocus: false });
           state.stream.records = [];
           state.stream.seen.clear();
           state.stream.renderedCount = 0;
@@ -7172,6 +7849,8 @@ current-context: runwake-openshift
         case "log-jump-forward": moveLogJump(1); break;
         case "jump-log-match": jumpToLogIndex(Number(target.dataset.index)); break;
         case "select-log-record": selectLogRecord(Number(target.dataset.index)); break;
+        case "show-event-log-window": openEventLogWindow(target.dataset.key, target); break;
+        case "close-event-log-window": closeEventLogWindow(); break;
         case "format-log-record": formatSelectedLogRecord(Number(target.dataset.index), target.dataset.format); break;
         case "copy-log-record": await copyLogRecord(Number(target.dataset.index)); break;
         case "toggle-log-entry": toggleLogEntry(Number(target.dataset.index)); break;
@@ -7280,6 +7959,125 @@ current-context: runwake-openshift
         case "reset-log-formatter": resetLogFormatter(); break;
       default:
         return;
+    }
+  });
+  const composeActionLabels = { start: "Start", stop: "Stop", restart: "Restart" };
+
+  function composeScopeAttributes(connection, project, service = "") {
+    return `data-connection="${html(connection)}" data-project="${html(project)}" data-service="${html(service)}"`;
+  }
+
+  function composeScopeButtons(connection, project, service = "") {
+    const scope = service ? "service" : "project";
+    const attrs = composeScopeAttributes(connection, project, service);
+    return `<button type="button" class="btn" data-action="compose-logs" ${attrs}> ${service ? "Service" : "Project"} logs</button>
+      ${canManageDockerConnection(connection) ? `<button type="button" class="btn" data-action="compose-preview" ${attrs}>Manage ${scope}</button>` : ""}`;
+  }
+
+  async function showComposeOperation(data, apply = false) {
+    const { connection, project, service = "", operation = "start", revision } = data;
+    const scope = service ? "service" : "project";
+    const attrs = composeScopeAttributes(connection, project, service);
+    const label = composeActionLabels[operation];
+    closeTopologyContextMenu();
+    showModal(`<div class="modal-header"><div><h2 class="modal-title">${apply ? label : "Manage"} ${scope}</h2>
+      <p class="modal-copy">${[connectionName(connection), project, service].filter(Boolean).map(html).join(" / ")}</p></div></div>
+      <div class="modal-body">${apply ? "" : `<div class="compose-operation-options" role="group" aria-label="Operation">${Object.entries(composeActionLabels).map(([key, title]) => `<button type="button" class="btn small" aria-pressed="${operation === key}" data-action="compose-preview" ${attrs} data-operation="${key}">${title}</button>`).join("")}</div>`}
+      <div class="compose-operation-content" role="status">${apply ? "Applying operation…" : "Checking current containers…"}</div></div>
+      <div class="modal-footer"><button type="button" class="btn" data-action="close-modal" autofocus>Close</button></div>`, "compose-operation-modal");
+    const content = modalRoot.querySelector(".compose-operation-content");
+    const footer = modalRoot.querySelector(".modal-footer");
+    try {
+      const plan = await api(`/api/v1/connections/${encodeURIComponent(connection)}/docker/compose/${apply ? "apply" : "preview"}`, {
+        method: "POST", body: JSON.stringify({ project, service, action: operation, ...(apply ? { revision } : {}) }),
+      });
+      if (apply && state.route?.path === "/topology" && routeInfo().params.get("connection_id") === connection) {
+        void refreshTopology({ connection_id: connection, project: routeInfo().params.get("project"), focus: routeInfo().params.get("focus") || "" });
+      }
+      if (!content.isConnected) {
+        if (apply) toast(`${label} ${scope} · ${plan.status}`);
+        return;
+      }
+      const ready = plan.targets.filter(target => target.status === "ready").length;
+      const heading = apply ? {completed: "Operation complete", partial: "Partially completed", blocked: "Operation blocked"}[plan.status] : `${ready} of ${plan.targets.length} containers to ${operation}`;
+      content.innerHTML = `<h3>${html(heading)}</h3>${apply ? "" : '<p class="hint">Order follows dependency labels within this scope. Docker starts containers without waiting for service health. One-off containers are excluded.</p>'}
+        <ol class="compose-target-list">${plan.targets.map(target => `<li><div><strong>${html(target.name)}</strong><small>${html(target.service)} · ${html(target.state)}</small>
+          <code title="${html(target.id)}">${html(target.id)}</code></div><div><strong>${html(target.status)}</strong>${target.detail ? `<small>${html(target.detail)}</small>` : ""}</div></li>`).join("")}</ol>`;
+      if (!apply && ready) footer.insertAdjacentHTML("beforeend", `<button type="button" class="btn primary" data-action="compose-apply" ${attrs} data-operation="${operation}" data-revision="${html(plan.revision)}">${label} ${ready} container${ready === 1 ? "" : "s"}</button>`);
+    } catch (error) {
+      if (error instanceof AuthenticationRequired) throw error;
+      if (!content.isConnected) return;
+      content.textContent = error.message;
+      footer.insertAdjacentHTML("beforeend", `<button type="button" class="btn" data-action="compose-preview" ${attrs} data-operation="${operation}">Refresh preview</button>`);
+    }
+  }
+
+  function composeLogsBackLink(request) {
+    if (!request.compose_logs || !request.topology_project) return "";
+    const query = new URLSearchParams({ connection_id: request.connection_id, project: request.topology_project });
+    return `<a class="btn ghost small activity-back" href="#/topology?${html(query.toString())}">← Project topology</a>`;
+  }
+
+  function navigateComposeLogs(targets, project, service) {
+    const scope = { topology_project: project, compose_logs: service || project };
+    const query = activityQuery(targets.length === 1 ? targets[0] : { targets }, scope);
+    closeModal();
+    navigate(`/activity?${query}`);
+  }
+
+  function openComposeLogs({ connection, project, service }) {
+    closeTopologyContextMenu();
+    const targets = state.workloads.filter(item => {
+      const labels = item.labels || {};
+      const member = item.docker?.compose_service || labels["com.docker.compose.service"];
+      const oneOff = String(labels["com.docker.compose.oneoff"] || "").toLowerCase();
+      return item.connection_id === connection && composeProjectName(item) === project && member &&
+        (!service || member === service) && ["", "false", "0"].includes(oneOff);
+    }).map(item => ({ connection_id: connection, kind: item.kind, name: item.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (!targets.length) return toast("No Compose containers in this scope.", "error");
+    if (targets.length <= 12) return navigateComposeLogs(targets, project, service);
+    showModal(`<div class="modal-header"><div><h2 class="modal-title">Choose log sources</h2><p class="modal-copy">Open up to 12 of ${targets.length} containers from ${html(service || project)}.</p></div></div>
+      <div class="modal-body"><div class="compose-log-choices"></div><div class="compose-log-pages">
+        <button type="button" class="btn small" id="compose-log-previous">Previous</button><span class="hint" role="status"></span><button type="button" class="btn small" id="compose-log-next">Next</button></div></div>
+      <div class="modal-footer"><button type="button" class="btn" data-action="close-modal">Cancel</button><button type="button" class="btn primary" id="open-compose-log-selection">Open logs</button></div>`, "compose-operation-modal");
+    const choices = modalRoot.querySelector(".compose-log-choices");
+    const previous = modalRoot.querySelector("#compose-log-previous");
+    const next = modalRoot.querySelector("#compose-log-next");
+    const open = modalRoot.querySelector("#open-compose-log-selection");
+    const summary = modalRoot.querySelector(".compose-log-pages [role=status]");
+    const selected = new Set();
+    let offset = 0;
+    const pageSize = 24;
+    function updateSelection() {
+      const end = Math.min(targets.length, offset + pageSize);
+      summary.textContent = `${offset + 1}–${end} of ${targets.length} · ${selected.size} selected`;
+      previous.disabled = offset === 0;
+      next.disabled = end === targets.length;
+      open.disabled = !selected.size;
+      for (const input of choices.querySelectorAll("input")) input.disabled = !input.checked && selected.size >= 12;
+    }
+    function showPage() {
+      choices.innerHTML = targets.slice(offset, offset + pageSize).map((target, index) => `<label><input type="checkbox" value="${index + offset}" ${selected.has(index + offset) ? "checked" : ""}> ${html(target.name)}</label>`).join("");
+      updateSelection();
+    }
+    choices.addEventListener("change", ({ target }) => {
+      const index = Number(target.value);
+      if (target.checked) selected.add(index);
+      else selected.delete(index);
+      updateSelection();
+    });
+    previous.addEventListener("click", () => { offset -= pageSize; showPage(); });
+    next.addEventListener("click", () => { offset += pageSize; showPage(); });
+    open.addEventListener("click", () => navigateComposeLogs([...selected].map(index => targets[index]), project, service));
+    showPage();
+  }
+
+  registerActionHandler("Compose operations", ["compose-preview", "compose-apply", "compose-logs"], async (action, { target }) => {
+    switch (action) {
+      case "compose-preview": return showComposeOperation(target.dataset);
+      case "compose-apply": return showComposeOperation(target.dataset, true);
+      case "compose-logs": return openComposeLogs(target.dataset);
     }
   });
   document.addEventListener("click", async event => {
@@ -7483,7 +8281,7 @@ current-context: runwake-openshift
     const nativeControl = event.target.closest?.("button, a, input, select, textarea, [contenteditable='true']");
     if (workload && !nativeControl && (event.key === "Enter" || event.key === " ")) workload.click();
     const row = event.target.closest?.(".stream-row");
-    if (row && (event.key === "Enter" || event.key === " ")) {
+    if (row && !nativeControl && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       selectLogRecord(Number(row.dataset.index));
       return;
@@ -7491,6 +8289,11 @@ current-context: runwake-openshift
     if (!state.stream || routeInfo().path !== "/activity") return;
     const editing = event.target.matches?.("input, textarea, select, [contenteditable='true']");
     const search = document.getElementById("stream-search");
+    if (event.key === "Escape" && !editing && state.stream.eventLogPivot) {
+      event.preventDefault();
+      closeEventLogWindow();
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
       event.preventDefault();
       search?.focus();
@@ -7530,6 +8333,10 @@ current-context: runwake-openshift
     }
     if (!editing && event.key === "End") {
       event.preventDefault();
+      if (state.stream.eventLogPivot) {
+        closeEventLogWindow({ resume: true });
+        return;
+      }
       const follow = document.getElementById("stream-follow");
       if (follow) follow.checked = true;
       scrollLogToLatest();

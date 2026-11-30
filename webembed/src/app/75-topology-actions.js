@@ -21,16 +21,16 @@
           break;
         case "open-topology-project":
           closeTopologyContextMenu();
-          navigate(`/topology?${new URLSearchParams({ connection_id: target.dataset.connection || "", project: target.dataset.project || "" }).toString()}`);
+          navigate(`/topology?${new URLSearchParams({ connection_id: target.dataset.connection || "", project: target.dataset.project || "", ...resourceReturnParams() }).toString()}`);
           break;
         case "open-topology-connected":
           closeTopologyContextMenu();
-          navigate(`/topology?${new URLSearchParams({ connection_id: target.dataset.connection || "", project: target.dataset.project || "", focus: target.dataset.focus || "" }).toString()}`);
+          navigate(`/topology?${new URLSearchParams({ connection_id: target.dataset.connection || "", project: target.dataset.project || "", focus: target.dataset.focus || "", ...resourceReturnParams() }).toString()}`);
           break;
         case "open-topology-logs": {
           const request = JSON.parse(decodeURIComponent(target.dataset.request || ""));
           closeTopologyContextMenu();
-          navigate(`/activity?${new URLSearchParams(request).toString()}`);
+          navigate(`/activity?${new URLSearchParams({ ...request, ...resourceReturnParams() }).toString()}`);
           break;
         }
         case "toggle-topology-context-node": {
@@ -68,7 +68,7 @@
           applyTopologyZoom(1);
           break;
         case "show-full-topology":
-          navigate(`/topology?${new URLSearchParams({ connection_id: target.dataset.connection || "", project: target.dataset.project || "" }).toString()}`);
+          navigate(`/topology?${new URLSearchParams({ connection_id: target.dataset.connection || "", project: target.dataset.project || "", ...resourceReturnParams() }).toString()}`);
           break;
       default:
         return;

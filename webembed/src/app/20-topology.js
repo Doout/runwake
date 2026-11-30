@@ -28,13 +28,14 @@
     shell(`<section class="page topology-page ${request.focus ? "topology-page-focused" : ""}">
       <header class="page-header topology-header">
         <div>
-          <button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>
+          ${resourceBackLink() || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}
           <h1 class="page-title activity-title">${html(request.focus || request.project)}</h1>
           <div class="activity-meta"><button type="button" class="activity-meta-link" data-action="filter-workloads-from-topology" data-connection="${html(request.connection_id)}" aria-label="Show workloads from ${html(connectionLabel)}">${html(connectionLabel)}</button>${request.focus ? `<span>${html(request.project)}</span>` : ""}<span>Docker Compose</span><span>${managed ? "Manage containers" : "View only"}</span></div>
         </div>
         <div class="topology-header-actions">
+          ${!request.focus && connection?.mode !== "agent" && !resourceReturnParams().resources_return ? `<a class="btn" href="#${html(openResourceScope(request.connection_id, { project: request.project }))}">Resources</a>` : ""}
           ${request.focus ? `<button type="button" class="btn ghost" data-action="show-full-topology" data-connection="${html(request.connection_id)}" data-project="${html(request.project)}">Full project</button>` : ""}
-          ${!request.focus && managed ? `<button type="button" class="btn" data-action="restart-compose-project" data-connection="${html(request.connection_id)}" data-project="${html(request.project)}">Restart project</button>` : ""}
+          ${!request.focus && model ? composeScopeButtons(request.connection_id, request.project) : ""}
           <button type="button" id="refresh-topology" class="btn" data-action="refresh-topology" data-connection="${html(request.connection_id)}" data-project="${html(request.project)}" data-focus="${html(request.focus)}" ${state.topologyRefreshing ? "disabled" : ""}>${state.topologyRefreshing ? "Refreshing…" : "Refresh"}</button>
         </div>
       </header>
@@ -109,6 +110,7 @@
       pod: "",
       container: "",
       topology_project: request.project,
+      ...resourceReturnParams(),
     };
   }
 
@@ -320,6 +322,8 @@
   function topologyFocusNode(workload, service, targetIDs, dependencyIDs) {
     const image = workload.images?.[0] || "";
     const ports = [...new Set([...service.ports.values()].map(formatDockerPort))];
+    const lifecycleAction = dockerContainerLifecycleAction(workload);
+    const runtimeDetail = dockerWorkloadStateDetail(workload);
     const activityRequest = encodeURIComponent(JSON.stringify({
       connection_id: workload.connection_id,
       kind: workload.kind,
@@ -329,9 +333,9 @@
       container: "",
       topology_project: composeProjectName(workload),
     }));
-    return `<article id="topology-focus" class="topology-node topology-focus-node" tabindex="0" data-topology-node data-topology-role="focus" data-topology-label="${html(workload.name)}" data-topology-connection="${html(workload.connection_id)}" data-topology-project="${html(composeProjectName(workload))}" data-topology-container="${html(workload.uid || "")}" data-topology-request="${activityRequest}" data-topology-openable="true" data-topology-targets="${html(targetIDs.join(" "))}" data-topology-dependencies="${html(dependencyIDs.join(" "))}" aria-label="${html(workload.name)} container. Double-click to open logs. Shift+F10 for actions.">
+    return `<article id="topology-focus" class="topology-node topology-focus-node" tabindex="0" data-topology-node data-topology-role="focus" data-topology-label="${html(workload.name)}" data-topology-connection="${html(workload.connection_id)}" data-topology-project="${html(composeProjectName(workload))}" data-topology-container="${html(workload.uid || "")}" data-topology-lifecycle-action="${html(lifecycleAction)}" data-topology-request="${activityRequest}" data-topology-openable="true" data-topology-targets="${html(targetIDs.join(" "))}" data-topology-dependencies="${html(dependencyIDs.join(" "))}" aria-label="${html(workload.name)} container. Double-click to open logs. Shift+F10 for actions.">
       <div class="topology-node-heading"><span class="topology-node-mark">C</span><div><strong>${html(workload.name)}</strong><small>${html(service.name)}</small></div><span class="status ${statusBucket(workload)}">${html(workload.state || "Unknown")}</span>${topologyNodeToggle(workload.name, true)}</div>
-      ${topologyNodeDetails(`${image ? `<div class="topology-image" title="${html(image)}">${html(image)}</div>` : ""}${ports.length ? `<div class="topology-inline-facts"><strong>Ports</strong>${ports.map(port => `<code>${html(port)}</code>`).join("")}</div>` : ""}`, true)}
+      ${topologyNodeDetails(`${image ? `<div class="topology-image" title="${html(image)}">${html(image)}</div>` : ""}${runtimeDetail ? `<div class="topology-inline-facts"><span>${html(runtimeDetail)}</span></div>` : ""}${ports.length ? `<div class="topology-inline-facts"><strong>Ports</strong>${ports.map(port => `<code>${html(port)}</code>`).join("")}</div>` : ""}`, true)}
     </article>`;
   }
 
@@ -363,7 +367,7 @@
     const dependencies = [...service.dependencies].sort();
     return `<article id="${html(service.nodeID)}" class="topology-node topology-service-node" tabindex="0" data-topology-node data-topology-role="service" data-topology-label="${html(service.name)}" data-topology-connection="${html(workloads[0]?.connection_id || "")}" data-topology-project="${html(workloads[0] ? composeProjectName(workloads[0]) : "")}" data-topology-focus="${html(workload?.name || "")}" data-topology-openable="true" data-topology-targets="${html(service.targetIDs.join(" "))}" data-topology-dependencies="${html(service.dependencyIDs.join(" "))}" aria-label="${html(service.name)} service with ${workloads.length} container${workloads.length === 1 ? "" : "s"}. Double-click to ${workload ? "open its connected view" : "show its containers"}. Shift+F10 for actions.">
       <div class="topology-node-heading"><span class="topology-node-mark">S</span><div><strong>${html(service.name)}</strong><small>${workloads.length} container${workloads.length === 1 ? "" : "s"}</small></div><span class="topology-state ${bucket}">${good}/${workloads.length}</span>${topologyNodeToggle(service.name)}</div>
-      ${topologyNodeDetails(`${images.length ? `<div class="topology-image" title="${html(images.join(", "))}">${html(images.join(", "))}</div>` : ""}
+      ${topologyNodeDetails(`<div class="compose-service-actions">${composeScopeButtons(workloads[0].connection_id, composeProjectName(workloads[0]), service.name)}</div>${images.length ? `<div class="topology-image" title="${html(images.join(", "))}">${html(images.join(", "))}</div>` : ""}
       <div class="topology-container-list">${workloads.map(workload => {
         const encoded = encodeURIComponent(JSON.stringify({ connection_id: workload.connection_id, kind: workload.kind, namespace: workload.namespace || "", name: workload.name, topology_project: composeProjectName(workload) }));
         return `<button type="button" class="topology-container-link" data-workload="${encoded}"><span class="topology-container-state ${statusBucket(workload)}" aria-hidden="true"></span><span>${html(workload.name)}</span><span>${html(workload.state || "Unknown")}</span><span aria-hidden="true">→</span></button>`;
@@ -477,7 +481,7 @@
     const focus = node.dataset.topologyFocus || "";
     if (role === "project") {
       if (routeInfo().params.get("focus")) {
-        navigate(`/topology?${new URLSearchParams({ connection_id: connection, project }).toString()}`);
+        navigate(`/topology?${new URLSearchParams({ connection_id: connection, project, ...resourceReturnParams() }).toString()}`);
       } else {
         setAllTopologyNodes(true);
       }
@@ -485,11 +489,11 @@
     }
     if (role === "focus" && node.dataset.topologyRequest) {
       const request = JSON.parse(decodeURIComponent(node.dataset.topologyRequest));
-      navigate(`/activity?${new URLSearchParams(request).toString()}`);
+      navigate(`/activity?${new URLSearchParams({ ...request, ...resourceReturnParams() }).toString()}`);
       return;
     }
     if (focus && connection && project) {
-      navigate(`/topology?${new URLSearchParams({ connection_id: connection, project, focus }).toString()}`);
+      navigate(`/topology?${new URLSearchParams({ connection_id: connection, project, focus, ...resourceReturnParams() }).toString()}`);
       return;
     }
     if (node.querySelector(":scope > .topology-node-details")) toggleTopologyNode(node, true);
@@ -506,6 +510,8 @@
       containers: '<rect x="2.5" y="3" width="11" height="4" rx="1"/><rect x="2.5" y="9" width="11" height="4" rx="1"/><path d="M5 5h.01M5 11h.01"/>',
       attachments: '<path d="M6.4 9.6 4.8 11.2a2.1 2.1 0 0 1-3-3l2.5-2.5a2.1 2.1 0 0 1 3 0M9.6 6.4l1.6-1.6a2.1 2.1 0 0 1 3 3l-2.5 2.5a2.1 2.1 0 0 1-3 0M5.8 10.2l4.4-4.4"/>',
       copy: '<rect x="5.5" y="5.5" width="7" height="7" rx="1.3"/><path d="M10.5 5.5V4.2a1.7 1.7 0 0 0-1.7-1.7H4.2a1.7 1.7 0 0 0-1.7 1.7v4.6a1.7 1.7 0 0 0 1.7 1.7h1.3"/>',
+      start: '<path d="m5 3.5 7 4.5-7 4.5z"/>',
+      stop: '<rect x="4" y="4" width="8" height="8" rx="1"/>',
       restart: '<path d="M12.8 5.4V2.7l-1.7 1.7A5.3 5.3 0 1 0 13 9.8"/><path d="M12.8 2.7h-2.7"/>',
       delete: '<path d="M3.5 4.5h9M6 4.5V3h4v1.5M5 6.5l.5 6h5l.5-6"/>',
     };
@@ -560,19 +566,24 @@
         actions.push(topologyContextAction("set-all-topology-nodes", hasCollapsed ? "Expand all details" : "Collapse all details", { expanded: hasCollapsed }, hasCollapsed ? "expand" : "collapse"));
       }
       actions.push(topologyContextAction("filter-topology-node-workloads", "Show project workloads", { connection, search: project }, "workloads"));
-      if (managed) actions.push(topologyContextAction("restart-compose-project", "Restart project", { connection, project }, "restart"));
+      actions.push(topologyContextAction("compose-logs", "Project logs", { connection, project }, "logs"));
+      if (managed) actions.push(topologyContextAction("compose-preview", "Manage project", { connection, project }, "restart"));
     } else if (role === "focus") {
       actions.push(topologyContextAction("open-topology-logs", "Open logs", { request: node.dataset.topologyRequest || "" }, "logs"));
       actions.push(topologyContextAction("open-topology-project", "Open project topology", { connection, project }, "topology"));
       actions.push(topologyContextAction("filter-topology-node-workloads", "Show in workloads", { connection, search: label }, "workloads"));
       if (managed && containerID) {
+        const lifecycleAction = node.dataset.topologyLifecycleAction;
         actions.push(`<div class="topology-context-separator" role="separator"></div>`);
+        if (lifecycleAction) actions.push(topologyContextAction(`${lifecycleAction}-docker-container`, lifecycleAction === "start" ? "Start container" : "Stop container", { connection, container: containerID, name: label }, lifecycleAction));
         actions.push(topologyContextAction("restart-docker-container", "Restart container", { connection, container: containerID, name: label }, "restart"));
         actions.push(topologyContextAction("delete-docker-container", "Delete container", { connection, container: containerID, name: label }, "delete"));
       }
     } else if (role === "service" || role === "dependency") {
       if (focus) actions.push(topologyContextAction("open-topology-connected", "Open connected view", { connection, project, focus }, "connected"));
       if (details) actions.push(topologyContextAction("toggle-topology-context-node", expanded ? "Collapse details" : "Show containers", { node: node.id }, expanded ? "collapse" : "containers"));
+      actions.push(topologyContextAction("compose-logs", "Service logs", { connection, project, service: label }, "logs"));
+      if (managed) actions.push(topologyContextAction("compose-preview", "Manage service", { connection, project, service: label }, "restart"));
       actions.push(topologyContextAction("filter-topology-node-workloads", "Show service workloads", { connection, search: label }, "workloads"));
     } else if (details) {
       actions.push(topologyContextAction("toggle-topology-context-node", expanded ? "Hide attachments" : "Show attached containers", { node: node.id }, expanded ? "collapse" : "attachments"));

@@ -199,7 +199,7 @@
     const nativeControl = event.target.closest?.("button, a, input, select, textarea, [contenteditable='true']");
     if (workload && !nativeControl && (event.key === "Enter" || event.key === " ")) workload.click();
     const row = event.target.closest?.(".stream-row");
-    if (row && (event.key === "Enter" || event.key === " ")) {
+    if (row && !nativeControl && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       selectLogRecord(Number(row.dataset.index));
       return;
@@ -207,6 +207,11 @@
     if (!state.stream || routeInfo().path !== "/activity") return;
     const editing = event.target.matches?.("input, textarea, select, [contenteditable='true']");
     const search = document.getElementById("stream-search");
+    if (event.key === "Escape" && !editing && state.stream.eventLogPivot) {
+      event.preventDefault();
+      closeEventLogWindow();
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
       event.preventDefault();
       search?.focus();
@@ -246,6 +251,10 @@
     }
     if (!editing && event.key === "End") {
       event.preventDefault();
+      if (state.stream.eventLogPivot) {
+        closeEventLogWindow({ resume: true });
+        return;
+      }
       const follow = document.getElementById("stream-follow");
       if (follow) follow.checked = true;
       scrollLogToLatest();

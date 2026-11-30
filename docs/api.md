@@ -80,10 +80,41 @@ Direct Kubernetes and Docker requests may also include an `http_proxy` object:
 
 Proxy URLs are encrypted and responses expose only a credential-free display URL. SSH and HTTP proxy settings are independent: when both are selected, the proxy must be reachable from the SSH host.
 
+## Docker resources
+
+### `GET /api/v1/connections/{id}/docker/resources`
+
+Reads inventory from a direct Docker connection in either access mode. The
+response includes `connection_id`, `observed_at`, and `images`, `volumes`, and
+`networks` collections. Each collection contains a `status` (`complete`,
+`partial`, or `unavailable`) and an `items` array. A resource includes its `id`,
+`name`, `usage`, and `reference_count`, plus available metadata and a bounded
+`references` list with container IDs, names, observed states, and Compose
+labels. An image can also include tags and size. Volumes and networks can
+include driver, scope, and Compose labels.
+
+`referenced` includes all observed containers, including stopped containers.
+`unused` means the local snapshot found no container references. `unknown`
+means the available data or resource scope prevents that conclusion. Treat
+these values as observations about containers. The endpoint returns `502`
+if the connection cannot be opened or all three collections are unavailable.
+
 ## Docker runtime actions
 
 These routes require a direct Docker connection whose saved `access_mode` is
 `manage`. A read-only connection returns `403`.
+
+### `POST /api/v1/connections/{id}/docker/containers/{container_id}/start`
+
+Starts one container by its full 64-character hexadecimal ID and returns
+`{"status":"started"}`. Starting an already running container succeeds.
+
+### `POST /api/v1/connections/{id}/docker/containers/{container_id}/stop`
+
+Stops one container by its full 64-character hexadecimal ID and returns
+`{"status":"stopped"}`. Stopping an already stopped container succeeds. The
+optional `timeout_seconds` query parameter accepts `0` through `300` and
+defaults to `10`.
 
 ### `POST /api/v1/connections/{id}/docker/containers/{container_id}/restart`
 
@@ -92,9 +123,9 @@ Restarts one container. The optional `timeout_seconds` query parameter accepts
 
 ### `DELETE /api/v1/connections/{id}/docker/containers/{container_id}`
 
-Deletes one container. The optional `force=true` query stops a running
-container before removing it. Runwake's UI uses force-delete after a protected
-confirmation.
+Deletes one container and requests removal of its anonymous volumes. Use
+`force=true` to force-remove a running container. Runwake's UI sends
+`force=true` after confirmation.
 
 ### `POST /api/v1/connections/{id}/docker/compose/restart`
 
@@ -104,6 +135,41 @@ confirmation.
 
 Restarts every container whose `com.docker.compose.project` label exactly
 matches `project`. The response reports the number of restarted containers.
+
+### `POST /api/v1/connections/{id}/docker/compose/preview`
+
+Previews `start`, `stop`, or `restart` for existing containers with matching
+Compose project and service labels. Omit `service` to target the project.
+
+```json
+{"project":"payments","service":"checkout-api","action":"stop"}
+```
+
+The response includes `revision` and ordered `targets` with each container's
+ID, name, service, observed state, and `ready`, `skipped`, or `blocked`
+status. It excludes one-off containers and orders dependencies within the
+requested scope when Compose labels provide that information. Stop reverses
+dependency order. Preview and apply return `422` for scopes with more than
+128 matching containers. Select a smaller service scope in that case.
+
+### `POST /api/v1/connections/{id}/docker/compose/apply`
+
+Send the same project, service, and action from the preview, along with the
+returned `revision`.
+
+```json
+{"project":"payments","service":"checkout-api","action":"stop","revision":"<revision from preview>"}
+```
+
+Returns `409` when the plan changed or another operation is running for the
+project. Preview returns `404` when no existing containers match. A `200`
+apply response includes an overall `completed`, `partial`, or `blocked`
+status. Check each target's `completed`, `skipped`, `blocked`, or `failed`
+status and its `detail` where present. Apply allows up to three minutes for
+execution. Operations use Docker state and Compose labels to act on existing
+containers. Service readiness and container creation are handled by the owning
+Compose deployment.
+
 Successful runtime actions invalidate that connection's in-memory workload and
 metric snapshots.
 
@@ -153,6 +219,8 @@ Optional query:
 
 ```text
 namespace
+pod
+container
 tail_lines
 previous=true|false
 events=true|false
@@ -165,6 +233,11 @@ id: 42
 event: activity
 data: {"sequence":42,"timestamp":"...","type":"log",...}
 ```
+
+The browser's **Nearby logs** action uses the timestamps and source metadata
+from these records and filters its existing activity buffer. Compose **Project
+logs** and **Service logs** open the same API for up to 12 scoped containers
+and merge their records in the browser.
 
 ## Metrics
 

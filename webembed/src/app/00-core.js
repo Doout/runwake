@@ -48,6 +48,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     workloadMetricsLoading: false,
     workloadMetricsLoaded: false,
     workloadBrowseMode: "auto",
+    watchtowerConnectionID: "",
     activityRenderID: 0,
     topologyRenderID: 0,
     topologyObserver: null,
@@ -217,6 +218,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         <div class="brand"><img class="brand-mark" src="/icon.svg" alt=""><span>Runwake</span></div>
         <nav class="nav" aria-label="Primary">
           ${navButton("workloads", "▦", "Workloads", active)}
+          ${navButton("resources", "⬡", "Resources", active)}
           ${investigationsAvailable() ? navButton("investigations", "◎", "Investigations", active) : ""}
           ${navButton("connections", "↔", "Connections", active)}
           ${navButton("settings", "⚙", "Settings", active)}
@@ -231,7 +233,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function navButton(name, symbol, label, active) {
-    return `<button type="button" class="nav-button ${name === active ? "active" : ""}" data-nav="/${name}">
+    return `<button type="button" class="nav-button ${name === active ? "active" : ""}" data-nav="/${name}" aria-label="${label}" ${name === active ? 'aria-current="page"' : ""}>
       <span class="nav-icon" aria-hidden="true">${symbol}</span><span class="nav-label">${label}</span>
     </button>`;
   }
@@ -346,12 +348,16 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     stopMetricStream();
     stopWorkloadStream();
     stopTopologyLayout();
+    stopResourceInventory();
     const route = routeInfo();
     const previousPath = state.route?.path;
+    if (previousPath === "/workloads" && route.path !== "/workloads") state.watchtowerConnectionID = "";
     state.route = route;
     if (previousPath && previousPath !== route.path) window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     try {
       if (!state.meta) await loadMeta();
+      if (state.route !== route) return;
+      if (route.path === "/resources") return await renderDockerResources(route.params);
       if (route.path === "/connections") return renderConnections();
       if (route.path === "/investigations") {
         if (!investigationsAvailable()) return navigate("/workloads");
@@ -368,6 +374,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function renderLogin() {
+    clearResourceInventory();
     stopActivityStream();
     stopWorkloadStream();
     app.className = "login-screen";

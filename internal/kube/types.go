@@ -143,6 +143,7 @@ type eventObject struct {
 		Namespace string `json:"namespace"`
 		Name      string `json:"name"`
 		UID       string `json:"uid"`
+		FieldPath string `json:"fieldPath"`
 	} `json:"involvedObject"`
 	EventTime      time.Time `json:"eventTime"`
 	FirstTimestamp time.Time `json:"firstTimestamp"`
@@ -493,19 +494,29 @@ func eventRecord(event eventObject) model.ActivityRecord {
 	if event.Source.Component != "" {
 		fields["component"] = event.Source.Component
 	}
-	return model.ActivityRecord{
-		Timestamp: eventTimestamp(event),
-		Type:      "event",
-		Level:     level,
-		Message:   event.Message,
-		Source:    "kubernetes-event",
-		Pod: func() string {
-			if event.InvolvedObject.Kind == "Pod" {
-				return event.InvolvedObject.Name
+	var pod, container, runtimeUID string
+	if strings.EqualFold(event.InvolvedObject.Kind, "Pod") {
+		pod = event.InvolvedObject.Name
+		runtimeUID = event.InvolvedObject.UID
+		for _, prefix := range []string{"spec.containers{", "spec.initContainers{", "spec.ephemeralContainers{"} {
+			name, matchesKind := strings.CutPrefix(event.InvolvedObject.FieldPath, prefix)
+			name, closes := strings.CutSuffix(name, "}")
+			if matchesKind && closes && !strings.ContainsAny(name, "{}") {
+				container = name
+				break
 			}
-			return ""
-		}(),
-		Fields: fields,
+		}
+	}
+	return model.ActivityRecord{
+		Timestamp:  eventTimestamp(event),
+		Type:       "event",
+		Level:      level,
+		Message:    event.Message,
+		Source:     "kubernetes-event",
+		Pod:        pod,
+		Container:  container,
+		RuntimeUID: runtimeUID,
+		Fields:     fields,
 	}
 }
 
@@ -513,7 +524,7 @@ func podStateRecords(previous, current podObject) []model.ActivityRecord {
 	var out []model.ActivityRecord
 	now := time.Now().UTC()
 	if previous.Status.Phase != current.Status.Phase {
-		out = append(out, model.ActivityRecord{Timestamp: now, Type: "state", Level: "info", Source: "kubernetes-pod", Pod: current.Metadata.Name, Message: "Pod phase changed", Fields: map[string]any{"from": previous.Status.Phase, "to": current.Status.Phase}})
+		out = append(out, model.ActivityRecord{Timestamp: now, Type: "state", Level: "info", Source: "kubernetes-pod", Pod: current.Metadata.Name, RuntimeUID: current.Metadata.UID, Message: "Pod phase changed", Fields: map[string]any{"from": previous.Status.Phase, "to": current.Status.Phase}})
 	}
 	prev := map[string]containerStatus{}
 	for _, status := range allContainerStatuses(previous.Status) {
@@ -528,7 +539,7 @@ func podStateRecords(previous, current podObject) []model.ActivityRecord {
 				fields["reason"] = status.LastState.Terminated.Reason
 				fields["finished_at"] = status.LastState.Terminated.FinishedAt
 			}
-			out = append(out, model.ActivityRecord{Timestamp: now, Type: "state", Level: "warning", Source: "kubernetes-pod", Pod: current.Metadata.Name, Container: status.Name, Message: "Container restart count changed", Fields: fields})
+			out = append(out, model.ActivityRecord{Timestamp: now, Type: "state", Level: "warning", Source: "kubernetes-pod", Pod: current.Metadata.Name, Container: status.Name, RuntimeUID: current.Metadata.UID, Message: "Container restart count changed", Fields: fields})
 		}
 		oldState := containerStateName(old.State)
 		newState := containerStateName(status.State)
@@ -542,7 +553,7 @@ func podStateRecords(previous, current podObject) []model.ActivityRecord {
 				fields["exit_code"] = status.State.Terminated.ExitCode
 				fields["reason"] = status.State.Terminated.Reason
 			}
-			out = append(out, model.ActivityRecord{Timestamp: now, Type: "state", Level: "info", Source: "kubernetes-pod", Pod: current.Metadata.Name, Container: status.Name, Message: "Container state changed", Fields: fields})
+			out = append(out, model.ActivityRecord{Timestamp: now, Type: "state", Level: "info", Source: "kubernetes-pod", Pod: current.Metadata.Name, Container: status.Name, RuntimeUID: current.Metadata.UID, Message: "Container state changed", Fields: fields})
 		}
 	}
 	return out

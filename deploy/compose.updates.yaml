@@ -1,0 +1,30 @@
+name: runwake-updates
+services:
+  update-worker:
+    profiles: [updates]
+    # 1.24.2 recreates excluded containers sharing another container's network namespace.
+    image: nickfedor/watchtower:1.24.1@sha256:617a7d5523280cb73adac4d7977604afbe66b7ea86211f2ae0cbfa2043041d61
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    environment:
+      TZ: UTC
+      WATCHTOWER_SCOPE: runwake-${RUNWAKE_UPDATE_HOST:?generate the configuration with scripts/configure-updates.sh}
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_ENABLE_CONTAINERS_BY_LABEL: com.centurylinklabs.watchtower.enable=true
+      WATCHTOWER_ROLLING_RESTART: "true"
+      WATCHTOWER_REMOVE_VOLUMES: "false"
+      WATCHTOWER_CLEANUP: "false"
+      WATCHTOWER_SCHEDULE: ${RUNWAKE_UPDATE_SCHEDULE:?generate the configuration with scripts/configure-updates.sh}
+    labels:
+      io.runwake.update-worker: "true"
+      com.centurylinklabs.watchtower.scope: runwake-${RUNWAKE_UPDATE_HOST:?host identifier required}
+      com.centurylinklabs.watchtower.enable: "false"
+    volumes:
+      - type: bind
+        source: ${RUNWAKE_DOCKER_SOCKET:-/var/run/docker.sock}
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false

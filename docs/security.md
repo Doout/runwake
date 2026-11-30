@@ -25,13 +25,22 @@ Kubeconfig exec plugins execute local programs. Runwake inspects the selected us
 
 ## Docker permissions
 
-A Docker socket is a privileged host capability. Runwake defaults Docker connections to `read_only`; the `manage` mode enables container restart, force-delete, and Compose-project restart in both the UI and server API. This is an application-level authorization gate and does not make possession of the socket harmless or reduce the Engine API's privileges.
+A Docker socket is a privileged host capability, including when the socket is mounted read-only. Runwake defaults Docker connections to `read_only`. Both access modes can read image, volume, and network inventory. The `manage` mode enables container start, stop, restart, force-delete, and supported Compose operations through the UI and API. The access mode controls Runwake's own actions. The socket retains the Engine API's privileges.
 
 Anyone who can authenticate to a Runwake server can use actions on its `manage` connections because the current release has one administrative access token and no per-user RBAC. Keep shared deployments behind HTTPS, protect the token, do not expose an unauthenticated Docker TCP endpoint, and prefer TLS, SSH, or a narrowly scoped socket proxy.
 
 ## Browser content
 
-The server applies a restrictive Content Security Policy, denies framing, disables referrer leakage, and serves no third-party scripts or fonts.
+The server applies a Content Security Policy that allows scripts and fonts from Runwake's own origin, denies framing, and disables referrer leakage.
+
+## Automatic image updates
+
+The optional Watchtower worker runs on the Docker host with access to the
+Docker socket. Its scope and enrollment labels control which containers it
+selects. The worker acts independently of the Runwake server and its
+connection access mode. Changing a Runwake connection to **View only** disables
+worker start and stop from Runwake. Stop the worker itself to suspend scheduled
+updates. [Worker setup and operations](container-updates.md)
 
 ## Log data
 

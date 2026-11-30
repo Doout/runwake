@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Doout/runwake/internal/activity"
@@ -37,6 +38,7 @@ type Config struct {
 }
 
 type Server struct {
+	composeOperations     sync.Map
 	state                 *store.Store
 	secrets               *store.SecretStore
 	factory               provider.Factory
@@ -106,12 +108,17 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("DELETE /api/v1/ssh-profiles/{id}", s.handleSSHProfileDelete)
 	api.HandleFunc("POST /api/v1/kubernetes/import-cloud", s.handleCloudKubeconfigImport)
 	api.HandleFunc("GET /api/v1/connections/{id}", s.handleConnectionGet)
+	api.HandleFunc("GET /api/v1/connections/{id}/docker/resources", s.handleDockerResources)
 	api.HandleFunc("PATCH /api/v1/connections/{id}", s.handleConnectionUpdate)
 	api.HandleFunc("POST /api/v1/connections/{id}/test", s.handleConnectionTest)
 	api.HandleFunc("DELETE /api/v1/connections/{id}", s.handleConnectionDelete)
+	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/start", s.handleDockerContainerStart)
+	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/stop", s.handleDockerContainerStop)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/restart", s.handleDockerContainerRestart)
 	api.HandleFunc("DELETE /api/v1/connections/{id}/docker/containers/{container_id}", s.handleDockerContainerDelete)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/compose/restart", s.handleDockerComposeRestart)
+	api.HandleFunc("POST /api/v1/connections/{id}/docker/compose/preview", s.handleComposeOperation)
+	api.HandleFunc("POST /api/v1/connections/{id}/docker/compose/apply", s.handleComposeOperation)
 	if s.remoteAgentsEnabled {
 		api.HandleFunc("POST /api/v1/agents/enroll", s.handleAgentEnroll)
 		api.HandleFunc("POST /api/v1/connections/{id}/agent", s.handleAgentDeploy)

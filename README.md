@@ -2,16 +2,18 @@
 
 Runwake is a lightweight operations viewer for Docker and Kubernetes workloads.
 
-It puts live logs, exact runtime events, and current CPU and memory usage in one small interface. Connections are read-only by default. A Docker connection can explicitly allow container restart, container delete, and Compose-project restart. Runwake does not store logs, retain metric history, or guess at root causes.
+It puts live logs, runtime events, and current CPU and memory usage in one interface. Connections are read-only by default. A direct Docker connection can explicitly enable container and Compose operations. Runwake does not store logs or metric history.
 
 ## What it does
 
 - Discovers Docker containers and Kubernetes workloads.
 - Streams logs only while a workload is open, with search, filters, context lines, and reversible match navigation.
 - Recognizes JSON and common key/value logs, with workload and per-record formatting controls for malformed output and stack traces.
-- Shows runtime state and lifecycle events beside the logs.
+- Shows runtime events alongside logs when **Events** is enabled. **Nearby logs** opens the buffered context for an event.
 - Reads current metrics from Docker or `metrics.k8s.io`.
-- Optionally restarts or deletes Docker containers and restarts Docker Compose projects on connections configured to allow changes.
+- Shows Docker images, volumes, networks, and their observed container references in **Resources**.
+- Starts, stops, restarts, or deletes Docker containers on connections with **Manage containers** enabled. Compose projects and services support previewed start, stop, and restart of existing containers.
+- Opens merged logs for a Compose scope from **Project logs** or **Service logs** in topology.
 - Runs as a desktop app, single hosted binary, or container.
 
 ## Quick start
@@ -74,6 +76,8 @@ selected Docker socket without a host-specific group ID. The socket is a
 privileged host capability even with a read-only bind mount; only expose it to
 images you trust.
 
+To enroll individual containers for scheduled image updates, follow the [automatic Docker updates guide](docs/container-updates.md).
+
 ### Opening the macOS app
 
 Runwake's macOS app is not currently signed or notarized with Apple. Until
@@ -99,7 +103,7 @@ for a future release.
 Runwake supports:
 
 - Docker Engine over a local socket, SSH, HTTP, or TLS.
-- Per-connection Docker access: read-only by default, with an explicit opt-in for restart and delete actions.
+- Per-connection Docker permissions default to **View only**. Select **Manage containers** to enable runtime actions.
 - Kubernetes directly through its API using a local kubeconfig or encrypted upload, without requiring `kubectl`.
 - Selected Kubernetes namespaces or all permitted namespaces.
 - Static bearer-token, client-certificate, and basic kubeconfig authentication.

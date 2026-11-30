@@ -27,11 +27,7 @@ func spaHandler(assets fs.FS) http.Handler {
 			http.Error(w, "embedded UI is unavailable", http.StatusInternalServerError)
 			return
 		}
-		if strings.HasSuffix(requested, ".js") || strings.HasSuffix(requested, ".css") {
-			w.Header().Set("Cache-Control", "public, max-age=3600")
-		} else {
-			w.Header().Set("Cache-Control", "no-cache")
-		}
+		w.Header().Set("Cache-Control", "no-cache")
 		contentType := mime.TypeByExtension(path.Ext(requested))
 		if strings.HasSuffix(requested, ".webmanifest") {
 			contentType = "application/manifest+json"

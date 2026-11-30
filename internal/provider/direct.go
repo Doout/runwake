@@ -158,6 +158,14 @@ func (p *dockerProvider) RestartContainer(ctx context.Context, containerID strin
 	return p.client.RestartContainer(ctx, containerID, timeoutSeconds)
 }
 
+func (p *dockerProvider) StartContainer(ctx context.Context, containerID string) error {
+	return p.client.StartContainer(ctx, containerID)
+}
+
+func (p *dockerProvider) StopContainer(ctx context.Context, containerID string, timeoutSeconds int) error {
+	return p.client.StopContainer(ctx, containerID, timeoutSeconds)
+}
+
 func (p *dockerProvider) DeleteContainer(ctx context.Context, containerID string, force bool) error {
 	return p.client.DeleteContainer(ctx, containerID, force)
 }

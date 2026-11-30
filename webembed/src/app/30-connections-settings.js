@@ -85,6 +85,7 @@
           </button>
           <div id="${html(menuID)}" class="connection-menu" role="menu" aria-label="${html(item.name)} actions" hidden>
             <button type="button" role="menuitem" data-action="edit-connection" data-id="${html(item.id)}">Edit</button>
+            ${item.kind === "docker" ? `<button type="button" role="menuitem" data-action="view-watchtower" data-id="${html(item.id)}">Automatic updates</button>` : ""}
             <button type="button" role="menuitem" data-action="view-connection-workloads" data-id="${html(item.id)}">View workloads</button>
             <button type="button" role="menuitem" data-action="test-connection" data-id="${html(item.id)}">Test</button>
             <div class="connection-menu-separator" role="separator"></div>

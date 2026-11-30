@@ -66,6 +66,12 @@
           ? filterInputValues(event.target.value)
           : event.target.value;
         state.workloadBrowseMode = "auto";
+        if (key === "connection" && state.watchtowerConnectionID &&
+            (filterValues(state.filters.connection).length !== 1 || !filterValues(state.filters.connection).includes(state.watchtowerConnectionID))) {
+          state.watchtowerConnectionID = "";
+          renderWorkloads();
+          return;
+        }
         updateWorkloadView(true);
       });
     });

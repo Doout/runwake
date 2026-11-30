@@ -223,6 +223,12 @@ type Workload struct {
 }
 
 type DockerWorkload struct {
+	State                  string                    `json:"state,omitempty"`
+	Health                 string                    `json:"health,omitempty"`
+	ExitCode               *int                      `json:"exit_code,omitempty"`
+	OOMKilled              bool                      `json:"oom_killed,omitempty"`
+	StartedAt              *time.Time                `json:"started_at,omitempty"`
+	FinishedAt             *time.Time                `json:"finished_at,omitempty"`
 	ComposeProject         string                    `json:"compose_project,omitempty"`
 	ComposeService         string                    `json:"compose_service,omitempty"`
 	ComposeContainerNumber string                    `json:"compose_container_number,omitempty"`
@@ -342,15 +348,16 @@ func (m WorkloadMetric) Key() string {
 }
 
 type ActivityRecord struct {
-	Sequence  uint64         `json:"sequence,omitempty"`
-	Timestamp time.Time      `json:"timestamp"`
-	Type      string         `json:"type"`
-	Level     string         `json:"level,omitempty"`
-	Message   string         `json:"message"`
-	Source    string         `json:"source,omitempty"`
-	Pod       string         `json:"pod,omitempty"`
-	Container string         `json:"container,omitempty"`
-	Fields    map[string]any `json:"fields,omitempty"`
+	Sequence   uint64         `json:"sequence,omitempty"`
+	Timestamp  time.Time      `json:"timestamp"`
+	Type       string         `json:"type"`
+	Level      string         `json:"level,omitempty"`
+	Message    string         `json:"message"`
+	Source     string         `json:"source,omitempty"`
+	Pod        string         `json:"pod,omitempty"`
+	Container  string         `json:"container,omitempty"`
+	RuntimeUID string         `json:"runtime_uid,omitempty"`
+	Fields     map[string]any `json:"fields,omitempty"`
 }
 
 type ProviderInfo struct {

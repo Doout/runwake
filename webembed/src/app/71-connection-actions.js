@@ -6,6 +6,8 @@
     "edit-connection",
     "save-connection-edit",
     "view-connection-workloads",
+    "view-watchtower",
+    "close-watchtower",
     "switch-add-kind",
     "settings-tab",
     "manage-ssh-profiles",
@@ -53,7 +55,18 @@
         case "save-connection-edit":
           await saveConnectionEdit(target.dataset.id);
           break;
+        case "close-watchtower":
+          state.watchtowerConnectionID = "";
+          await renderWorkloads();
+          break;
+        case "view-watchtower":
+          state.watchtowerConnectionID = target.dataset.id || "";
+          state.filters = { search: "", connection: [state.watchtowerConnectionID], namespace: [], status: "" };
+          state.workloadBrowseMode = "auto";
+          navigate("/workloads");
+          break;
         case "view-connection-workloads":
+          state.watchtowerConnectionID = "";
           state.filters.connection = target.dataset.id ? [target.dataset.id] : [];
           state.filters.namespace = [];
           state.filters.status = "";

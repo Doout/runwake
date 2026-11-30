@@ -19,7 +19,10 @@
       for (const id of state.workloadObservedAt.keys()) {
         if (!available.has(id)) state.workloadObservedAt.delete(id);
       }
-      const uncachedConnections = state.connections
+      const discoveryConnections = state.watchtowerConnectionID
+        ? state.connections.filter(connection => connection.id === state.watchtowerConnectionID)
+        : state.connections;
+      const uncachedConnections = discoveryConnections
         .map(connection => connection.id)
         .filter(id => !state.workloadCachedConnections.has(id));
       if (uncachedConnections.length) await loadCachedWorkloads(uncachedConnections);
@@ -30,7 +33,10 @@
       throw error;
     }
     if (renderID !== state.workloadRenderID) return;
-    const missingConnections = state.connections
+    const discoveryConnections = state.watchtowerConnectionID
+      ? state.connections.filter(connection => connection.id === state.watchtowerConnectionID)
+      : state.connections;
+    const missingConnections = discoveryConnections
       .map(connection => connection.id)
       .filter(id => !state.workloadCachedConnections.has(id) || state.workloadPendingConnections.has(id));
     state.workloadRefreshing = missingConnections.length > 0;
@@ -43,14 +49,18 @@
     }
     if (missingConnections.length) {
       startWorkloadStream(renderID, true, missingConnections);
-    } else if (!state.metrics.size) {
-      loadWorkloadMetrics(renderID);
+    } else if (!state.metrics.size && discoveryConnections.length) {
+      loadWorkloadMetrics(renderID, state.watchtowerConnectionID ? [state.watchtowerConnectionID] : []);
     }
   }
 
-  function refreshWorkloads(connectionFilter = []) {
-    if (state.workloadRefreshing) return;
-    const connectionIDs = filterValues(connectionFilter);
+  function refreshWorkloads(connectionFilter = [], { afterMutation = false } = {}) {
+    if (state.workloadRefreshing && !afterMutation) return;
+    let connectionIDs = filterValues(connectionFilter);
+    if (state.workloadRefreshing && connectionIDs.length) {
+      const currentScope = filterValues(state.workloadRefreshScope);
+      connectionIDs = currentScope.length ? [...new Set([...currentScope, ...connectionIDs])] : [];
+    }
     const targetConnectionIDs = connectionIDs.length
       ? connectionIDs
       : state.connections.map(connection => connection.id);
@@ -91,6 +101,7 @@
           <div><h1 class="page-title">Workloads</h1></div>
           <div class="header-actions workload-header-actions">${state.connections.length ? `<button type="button" class="btn workload-header-action" data-action="save-workload-view" aria-label="Save workload view" title="Save workload view"><span class="workload-action-symbol" aria-hidden="true">☆</span><span class="workload-action-label">Save view</span></button>` : ""}<button type="button" id="refresh-workloads" class="btn workload-header-action" data-action="refresh-workloads" aria-label="${html(workloadRefreshTitle())}" title="${html(workloadRefreshTitle())}" ${state.workloadRefreshing ? "disabled" : ""}><span class="workload-action-symbol workload-refresh-symbol" aria-hidden="true">↻</span><span class="workload-action-label">${html(workloadRefreshLabel())}</span></button><button type="button" class="btn primary workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection"><span class="workload-action-symbol" aria-hidden="true">＋</span><span class="workload-action-label">Add connection</span></button></div>
         </header>
+        <div id="watchtower-panel">${watchtowerPanel()}</div>
         <div id="workload-errors">${workloadErrorNotice()}</div>
         <div id="metrics-availability">${metricsAvailability()}</div>
         ${state.connections.length ? `
@@ -370,6 +381,18 @@
       updateWorkloadWindow(true);
     }
     updateNamespaceOptions();
+    const watchtower = document.getElementById("watchtower-panel");
+    if (watchtower && state.watchtowerConnectionID) {
+      const openGroups = [...watchtower.querySelectorAll("details")].map(item => item.open);
+      const focused = watchtower.contains(document.activeElement) ? document.activeElement : null;
+      const focusAction = focused?.dataset.action;
+      const focusContainer = focused?.dataset.container;
+      const focusSummary = focused?.tagName === "SUMMARY" ? [...watchtower.querySelectorAll("summary")].indexOf(focused) : -1;
+      watchtower.innerHTML = watchtowerPanel();
+      watchtower.querySelectorAll("details").forEach((item, index) => { item.open = Boolean(openGroups[index]); });
+      if (focusSummary >= 0) watchtower.querySelectorAll("summary")[focusSummary]?.focus();
+      else if (focusAction) [...watchtower.querySelectorAll("[data-action]")].find(item => item.dataset.action === focusAction && item.dataset.container === focusContainer)?.focus();
+    }
     const errors = document.getElementById("workload-errors");
     if (errors) errors.innerHTML = workloadErrorNotice();
     const status = document.getElementById("workload-inventory-status");
@@ -653,6 +676,26 @@
     return Boolean(connection && connection.mode === "direct" && connection.access_mode === "manage");
   }
 
+  function dockerContainerLifecycleAction(item) {
+    if (!/^[a-f0-9]{64}$/i.test(item.uid || "")) return "";
+    const runtimeState = item.docker?.state || String(item.state || "").split(" · ")[0];
+    if (runtimeState === "created" || runtimeState === "exited") return "start";
+    if (runtimeState === "running" || runtimeState === "restarting") return "stop";
+    return "";
+  }
+
+  function dockerWorkloadStateDetail(item) {
+    const runtime = item.docker;
+    if (!runtime) return "";
+    const stopped = ["exited", "dead", "restarting"].includes(runtime.state);
+    const detail = [];
+    if (runtime.oom_killed) detail.push("OOM killed");
+    if (stopped && Number.isInteger(runtime.exit_code)) detail.push(`Exit code ${runtime.exit_code}`);
+    if (stopped && runtime.finished_at) detail.push(`Finished ${relativeTime(runtime.finished_at)}`);
+    if (["running", "paused"].includes(runtime.state) && runtime.started_at) detail.push(`Started ${relativeTime(runtime.started_at)}`);
+    return detail.join(" · ");
+  }
+
   function workloadActionCell(item) {
     if (item.platform !== "docker") return `<td class="workload-action-cell"><span aria-hidden="true">—</span></td>`;
     if (!canManageDockerConnection(item.connection_id)) {
@@ -662,12 +705,14 @@
       return `<td class="workload-action-cell"><span class="workload-access-note unavailable" title="The Docker Engine did not return a container ID">Unavailable</span></td>`;
     }
     const menuID = `workload-actions-${item.connection_id}-${item.uid}`;
+    const lifecycleAction = dockerContainerLifecycleAction(item);
     return `<td class="workload-action-cell">
       <div class="connection-action-menu workload-action-menu">
         <button type="button" class="connection-menu-trigger" data-action="toggle-connection-menu" aria-label="Runtime actions for ${html(item.name)}" aria-haspopup="menu" aria-controls="${html(menuID)}" aria-expanded="false">
           <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.4"></circle><circle cx="10" cy="10" r="1.4"></circle><circle cx="16" cy="10" r="1.4"></circle></svg>
         </button>
         <div id="${html(menuID)}" class="connection-menu" role="menu" aria-label="${html(item.name)} runtime actions" hidden>
+          ${lifecycleAction ? `<button type="button" role="menuitem" data-action="${lifecycleAction}-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" data-name="${html(item.name)}">${lifecycleAction === "start" ? "Start" : "Stop"} container</button>` : ""}
           <button type="button" role="menuitem" data-action="restart-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" data-name="${html(item.name)}">Restart container</button>
           <div class="connection-menu-separator" role="separator"></div>
           <button type="button" class="danger" role="menuitem" data-action="delete-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" data-name="${html(item.name)}">Delete container</button>
@@ -679,9 +724,10 @@
   function workloadRow(item, rowIndex = -1) {
     const readiness = item.desired ? `${Number(item.ready || 0)}/${item.desired} ready` : "";
     const restarts = item.restarts ? `${item.restarts} restart${item.restarts === 1 ? "" : "s"}` : "";
-    const detail = [readiness, restarts].filter(Boolean).join(" · ") || "No replica details";
     const metric = state.metrics.get(metricKey(item));
     const docker = item.platform === "docker";
+    const runtimeDetail = docker ? dockerWorkloadStateDetail(item) : "";
+    const detail = [runtimeDetail || readiness, restarts].filter(Boolean).join(" · ") || "No replica details";
     const composeProject = docker ? composeProjectName(item) : "";
     const composeService = docker ? composeServiceName(item) : "";
     const encoded = encodeURIComponent(JSON.stringify({
@@ -707,7 +753,7 @@
       <td class="workload-select-cell"><label class="workload-select-control" title="Select ${html(item.name)}"><input type="checkbox" data-select-workload="${html(selectionKey)}" data-request="${encoded}" aria-label="Select ${html(item.name)}" ${state.selectedWorkloads.has(selectionKey) ? "checked" : ""}></label></td>
       <td><div class="cell-title">${html(item.name)}</div><div class="cell-subtitle">${html(item.kind || item.platform)}</div><div class="workload-mobile-location">${html(locationPrimary)} · ${html(locationSecondary)}</div></td>
       <td>${locationPrimaryHTML}<div class="location-route"><span>${html(locationType)}</span><span aria-hidden="true">·</span><span title="${html(locationSecondary)}">${html(locationSecondary)}</span></div></td>
-      <td><span class="status ${statusBucket(item)}">${html(item.state || "Unknown")}</span><div class="cell-subtitle">${html(detail)}</div></td>
+      <td><span class="status ${statusBucket(item)}">${html(item.state || "Unknown")}</span><div class="cell-subtitle" title="${html(detail)}">${html(detail)}</div></td>
       <td data-metric-cell="cpu">${metricCPUCell(metric)}</td>
       <td data-metric-cell="memory">${metricMemoryCell(metric)}</td>
       ${workloadActionCell(item)}

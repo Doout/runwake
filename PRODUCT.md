@@ -36,11 +36,15 @@ Its position depends on a focused mechanism: it discovers directly connected wor
 
 - Discovers Docker containers and Kubernetes Deployments, StatefulSets, DaemonSets, Jobs, and standalone Pods.
 - Maps Docker Compose projects across services, containers, networks, ports, volumes, and bind-mounted Docker host paths.
+- Merges activity streams from containers in a selected Compose project or service.
+- Browses images, volumes, and networks on direct Docker connections and shows observed container references, including stopped containers.
 - Shows current CPU and memory usage, with additional Docker runtime metrics where available.
 - Streams current and previous logs, exact lifecycle events, and selected-workload metrics on demand.
+- Opens a bounded time window of buffered logs from an eligible runtime event.
 - Supports direct connections. Remote agents are planned for a later release.
-- Docker connections are read-only by default and can explicitly allow container restart, force-delete, and Compose-project restart.
-- Kubernetes connections remain read-only. Runwake does not edit or scale workloads, or provide arbitrary Docker lifecycle and configuration controls.
+- Docker connections are read-only by default and can explicitly allow container start, stop, restart, and force-delete. Managed Compose projects and services support previewed start, stop, and restart of existing containers.
+- Supports optional automatic image updates via a separately deployed, scoped Watchtower worker. Runwake shows observed enrollment and worker state from Docker inventory.
+- Kubernetes connections remain read-only. Docker resource inventory is observational.
 - Does not persist logs or metric history. Browser-side selected-workload history is bounded and temporary.
 - Does not provide durable search, traces, alerts, generated incident diagnoses, multi-user identity, per-user authorization, or multi-tenancy in the current MVP.
 - Kubernetes metrics depend on a `metrics.k8s.io` provider, but inventory, logs, and events continue when metrics are unavailable.

@@ -41,6 +41,23 @@ func TestPodRuntimeFingerprintChangesOnRestart(t *testing.T) {
 	}
 }
 
+func TestEventRecordContainerScope(t *testing.T) {
+	var event eventObject
+	if err := json.Unmarshal([]byte(`{"involvedObject":{"kind":"Pod","name":"multi-container","uid":"pod-id","fieldPath":"spec.containers{worker}"}}`), &event); err != nil {
+		t.Fatal(err)
+	}
+	record := eventRecord(event)
+	if record.Pod != "multi-container" || record.Container != "worker" || record.RuntimeUID != "pod-id" {
+		t.Fatalf("unexpected runtime scope: %+v", record)
+	}
+
+	event.InvolvedObject.FieldPath = "spec.containers{worker"
+	record = eventRecord(event)
+	if record.Container != "" || record.Pod != "multi-container" {
+		t.Fatalf("malformed container reference should retain only the pod scope: %+v", record)
+	}
+}
+
 func TestActivityScopeFiltersPodsAndContainers(t *testing.T) {
 	first := podObject{}
 	first.Metadata.Name = "web-a"

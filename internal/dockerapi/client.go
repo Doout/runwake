@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -223,7 +224,11 @@ func (c *Client) getJSON(ctx context.Context, versioned bool, resource string, q
 	return json.NewDecoder(resp.Body).Decode(target)
 }
 
-func (c *Client) change(ctx context.Context, method, resource string, query url.Values) error {
+func (c *Client) change(ctx context.Context, method, resource string, query url.Values, acceptedStatuses ...int) error {
+	return c.changeWithClient(ctx, c.httpClient, method, resource, query, acceptedStatuses...)
+}
+
+func (c *Client) changeWithClient(ctx context.Context, client *http.Client, method, resource string, query url.Values, acceptedStatuses ...int) error {
 	u := *c.baseURL
 	u.Path = path.Join(u.Path, c.apiPath(resource))
 	u.RawQuery = query.Encode()
@@ -232,13 +237,13 @@ func (c *Client) change(ctx context.Context, method, resource string, query url.
 		return err
 	}
 	req.Header.Set("User-Agent", "runwake/0.1")
-	resp, err := c.httpClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	if (resp.StatusCode >= 200 && resp.StatusCode < 300) || slices.Contains(acceptedStatuses, resp.StatusCode) {
 		return nil
 	}
 	var payload struct {
@@ -412,6 +417,37 @@ func (c *Client) RestartContainer(ctx context.Context, id string, timeoutSeconds
 	return c.change(ctx, http.MethodPost, "/containers/"+url.PathEscape(id)+"/restart", query)
 }
 
+func (c *Client) StartContainer(ctx context.Context, id string) error {
+	return c.setContainerRunning(ctx, c.httpClient, id, "start", nil)
+}
+
+func (c *Client) StopContainer(ctx context.Context, id string, timeoutSeconds int) error {
+	query := url.Values{"t": {strconv.Itoa(timeoutSeconds)}}
+	client := c.httpClient
+	if transport, ok := client.Transport.(*http.Transport); ok && time.Duration(timeoutSeconds+15)*time.Second > transport.ResponseHeaderTimeout {
+		// The Engine answers after the grace period when it needs to force a stop.
+		mutationTransport := transport.Clone()
+		mutationTransport.ResponseHeaderTimeout = time.Duration(timeoutSeconds+15) * time.Second
+		client = &http.Client{Transport: mutationTransport}
+		defer client.CloseIdleConnections()
+	}
+	return c.setContainerRunning(ctx, client, id, "stop", query)
+}
+
+func (c *Client) setContainerRunning(ctx context.Context, client *http.Client, id, action string, query url.Values) error {
+	if _, err := hex.DecodeString(id); len(id) != 64 || err != nil {
+		return errors.New("a full Docker container ID is required")
+	}
+	inspect, err := c.Inspect(ctx, id)
+	if err != nil {
+		return err
+	}
+	if inspect.ID != id {
+		return errors.New("docker did not return the requested full container ID")
+	}
+	return c.changeWithClient(ctx, client, http.MethodPost, "/containers/"+url.PathEscape(id)+"/"+action, query, http.StatusNotModified)
+}
+
 func (c *Client) DeleteContainer(ctx context.Context, id string, force bool) error {
 	if _, err := c.Negotiate(ctx); err != nil {
 		return err
@@ -427,7 +463,7 @@ func (c *Client) RestartComposeProject(ctx context.Context, project string, time
 	}
 	ids := make([]string, 0)
 	for _, container := range containers {
-		if container.Labels["com.docker.compose.project"] == project {
+		if container.Labels["com.docker.compose.project"] == project && !isComposeOneOff(container.Labels) {
 			ids = append(ids, container.ID)
 		}
 	}
@@ -539,7 +575,11 @@ func dockerWorkload(summary ContainerSummary, inspect ContainerInspect, connecti
 	if name == "" && len(summary.Names) > 0 {
 		name = strings.TrimPrefix(summary.Names[0], "/")
 	}
-	state := inspect.State.Status
+	containerState := inspect.State.Status
+	if containerState == "" {
+		containerState = summary.State
+	}
+	state := containerState
 	severity := "muted"
 	switch {
 	case inspect.State.OOMKilled || inspect.State.Dead || (state == "exited" && inspect.State.ExitCode != 0):
@@ -558,7 +598,11 @@ func dockerWorkload(summary ContainerSummary, inspect ContainerInspect, connecti
 	if labels == nil {
 		labels = summary.Labels
 	}
-	updated, _ := time.Parse(time.RFC3339Nano, inspect.State.StartedAt)
+	docker := dockerWorkloadDetails(inspect, labels, containerState)
+	var startedAt time.Time
+	if docker.StartedAt != nil {
+		startedAt = *docker.StartedAt
+	}
 	return model.Workload{
 		ConnectionID: connectionID,
 		Connection:   connectionName,
@@ -574,13 +618,15 @@ func dockerWorkload(summary ContainerSummary, inspect ContainerInspect, connecti
 		Images:       []string{inspect.Config.Image},
 		Containers:   []string{name},
 		Labels:       labels,
-		StartedAt:    updated,
-		Docker:       dockerWorkloadDetails(inspect, labels),
+		StartedAt:    startedAt,
+		Docker:       docker,
 	}
 }
 
-func dockerWorkloadDetails(inspect ContainerInspect, labels map[string]string) *model.DockerWorkload {
+func dockerWorkloadDetails(inspect ContainerInspect, labels map[string]string, state string) *model.DockerWorkload {
 	details := &model.DockerWorkload{
+		State:                  state,
+		OOMKilled:              inspect.State.OOMKilled,
 		ComposeProject:         labels["com.docker.compose.project"],
 		ComposeService:         labels["com.docker.compose.service"],
 		ComposeContainerNumber: labels["com.docker.compose.container-number"],
@@ -590,6 +636,19 @@ func dockerWorkloadDetails(inspect ContainerInspect, labels map[string]string) *
 		DependsOn:              composeDependencies(labels["com.docker.compose.depends_on"]),
 		Hostname:               inspect.Config.Hostname,
 		NetworkMode:            inspect.HostConfig.NetworkMode,
+	}
+	if inspect.State.Health != nil {
+		details.Health = inspect.State.Health.Status
+	}
+	if state == "exited" || state == "dead" || state == "restarting" {
+		exitCode := inspect.State.ExitCode
+		details.ExitCode = &exitCode
+	}
+	if started, err := time.Parse(time.RFC3339Nano, inspect.State.StartedAt); err == nil && !started.IsZero() {
+		details.StartedAt = &started
+	}
+	if finished, err := time.Parse(time.RFC3339Nano, inspect.State.FinishedAt); err == nil && !finished.IsZero() {
+		details.FinishedAt = &finished
 	}
 	for name, attachment := range inspect.NetworkSettings.Networks {
 		aliases := append([]string(nil), attachment.Aliases...)
@@ -973,7 +1032,7 @@ func (c *Client) streamLogs(ctx context.Context, inspect ContainerInspect, tail 
 	if inspect.Config.Tty || !strings.Contains(resp.Header.Get("Content-Type"), "multiplexed-stream") && !strings.Contains(resp.Header.Get("Content-Type"), "raw-stream") {
 		return scanLines(ctx, resp.Body, "log", func(ts time.Time, message string) error {
 			select {
-			case out <- model.ActivityRecord{Timestamp: ts, Type: "log", Level: "log", Source: "docker-log", Container: name, Message: message}:
+			case out <- model.ActivityRecord{Timestamp: ts, Type: "log", Level: "log", Source: "docker-log", Container: name, RuntimeUID: inspect.ID, Message: message}:
 				return nil
 			case <-ctx.Done():
 				return ctx.Err()
@@ -987,7 +1046,7 @@ func (c *Client) streamLogs(ctx context.Context, inspect ContainerInspect, tail 
 		}
 		ts, message := parseTimestampedLine(line)
 		select {
-		case out <- model.ActivityRecord{Timestamp: ts, Type: "log", Level: level, Source: "docker-log", Container: name, Message: message}:
+		case out <- model.ActivityRecord{Timestamp: ts, Type: "log", Level: level, Source: "docker-log", Container: name, RuntimeUID: inspect.ID, Message: message}:
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
@@ -1033,7 +1092,7 @@ func (c *Client) streamEvents(ctx context.Context, containerID string, out chan<
 			}
 		}
 		select {
-		case out <- model.ActivityRecord{Timestamp: ts, Type: "event", Level: level, Source: "docker-event", Container: event.Actor.Attributes["name"], Message: event.Action, Fields: fields}:
+		case out <- model.ActivityRecord{Timestamp: ts, Type: "event", Level: level, Source: "docker-event", Container: event.Actor.Attributes["name"], RuntimeUID: containerID, Message: event.Action, Fields: fields}:
 		case <-ctx.Done():
 			return ctx.Err()
 		}

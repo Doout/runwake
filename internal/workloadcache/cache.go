@@ -74,6 +74,9 @@ func cloneWorkloads(workloads []model.Workload) []model.Workload {
 			continue
 		}
 		docker := *workload.Docker
+		docker.ExitCode = clonePointer(docker.ExitCode)
+		docker.StartedAt = clonePointer(docker.StartedAt)
+		docker.FinishedAt = clonePointer(docker.FinishedAt)
 		docker.DependsOn = slices.Clone(workload.Docker.DependsOn)
 		docker.Mounts = slices.Clone(workload.Docker.Mounts)
 		docker.Ports = slices.Clone(workload.Docker.Ports)
@@ -84,4 +87,12 @@ func cloneWorkloads(workloads []model.Workload) []model.Workload {
 		out[index].Docker = &docker
 	}
 	return out
+}
+
+func clonePointer[T any](pointer *T) *T {
+	if pointer == nil {
+		return nil
+	}
+	value := *pointer
+	return &value
 }

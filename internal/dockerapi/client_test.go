@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -245,6 +246,30 @@ func TestDockerWorkloadIncludesComposeTopology(t *testing.T) {
 	}
 	if len(workload.Docker.Ports) != 2 || workload.Docker.Ports[0].HostPort != 18080 || workload.Docker.Ports[1].ContainerPort != 9090 {
 		t.Fatalf("ports = %#v", workload.Docker.Ports)
+	}
+}
+
+func TestDockerWorkloadPreservesLifecycleDetails(t *testing.T) {
+	var inspect ContainerInspect
+	err := json.Unmarshal([]byte(`{"State":{"Status":"running","Running":true,"StartedAt":"2026-11-29T12:00:00Z","FinishedAt":"0001-01-01T00:00:00Z","Health":{"Status":"healthy"}}}`), &inspect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workload := dockerWorkload(ContainerSummary{}, inspect, "docker", "Docker")
+	if workload.State != "running · healthy" || workload.Docker.State != "running" || workload.Docker.Health != "healthy" ||
+		workload.Docker.StartedAt == nil || workload.Docker.FinishedAt != nil || workload.Docker.ExitCode != nil {
+		t.Fatalf("unexpected running workload: %q, %#v", workload.State, workload.Docker)
+	}
+
+	inspect = ContainerInspect{}
+	err = json.Unmarshal([]byte(`{"State":{"Status":"exited","ExitCode":0,"FinishedAt":"2026-11-29T12:00:00Z"}}`), &inspect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workload = dockerWorkload(ContainerSummary{}, inspect, "docker", "Docker")
+	if workload.Docker.State != "exited" || workload.Docker.StartedAt != nil || workload.Docker.FinishedAt == nil ||
+		workload.Docker.ExitCode == nil || *workload.Docker.ExitCode != 0 {
+		t.Fatalf("unexpected exited workload: %#v", workload.Docker)
 	}
 }
 

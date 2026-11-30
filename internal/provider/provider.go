@@ -33,6 +33,12 @@ type DockerController interface {
 	RestartComposeProject(ctx context.Context, project string, timeoutSeconds int) (int, error)
 }
 
+// DockerContainerLifecycle adds start and stop to a managed Docker provider.
+type DockerContainerLifecycle interface {
+	StartContainer(ctx context.Context, containerID string) error
+	StopContainer(ctx context.Context, containerID string, timeoutSeconds int) error
+}
+
 type Factory interface {
 	ProviderFor(connection model.Connection) (Provider, error)
 }

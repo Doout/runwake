@@ -1,30 +1,37 @@
   registerActionHandler("runtime operations", [
+    "start-docker-container",
+    "stop-docker-container",
     "restart-docker-container",
     "delete-docker-container",
-    "restart-compose-project",
+    "confirm-start-docker-container",
+    "confirm-stop-docker-container",
     "confirm-restart-docker-container",
-    "confirm-delete-docker-container",
-    "confirm-restart-compose-project"
+    "confirm-delete-docker-container"
   ], async (action, { target, event }) => {
     switch (action) {
+        case "start-docker-container":
+        case "stop-docker-container":
         case "restart-docker-container":
-          showRestartDockerContainerConfirmation(target.dataset.connection || "", target.dataset.container || "", target.dataset.name || "Container");
+          showDockerContainerLifecycleConfirmation(action.split("-")[0], target.dataset.connection || "", target.dataset.container || "", target.dataset.name || "Container");
           break;
         case "delete-docker-container":
           showDeleteDockerContainerConfirmation(target.dataset.connection || "", target.dataset.container || "", target.dataset.name || "Container");
           break;
-        case "restart-compose-project":
-          showRestartComposeProjectConfirmation(target.dataset.connection || "", target.dataset.project || "");
-          break;
-        case "confirm-restart-docker-container":
+        case "confirm-start-docker-container":
+        case "confirm-stop-docker-container":
+        case "confirm-restart-docker-container": {
+          const operation = action.split("-")[1];
+          const pendingLabels = { start: "Starting…", stop: "Stopping…", restart: "Restarting…" };
+          const completed = { start: "started", stop: "stopped", restart: "restarted" };
           await performDockerRuntimeAction(target, {
             connectionID: target.dataset.connection || "",
-            path: `/api/v1/connections/${encodeURIComponent(target.dataset.connection || "")}/docker/containers/${encodeURIComponent(target.dataset.container || "")}/restart`,
+            path: `/api/v1/connections/${encodeURIComponent(target.dataset.connection || "")}/docker/containers/${encodeURIComponent(target.dataset.container || "")}/${operation}`,
             request: { method: "POST" },
-            pendingLabel: "Restarting…",
-            successMessage: () => `${target.dataset.name || "Container"} restarted`,
+            pendingLabel: pendingLabels[operation],
+            successMessage: () => `${target.dataset.name || "Container"} ${completed[operation]}`,
           });
           break;
+        }
         case "confirm-delete-docker-container":
           await performDockerRuntimeAction(target, {
             connectionID: target.dataset.connection || "",
@@ -33,15 +40,6 @@
             pendingLabel: "Deleting…",
             removeContainerID: target.dataset.container || "",
             successMessage: () => `${target.dataset.name || "Container"} deleted`,
-          });
-          break;
-        case "confirm-restart-compose-project":
-          await performDockerRuntimeAction(target, {
-            connectionID: target.dataset.connection || "",
-            path: `/api/v1/connections/${encodeURIComponent(target.dataset.connection || "")}/docker/compose/restart`,
-            request: { method: "POST", body: JSON.stringify({ project: target.dataset.project || "" }) },
-            pendingLabel: "Restarting…",
-            successMessage: response => `${target.dataset.project || "Compose project"} restarted · ${response?.containers || 0} container${response?.containers === 1 ? "" : "s"}`,
           });
           break;
       default:

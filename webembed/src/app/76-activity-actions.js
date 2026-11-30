@@ -10,6 +10,8 @@
     "log-jump-forward",
     "jump-log-match",
     "select-log-record",
+    "show-event-log-window",
+    "close-event-log-window",
     "format-log-record",
     "copy-log-record",
     "toggle-log-entry",
@@ -57,6 +59,7 @@
           startActivityStream(state.stream.request, state.stream.records, { liveOnly: true, scrollTop: container?.scrollTop, follow: document.getElementById("stream-follow")?.checked });
         } break;
         case "clear-stream": if (state.stream) {
+          closeEventLogWindow({ restoreFocus: false });
           state.stream.records = [];
           state.stream.seen.clear();
           state.stream.renderedCount = 0;
@@ -76,6 +79,8 @@
         case "log-jump-forward": moveLogJump(1); break;
         case "jump-log-match": jumpToLogIndex(Number(target.dataset.index)); break;
         case "select-log-record": selectLogRecord(Number(target.dataset.index)); break;
+        case "show-event-log-window": openEventLogWindow(target.dataset.key, target); break;
+        case "close-event-log-window": closeEventLogWindow(); break;
         case "format-log-record": formatSelectedLogRecord(Number(target.dataset.index), target.dataset.format); break;
         case "copy-log-record": await copyLogRecord(Number(target.dataset.index)); break;
         case "toggle-log-entry": toggleLogEntry(Number(target.dataset.index)); break;

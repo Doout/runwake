@@ -1,0 +1,63 @@
+# Automatic Docker container updates
+
+Install one worker on each Docker host where you want automatic updates. The worker checks the registry for each enrolled container's existing image tag, pulls a new image when the digest changes and rolls through replacements one at a time. It uses the host's Docker socket and continues on its own schedule while Runwake is offline. The standard Runwake installation starts zero workers.
+
+## Configure a host
+
+From the Runwake checkout on the Docker host, choose a unique host identifier and generate its schedule. For example, `lab-west` produces the scope `runwake-lab-west`.
+
+```sh
+scripts/configure-updates.sh lab-west > updates.env
+docker compose --env-file updates.env -f deploy/compose.updates.yaml --profile updates config
+docker compose --env-file updates.env -f deploy/compose.updates.yaml --profile updates up -d
+```
+
+Use a scope dedicated to this worker. Watchtower removes other Watchtower instances in its scope at startup. On rootless Docker, set `RUNWAKE_DOCKER_SOCKET` to the host's Unix socket path before running Compose. Access to this socket gives the worker administrative control of the host daemon. Private registries require pull credentials in the worker. Mount a read-only, pull-only Docker config as `/config.json` if needed. [Upstream registry authentication](https://watchtower.nickfedor.com/v1.24.1/configuration/registry-and-authentication/)
+
+The default is one check every 24 hours, with a repeatable UTC offset derived from the host identifier. To check every six hours with checks spread across the first 30 minutes of each interval, run `scripts/configure-updates.sh lab-west 6 30 > updates.env` and reapply the worker. Supported intervals are 1, 2, 3, 4, 6, 8, 12 and 24 hours. Set the jitter window to zero to align checks to the beginning of the interval. The generated env file records the exact six-field UTC cron schedule.
+
+## Enroll a container
+
+Add both labels to the service in its owning Compose project, then apply that project's normal deployment. Docker stores labels when it creates a container. Use the same image tag you want the worker to follow.
+
+```yaml
+services:
+  app:
+    image: your-registry.example/team/app:stable
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: runwake-lab-west
+```
+
+The worker checks running containers with the exact enable value and matching scope. A container labeled `com.centurylinklabs.watchtower.monitor-only: "true"` can be checked without applying updates. A digest-pinned image already identifies immutable content. Named volumes and bind mounts persist across replacement, and old images remain available for manual rollback. Watchtower leaves existing anonymous volumes on disk and gives the replacement fresh anonymous volumes. Before enrolling a stateful service, inspect its mounts with `docker inspect --format '{{json .Mounts}}' CONTAINER`. Adopt any anonymous volume that holds data by declaring its generated `Name` as an external volume and mounting it at its existing `Destination`. Apply the owning project and verify the data before adding the update labels.
+
+```yaml
+services:
+  app:
+    volumes:
+      - app-data:/data
+volumes:
+  app-data:
+    external: true
+    name: REPLACE_WITH_EXISTING_VOLUME_NAME
+```
+
+Test application-level data migrations separately. Services sharing another container's network namespace can lose connectivity when the owning container is replaced. Update those services together through their owning project.
+
+## Inspect, pause or remove
+
+Open **Connections → Automatic updates** in Runwake to inspect the discovered worker and enrollment labels. On a connection that permits container changes, you can stop or start the worker. Setting a connection to read-only limits Runwake's controls. To suspend scheduled updates, stop the worker itself.
+
+```sh
+docker compose --env-file updates.env -f deploy/compose.updates.yaml --profile updates logs --tail 100
+docker compose --env-file updates.env -f deploy/compose.updates.yaml --profile updates stop
+docker compose --env-file updates.env -f deploy/compose.updates.yaml --profile updates start
+```
+
+To withdraw one application, remove its enable label and reapply its project. To remove the worker, run the same Compose command with `down`. To roll back an application, first suspend its updates, then deploy its previous known-good digest from its owning project.
+
+## Verify the worker
+
+Run `scripts/test-update-worker.sh` to check the default profile, required scope and staggered schedule. Run `scripts/test-update-worker.sh --dind` against a Docker development context to check a real registry tag change in a disposable nested Docker Engine. This test starts a privileged fixture, creates its own registry and removes the fixture and its anonymous volumes on exit.
+
+The template pins the multi-platform image for Watchtower 1.24.1. This release negotiates the Docker API version with the daemon. Version 1.24.2 introduced recreation of excluded containers that join an updated container's network namespace. Repeat the isolation test before changing the pin. [Watchtower release](https://github.com/nicholas-fedor/watchtower/releases/tag/v1.24.1) · [Upstream network behavior change](https://github.com/nicholas-fedor/watchtower/pull/3991)

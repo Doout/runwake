@@ -23,7 +23,7 @@ runwake server
 ## Core packages
 
 - `internal/kube` — direct Kubernetes API access and kubeconfig parsing;
-- `internal/dockerapi` — Docker Engine inventory, events, logs, metrics, Compose metadata, and guarded container/project actions;
+- `internal/dockerapi` — Docker Engine workload and resource inventory, events, logs, metrics, Compose metadata, and guarded container actions;
 - `internal/provider` — normalized provider interfaces;
 - `internal/activity` — shared on-demand streams, bounded replay, and fan-out;
 - `internal/metrics` — current snapshot caching and selected-workload metric streams;
@@ -39,8 +39,8 @@ API routes, executables, and release artifacts are disabled in `0.1.x`.
 A provider exposes inventory, namespaces, current metrics, live activity, and
 selected-workload metric streams. Kubernetes and Docker implementations normalize
 their output into shared workload, activity, and metric records. Direct Docker
-providers additionally implement a small optional controller interface for
-container restart/delete and Compose-project restart.
+providers additionally expose optional interfaces for resource inventory and
+guarded Docker runtime actions.
 
 ## Activity fan-out
 
@@ -57,7 +57,8 @@ bounded in-memory replay
 
 The upstream closes after the final subscriber leaves. Runwake does not persist
 logs. A slow viewer receives an explicit dropped-record marker instead of blocking
-the provider.
+the provider. Opening nearby logs from a runtime event filters the browser's
+existing buffer by timestamp and source. It makes no additional upstream request.
 
 ## Metrics
 
@@ -91,10 +92,14 @@ the API shape.
 
 The Docker client negotiates the Engine API, inspects containers, streams logs and
 events, and reads current stats. Inspect metadata also supplies Compose services,
-networks, ports, volumes, and bind mounts for the topology view. Runtime action
-routes load the saved connection again, require direct Docker `manage` access,
-then invoke the narrow controller interface and invalidate inventory and metric
-snapshots after success.
+networks, ports, volumes, and bind mounts for the topology view. Resource reads
+combine bounded lists of images, volumes, and networks with container summaries.
+They preserve available results when a list or its container references are
+incomplete. Runtime action routes reload the saved connection, require direct
+Docker `manage` access, and invalidate inventory and metric snapshots after
+applying changes. Compose plans resolve existing containers and dependency
+labels from Docker. Apply verifies the preview revision against a fresh plan
+before acting on the ordered targets.
 
 ## Desktop delivery
 

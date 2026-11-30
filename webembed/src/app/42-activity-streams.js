@@ -1,4 +1,5 @@
   function startActivityStream(request, retainedRecords = [], options = {}) {
+    closeEventLogWindow({ restoreFocus: false });
     stopActivityStream();
     const events = document.getElementById("stream-events")?.checked === true;
     const previous = document.getElementById("stream-previous")?.checked !== false;
@@ -44,7 +45,7 @@
     }
     updateLogSourceOptions();
     updateLogTargetOptions(null, targetProfile);
-    if (retained.length) scheduleActivityRender(true);
+    scheduleActivityRender(true);
     if (Number.isFinite(options.scrollTop)) requestAnimationFrame(() => {
       const container = document.getElementById("stream");
       const follow = document.getElementById("stream-follow");

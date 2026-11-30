@@ -78,3 +78,7 @@
 .tab { padding: 10px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); }
 .tab.active { color: var(--text); border-bottom-color: var(--accent); }
 .code-block { max-height: 330px; margin: 0; padding: 13px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--evidence-surface); font-size: var(--font-size-data); line-height: 1.5; white-space: pre; overflow: auto; }
+
+.sdk-alert-backdrop { position: fixed; inset: 0; z-index: 50; background: color-mix(in srgb, var(--bg) 74%, transparent); }
+.sdk-alert-content { position: fixed; z-index: 51; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100% - 48px)); }
+.sdk-alert-content[hidden], .sdk-alert-backdrop[hidden] { display: none; }

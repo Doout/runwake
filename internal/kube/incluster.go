@@ -468,13 +468,13 @@ func (p *InClusterProvider) runAPIPodStreams(ctx context.Context, request model.
 			wg.Add(1)
 			go func(status containerStatus) {
 				defer wg.Done()
-				p.streamLogs(ctx, pod.Metadata.Namespace, pod.Metadata.Name, status.Name, tail, true, false, out)
+				p.streamLogs(ctx, pod.Metadata, status.Name, tail, true, false, out)
 			}(status)
 		}
 		wg.Add(1)
 		go func(status containerStatus) {
 			defer wg.Done()
-			p.streamLogs(ctx, pod.Metadata.Namespace, pod.Metadata.Name, status.Name, tail, false, true, out)
+			p.streamLogs(ctx, pod.Metadata, status.Name, tail, false, true, out)
 		}(status)
 	}
 	wg.Wait()
@@ -601,21 +601,21 @@ func (p *InClusterProvider) watchEvents(ctx context.Context, pod podObject, out 
 	}
 }
 
-func (p *InClusterProvider) streamLogs(ctx context.Context, namespace, pod, container string, tail int, previous, follow bool, out chan<- model.ActivityRecord) {
+func (p *InClusterProvider) streamLogs(ctx context.Context, meta objectMeta, container string, tail int, previous, follow bool, out chan<- model.ActivityRecord) {
 	values := url.Values{}
 	values.Set("container", container)
 	values.Set("timestamps", "true")
 	values.Set("tailLines", strconv.Itoa(tail))
 	values.Set("previous", strconv.FormatBool(previous))
 	values.Set("follow", strconv.FormatBool(follow))
-	path := "/api/v1/namespaces/" + url.PathEscape(namespace) + "/pods/" + url.PathEscape(pod) + "/log?" + values.Encode()
+	path := "/api/v1/namespaces/" + url.PathEscape(meta.Namespace) + "/pods/" + url.PathEscape(meta.Name) + "/log?" + values.Encode()
 	resp, err := p.request(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		if previous {
 			return
 		}
 		select {
-		case out <- model.ActivityRecord{Timestamp: time.Now().UTC(), Type: "error", Level: "error", Source: "runwake-agent", Pod: pod, Container: container, Message: err.Error()}:
+		case out <- model.ActivityRecord{Timestamp: time.Now().UTC(), Type: "error", Level: "error", Source: "runwake-agent", Pod: meta.Name, Container: container, Message: err.Error()}:
 		case <-ctx.Done():
 		}
 		return
@@ -629,7 +629,7 @@ func (p *InClusterProvider) streamLogs(ctx context.Context, namespace, pod, cont
 		if previous {
 			fields["previous"] = true
 		}
-		record := model.ActivityRecord{Timestamp: ts, Type: "log", Level: "log", Source: "kubernetes-log", Pod: pod, Container: container, Message: message, Fields: fields}
+		record := model.ActivityRecord{Timestamp: ts, Type: "log", Level: "log", Source: "kubernetes-log", Pod: meta.Name, Container: container, RuntimeUID: meta.UID, Message: message, Fields: fields}
 		select {
 		case out <- record:
 		case <-ctx.Done():

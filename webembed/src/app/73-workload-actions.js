@@ -63,6 +63,11 @@
         case "clear-filters":
           state.filters = { search: "", connection: [], namespace: [], status: "" };
           state.workloadBrowseMode = "auto";
+          if (state.watchtowerConnectionID) {
+            state.watchtowerConnectionID = "";
+            await renderWorkloads();
+            break;
+          }
           syncWorkloadFilterControls();
           updateWorkloadView(true);
           break;

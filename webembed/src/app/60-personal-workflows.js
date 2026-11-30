@@ -227,6 +227,7 @@
     ] : [];
     const base = [
       { id: "workloads", label: "Open workloads", detail: "Navigation", run: () => navigate("/workloads") },
+      { id: "resources", label: "Open resources", detail: "Navigation", run: () => navigate("/resources") },
       ...investigationCommands,
       { id: "connections", label: "Open connections", detail: "Navigation", run: () => navigate("/connections") },
       { id: "settings", label: "Open settings", detail: "Navigation", run: () => navigate("/settings") },
@@ -311,20 +312,32 @@
   }
 
   function showModal(content, className = "") {
-    if (!modalRoot.querySelector('[role="dialog"]')) modalReturnFocus = document.activeElement;
-    modalRoot.innerHTML = `<div class="modal-backdrop" data-action="backdrop"><section class="modal ${className}" role="dialog" aria-modal="true" tabindex="-1">${content}</section></div>`;
-    const dialog = modalRoot.querySelector('[role="dialog"]');
+    if (!modalRoot.childElementCount) modalReturnFocus = document.activeElement;
+    const isConfirmation = className.split(/\s+/).includes("confirm-modal");
+    if (isConfirmation) {
+      modalRoot.innerHTML = `<ui-alert-dialog><ui-alert-dialog-backdrop class="sdk-alert-backdrop" hidden></ui-alert-dialog-backdrop><ui-alert-dialog-content class="modal ${className} sdk-alert-content" hidden tabindex="-1">${content}</ui-alert-dialog-content></ui-alert-dialog>`;
+    } else {
+      modalRoot.innerHTML = `<div class="modal-backdrop" data-action="backdrop"><section class="modal ${className}" role="dialog" aria-modal="true" tabindex="-1">${content}</section></div>`;
+    }
+    const dialog = modalRoot.querySelector(isConfirmation ? "ui-alert-dialog-content" : '[role="dialog"]');
     const title = dialog?.querySelector(".modal-title, h1, h2, h3");
     if (title) {
       if (!title.id) title.id = `modal-title-${++modalTitleSequence}`;
       dialog.setAttribute("aria-labelledby", title.id);
     } else if (dialog?.classList.contains("command-palette-modal")) dialog.setAttribute("aria-label", "Command palette");
     else dialog?.setAttribute("aria-label", "Dialog");
-    dialog?.addEventListener("keydown", trapModalFocus);
+    if (!isConfirmation) dialog?.addEventListener("keydown", trapModalFocus);
+    if (isConfirmation) {
+      const alert = modalRoot.querySelector("ui-alert-dialog");
+      alert.addEventListener("openchange", event => {
+        if (!event.detail.value) closeModal();
+      });
+      alert.open = true;
+    }
     app.inert = true;
     app.setAttribute("aria-hidden", "true");
     document.body.classList.add("modal-open");
-    requestAnimationFrame(() => {
+    if (!isConfirmation) requestAnimationFrame(() => {
       const preferred = dialog?.querySelector("[autofocus]") || modalFocusableElements(dialog)[0] || dialog;
       preferred?.focus({ preventScroll: true });
     });

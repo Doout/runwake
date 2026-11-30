@@ -738,13 +738,13 @@ func (p *KubectlProvider) runKubectlPodStreams(ctx context.Context, s *kubectlSe
 			wg.Add(1)
 			go func(status containerStatus) {
 				defer wg.Done()
-				p.streamKubectlLogs(ctx, s, pod.Metadata.Namespace, pod.Metadata.Name, status.Name, tail, true, false, out)
+				p.streamKubectlLogs(ctx, s, pod.Metadata, status.Name, tail, true, false, out)
 			}(status)
 		}
 		wg.Add(1)
 		go func(status containerStatus) {
 			defer wg.Done()
-			p.streamKubectlLogs(ctx, s, pod.Metadata.Namespace, pod.Metadata.Name, status.Name, tail, false, true, out)
+			p.streamKubectlLogs(ctx, s, pod.Metadata, status.Name, tail, false, true, out)
 		}(status)
 	}
 	wg.Wait()
@@ -886,8 +886,8 @@ func (p *KubectlProvider) watchEvents(ctx context.Context, s *kubectlSession, po
 	_ = cmd.Wait()
 }
 
-func (p *KubectlProvider) streamKubectlLogs(ctx context.Context, s *kubectlSession, namespace, pod, container string, tail int, previous, follow bool, out chan<- model.ActivityRecord) {
-	args := []string{"logs", "-n", namespace, pod, "-c", container, "--timestamps=true", "--tail=" + strconv.Itoa(tail)}
+func (p *KubectlProvider) streamKubectlLogs(ctx context.Context, s *kubectlSession, meta objectMeta, container string, tail int, previous, follow bool, out chan<- model.ActivityRecord) {
+	args := []string{"logs", "-n", meta.Namespace, meta.Name, "-c", container, "--timestamps=true", "--tail=" + strconv.Itoa(tail)}
 	if previous {
 		args = append(args, "--previous=true")
 	}
@@ -922,7 +922,7 @@ func (p *KubectlProvider) streamKubectlLogs(ctx context.Context, s *kubectlSessi
 			if previous {
 				fields["previous"] = true
 			}
-			record := model.ActivityRecord{Timestamp: ts, Type: "log", Level: level, Source: "kubernetes-log", Pod: pod, Container: container, Message: message, Fields: fields}
+			record := model.ActivityRecord{Timestamp: ts, Type: "log", Level: level, Source: "kubernetes-log", Pod: meta.Name, Container: container, RuntimeUID: meta.UID, Message: message, Fields: fields}
 			select {
 			case out <- record:
 			case <-ctx.Done():

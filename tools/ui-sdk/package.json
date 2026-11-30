@@ -1,0 +1,12 @@
+{
+  "name": "runwake-ui-sdk",
+  "private": true,
+  "scripts": {
+    "build": "esbuild index.js --bundle --minify --target=es2022 --banner:js='/*! UI SDK Copyright 2026 Vercel, Inc. Apache-2.0; see ui-sdk-license.txt and ui-sdk-core-license.txt. */' --outfile=../../webembed/dist/ui-sdk.js"
+  },
+  "devDependencies": {
+    "@ui-sdk/core": "0.1.0-beta.20",
+    "@ui-sdk/web": "0.1.0-beta.20",
+    "esbuild": "0.28.2"
+  }
+}
