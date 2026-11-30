@@ -82,7 +82,8 @@ func (s *Server) scheduleLocked(c model.Connection) (*scheduledConnection, error
 		s.imageSchedules.connections = make(map[string]*scheduledConnection)
 	}
 	entry := s.imageSchedules.connections[c.ID]
-	if entry == nil {
+	loaded := entry == nil
+	if loaded {
 		data, exists, err := s.state.ReadImageCheckSchedule(c.ID)
 		if err != nil {
 			return nil, err
@@ -93,7 +94,7 @@ func (s *Server) scheduleLocked(c model.Connection) (*scheduledConnection, error
 		entry = &scheduledConnection{state: data, configured: exists}
 		s.imageSchedules.connections[c.ID] = entry
 	}
-	if !entry.state.ConnectionUpdatedAt.Equal(c.UpdatedAt) || !entry.state.ConnectionCreatedAt.Equal(c.CreatedAt) {
+	if (loaded && entry.configured) || !entry.state.ConnectionUpdatedAt.Equal(c.UpdatedAt) || !entry.state.ConnectionCreatedAt.Equal(c.CreatedAt) {
 		if entry.cancelRun != nil {
 			entry.cancelRun()
 		}
@@ -105,6 +106,7 @@ func (s *Server) scheduleLocked(c model.Connection) (*scheduledConnection, error
 			if entry.configured {
 				// Persist the reset so repointing the connection back cannot revive a previous opt-in.
 				if err := s.state.SaveImageCheckSchedule(c.ID, reset); err != nil {
+					delete(s.imageSchedules.connections, c.ID)
 					return nil, err
 				}
 			}
