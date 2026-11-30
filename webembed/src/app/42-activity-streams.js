@@ -5,7 +5,7 @@
     const previous = document.getElementById("stream-previous")?.checked !== false;
     const configuredTail = Math.max(0, Number(document.getElementById("stream-tail")?.value || state.settings?.default_tail_lines || 200));
     const tail = options.liveOnly ? -1 : configuredTail;
-    const targets = request.targets?.length > 1 ? request.targets : [{ connection_id: request.connection_id, kind: request.kind, namespace: request.namespace, name: request.name, pod: request.pod, container: request.container }];
+    const targets = request.targets?.length > 1 ? request.targets : [{ connection_id: request.connection_id, kind: request.kind, namespace: request.namespace, name: request.name, pod: request.pod, container: request.container, ...(request.update_attempt ? { update_attempt: request.update_attempt } : {}) }];
     const targetProfile = logTargetProfile(request);
     const retained = retainedRecords.slice(-3000);
     state.stream = {
@@ -19,6 +19,7 @@
       targets,
       targetProfile,
       connected: false,
+      historyLoading: Boolean(request.update_attempt),
       arrivalSequence: retained.length,
       lastSequence: new Map(),
       renderFrame: 0,
@@ -54,7 +55,7 @@
         container.scrollTop = options.scrollTop;
       }
     });
-    setStreamStatus(targets.length > 1 ? `Opening ${targets.length} live streams…` : "Opening live stream…", "info");
+    setStreamStatus(request.update_attempt ? "Loading recorded log window…" : targets.length > 1 ? `Opening ${targets.length} live streams…` : "Opening live stream…", "info");
     targets.forEach((target, index) => openActivitySource(state.stream, target, index, { events, previous, tail }));
   }
 
@@ -77,12 +78,13 @@
       status.attempt = 0;
       stream.connected = [...stream.eventSources.values()].some(item => item.state === "connected");
       const connected = [...stream.eventSources.values()].filter(item => item.state === "connected").length;
-      setStreamStatus(stream.targets.length > 1 ? `Live · ${connected}/${stream.targets.length} sources` : stream.records.length ? "Live" : "Live · waiting for logs", connected === stream.targets.length ? "info" : "warning");
+      setStreamStatus(stream.request.update_attempt ? "Loading recorded log window…" : stream.targets.length > 1 ? `Live · ${connected}/${stream.targets.length} sources` : stream.records.length ? "Live" : "Live · waiting for logs", connected === stream.targets.length ? "info" : "warning");
     });
     source.addEventListener("activity", event => {
       if (state.stream !== stream || stream.eventSources.get(key)?.source !== source) return;
       let record;
       try { record = JSON.parse(event.data); } catch { return; }
+      if (stream.request.update_attempt && record.type === "error") stream.historyError = true;
       record.workload = target.name;
       record.connection_id = target.connection_id;
       record.namespace = record.namespace || target.namespace || "";
@@ -113,7 +115,7 @@
       if (!coalesced) stream.records.push(record);
       if (stream.targets.length > 1) stream.records.sort(compareMergedRecords);
       trimActivityBuffer(stream);
-      setStreamStatus(stream.targets.length > 1 ? `Live · ${[...stream.eventSources.values()].filter(item => item.state === "connected").length}/${stream.targets.length} sources · latest ${formatTime(record.timestamp)}` : `Live · latest ${formatTime(record.timestamp)}`, "info");
+      setStreamStatus(stream.request.update_attempt ? "Loading recorded log window…" : stream.targets.length > 1 ? `Live · ${[...stream.eventSources.values()].filter(item => item.state === "connected").length}/${stream.targets.length} sources · latest ${formatTime(record.timestamp)}` : `Live · latest ${formatTime(record.timestamp)}`, "info");
       updateLogSourceOptions(record);
       updateLogTargetOptions(record);
       scheduleActivityRender(stream.targets.length > 1 || coalesced);
@@ -121,10 +123,12 @@
     source.addEventListener("activity-end", () => {
       if (state.stream !== stream || stream.eventSources.get(key)?.source !== source) return;
       status.ended = true;
+      stream.historyLoading = false;
       status.state = "ended";
       source.close();
       const active = [...stream.eventSources.values()].filter(item => item.state === "connected").length;
-      setStreamStatus(active ? `Live · ${active}/${stream.targets.length} sources` : "Stream ended · showing buffered records", active ? "warning" : "info");
+      setStreamStatus(stream.request.update_attempt ? (stream.historyError ? "Recorded container logs are unavailable" : "Recorded log window loaded") : active ? `Live · ${active}/${stream.targets.length} sources` : "Stream ended · showing buffered records", stream.historyError || active ? "warning" : "info");
+      if (stream.request.update_attempt) scheduleActivityRender(true);
     });
     source.addEventListener("error", async () => {
       if (state.stream !== stream || stream.eventSources.get(key)?.source !== source || status.ended) return;
@@ -139,6 +143,13 @@
         }
       } catch { /* A network failure still uses bounded retry below. */ }
       if (state.stream !== stream || status.ended) return;
+      if (stream.request.update_attempt) {
+        status.state = "ended";
+        stream.historyLoading = false;
+        setStreamStatus("Recorded connection or logs are unavailable. Return to update history for details.", "warning");
+        scheduleActivityRender(true);
+        return;
+      }
       status.state = "reconnecting";
       status.attempt += 1;
       stream.connected = [...stream.eventSources.values()].some(item => item.state === "connected");

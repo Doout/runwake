@@ -53,15 +53,20 @@
       container: params.get("container") || "",
       topology_project: params.get("topology_project") || "",
       compose_logs: params.get("compose_logs") || "",
+      update_attempt: params.get("update_attempt") || "",
+      history_uid: params.get("history_uid") || "",
+      history_time: params.get("history_time") || "",
+      history_source: params.get("history_source") || "",
+      history_return: resourceRelatedRoute(params.get("history_return"), ["/workloads"]),
       resources_return: resourceRelatedRoute(params.get("resources_return"), ["/resources"]),
       targets,
     };
-    const view = targets.length > 1 ? "activity" : activityView(params);
+    const view = request.update_attempt || targets.length > 1 ? "activity" : activityView(params);
     if (!request.connection_id || !request.kind || !request.name) {
       navigate("/workloads");
       return;
     }
-    const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
+    const workload = request.update_attempt ? null : state.workloads.find(item => matchesWorkloadRequest(item, request));
     const connection = state.connections.find(item => item.id === request.connection_id);
     const title = request.compose_logs || (targets.length > 1 ? `${targets.length} workloads` : workload?.name || request.name);
     personal.addRecent(state.personal, { key: targets.length > 1 ? `activity:${JSON.stringify(targets)}` : `workload:${metricKey(request)}`, label: title, detail: targets.length > 1 ? "Merged live logs" : `${connection?.name || request.connection_id} · ${request.namespace || request.kind}`, route: location.hash.replace(/^#/, "") });
@@ -97,7 +102,7 @@
             <button type="button" class="btn small icon-button" data-action="log-jump-forward" aria-label="Forward to next log position" title="Forward to next log position (Alt+Right)" disabled>→</button>
           </div>
           ${renderLogFormatMenu(logFormatterProfile(request).mode)}
-          <label class="toggle log-follow"><input id="stream-follow" type="checkbox" checked> Follow</label>
+          <label class="toggle log-follow" ${request.update_attempt ? "hidden" : ""}><input id="stream-follow" type="checkbox" checked> Follow</label>
           <button type="button" class="btn small" data-action="toggle-log-filters" aria-controls="log-filter-panel" aria-expanded="false">Filters <span id="log-filter-count" class="log-filter-badge" hidden></span></button>
           <button type="button" class="btn small" data-action="toggle-log-inspector" aria-controls="log-inspector" aria-expanded="false">Inspector</button>
           <button type="button" class="btn small" data-action="toggle-log-formatter" aria-expanded="false">Format rule</button>
@@ -143,7 +148,7 @@
                 </div>
               </div>
             </div>
-            <details class="log-filter-stream">
+            <details class="log-filter-stream" ${request.update_attempt ? "hidden" : ""}>
               <summary><span><strong>Stream</strong><small>Previous logs · ${html(state.settings?.default_tail_lines ?? 200)} lines</small></span><span class="log-filter-stream-action">Change <span aria-hidden="true">›</span></span></summary>
               <div class="log-filter-stream-body">
                 <label class="toggle"><input id="stream-previous" type="checkbox" checked> Previous logs</label>
@@ -168,13 +173,13 @@
         </div>
         <div class="log-stage-grid">
           <div class="log-evidence">
-            <div class="log-stream-state"><div class="log-stream-primary"><span id="stream-status" class="log-status" role="status" aria-live="polite" aria-atomic="true">Opening live stream…</span><label class="log-events-toggle" title="Include runtime events"><input id="stream-events" type="checkbox"> Events</label></div><div class="log-stream-meta"><span id="log-buffer-count">0 records</span><output id="log-position" class="log-position">0%</output></div></div>
+            <div class="log-stream-state"><div class="log-stream-primary"><span id="stream-status" class="log-status" role="status" aria-live="polite" aria-atomic="true">${request.update_attempt ? "Loading recorded log window…" : "Opening live stream…"}</span><label class="log-events-toggle" title="Include runtime events" ${request.update_attempt ? "hidden" : ""}><input id="stream-events" type="checkbox"> Events</label></div><div class="log-stream-meta"><span id="log-buffer-count">0 records</span><output id="log-position" class="log-position">0%</output></div></div>
             <div id="event-log-window" class="event-log-window" hidden>
               <div class="event-log-window-details">
                 <div><strong>Nearby logs</strong><time></time><span class="event-log-origin"></span></div>
                 <span id="event-log-window-summary" role="status"></span>
               </div>
-              <button type="button" class="btn small" data-action="close-event-log-window">Back to stream</button>
+              <button type="button" class="btn small" data-action="close-event-log-window" ${request.update_attempt ? "hidden" : ""}>Back to stream</button>
             </div>
             <div class="log-canvas">
               <div id="stream" class="stream" tabindex="0" aria-label="Live log records"><div class="stream-state">Waiting for records…</div></div>
@@ -195,7 +200,7 @@
       </section>`;
     const actions = `${view === "activity" ? '<button type="button" class="btn" data-action="save-activity-view">Save view</button>' : ""}${investigationsAvailable() ? activeInvestigation() ? `<button type="button" class="btn" data-nav="/investigations">${html(activeInvestigation().name)} · ${activeInvestigation().evidence.length}</button>` : `<button type="button" class="btn" data-action="new-investigation">Start investigation</button>` : ""}${view === "metrics" && investigationsAvailable() ? `<button type="button" class="btn primary" data-action="pin-latest-metric">Pin latest sample</button>` : ""}`;
     shell(`<section class="page activity-page ${view === "activity" ? "activity-page-live" : ""}">
-      ${workloadViewHeader(request, view, workload, connection, title, resourceBackLink() || composeLogsBackLink(request), actions)}
+      ${workloadViewHeader(request, view, workload, connection, title, (request.history_return ? `<a class="btn ghost small activity-back" href="#${html(request.history_return)}" aria-label="Back to update history">← Update history</a>` : "") || resourceBackLink() || composeLogsBackLink(request), actions)}
       ${content}
     </section>`, "workloads");
     if (view === "metrics") {
@@ -203,6 +208,7 @@
     } else if (view === "activity") {
       bindActivityControls(request);
       startActivityStream(request);
+      openUpdateHistoryLogWindow(request);
       applyPendingActivityView();
     }
     hydrateActivityContext(request, renderID, view);
@@ -221,12 +227,12 @@
     const pending = [];
     if (!state.settings && view !== "resources") pending.push(loadSettings());
     if (!state.connections.length) pending.push(loadConnections());
-    if (request.targets.length < 2 && !state.workloads.some(item => matchesWorkloadRequest(item, request))) pending.push(loadWorkloads([request.connection_id]));
+    if (!request.update_attempt && request.targets.length < 2 && !state.workloads.some(item => matchesWorkloadRequest(item, request))) pending.push(loadWorkloads([request.connection_id]));
     if (!pending.length && view !== "overview") return;
     const results = await Promise.allSettled(pending);
     const failure = results.find(result => result.status === "rejected")?.reason;
     if (renderID !== state.activityRenderID || state.route !== route) return;
-    const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
+    const workload = request.update_attempt ? null : state.workloads.find(item => matchesWorkloadRequest(item, request));
     const connection = state.connections.find(item => item.id === request.connection_id);
     if (failure instanceof AuthenticationRequired) return;
     const overview = document.getElementById("workload-overview");
@@ -254,6 +260,7 @@
   }
 
   function workloadViewTabs(request, view, workload) {
+    if (request.update_attempt) return "";
     const encodedRequest = encodeURIComponent(JSON.stringify(request));
     const project = request.topology_project || composeProjectName(workload);
     const topologyRequest = project && String(request.kind || "").toLowerCase() === "container"

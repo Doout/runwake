@@ -980,6 +980,9 @@ func (c *Client) StreamContainer(ctx context.Context, request model.StreamReques
 	if err != nil {
 		return err
 	}
+	if request.ExpectedRuntimeUID != "" && inspect.ID != request.ExpectedRuntimeUID {
+		return errors.New("the recorded container no longer exists; its logs are unavailable")
+	}
 	id := inspect.ID
 	stateFields := map[string]any{
 		"status":        inspect.State.Status,
@@ -1006,7 +1009,7 @@ func (c *Client) StreamContainer(ctx context.Context, request model.StreamReques
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		errCh <- c.streamLogs(ctx, inspect, request.TailLines, out)
+		errCh <- c.streamLogs(ctx, inspect, request, out)
 	}()
 	if request.Events {
 		wg.Add(1)
@@ -1031,7 +1034,8 @@ func (c *Client) StreamContainer(ctx context.Context, request model.StreamReques
 	return ctx.Err()
 }
 
-func (c *Client) streamLogs(ctx context.Context, inspect ContainerInspect, tail int, out chan<- model.ActivityRecord) error {
+func (c *Client) streamLogs(ctx context.Context, inspect ContainerInspect, request model.StreamRequest, out chan<- model.ActivityRecord) error {
+	tail := request.TailLines
 	if tail < 0 {
 		tail = 0
 	} else if tail == 0 {
@@ -1043,6 +1047,12 @@ func (c *Client) streamLogs(ctx context.Context, inspect ContainerInspect, tail 
 		"stderr":     {"1"},
 		"timestamps": {"1"},
 		"tail":       {strconv.Itoa(tail)},
+	}
+	if request.LogSince > 0 && request.LogUntil > request.LogSince {
+		query.Set("follow", "0")
+		query.Set("since", strconv.FormatInt(request.LogSince, 10))
+		query.Set("until", strconv.FormatInt(request.LogUntil, 10))
+		query.Set("tail", "3000")
 	}
 	resp, err := c.get(ctx, true, "/containers/"+url.PathEscape(inspect.ID)+"/logs", query)
 	if err != nil {

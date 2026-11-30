@@ -1,6 +1,20 @@
   const eventLogWindowMinutes = 2;
   const eventLogRecordsPerSide = 100;
 
+  function updateHistoryLogsLink(attempt, returnPath = "/workloads?update_history=1") {
+    const id = attempt?.outcome === "updated" ? attempt.replacement_container_id : attempt?.container_id;
+    const timestamp = attempt?.finished_at || attempt?.started_at;
+    if (!attempt?.id || !attempt.connection_current || !attempt.connection_id || !/^[a-f0-9]{64}$/.test(id || "") || !Number.isFinite(eventLogTimestamp(timestamp))) return "";
+    const back = resourceRelatedRoute(returnPath, ["/workloads"]) || "/workloads?update_history=1";
+    return `#/activity?${activityQuery({ connection_id: attempt.connection_id, kind: "Container", name: attempt.workload_name || id.slice(0, 12), update_attempt: attempt.id, history_uid: id, history_time: timestamp, history_source: attempt.outcome === "updated" ? "Replacement container" : "Original container", history_return: back })}`;
+  }
+
+  function openUpdateHistoryLogWindow(request) {
+    if (!request.update_attempt || !/^[a-f0-9]{64}$/.test(request.history_uid || "") || !Number.isFinite(eventLogTimestamp(request.history_time))) return;
+    const event = { timestamp: request.history_time, runtime_uid: request.history_uid, source: "docker-event", workload: request.name, fields: { reason: `${request.history_source === "Replacement container" ? "Replacement" : "Original"} container · ${request.history_uid.slice(0, 12)}` }, _sourceKey: activityTargetKey(state.stream.targets[0], 0) };
+    showEventLogWindow(event, "", false);
+  }
+
   function canPivotToEventLogs(record) {
     if (record?.source === "kubernetes-event" && !record.pod) return false;
     return isRuntimeEventRecord(record) || (record?.source === "kubernetes-pod" && record.type === "state"
@@ -58,13 +72,19 @@
     const stream = state.stream;
     if (stream?.eventLogPivot) return;
     const event = stream?.records.find((record, index) => activityRecordKey(record, index) === key);
+    if (!canPivotToEventLogs(event)) return;
+    showEventLogWindow(event, key, Boolean(invoker?.closest("#log-inspector")));
+  }
+
+  function showEventLogWindow(event, key, inspectorInvoker) {
+    const stream = state.stream;
     const container = document.getElementById("stream");
     const follow = document.getElementById("stream-follow");
-    if (!canPivotToEventLogs(event) || !container || !follow) return;
+    if (!stream || stream.eventLogPivot || !container || !follow) return;
     stream.eventLogPivot = {
       event,
       key,
-      inspectorInvoker: Boolean(invoker.closest("#log-inspector")),
+      inspectorInvoker,
       selectedKey: stream.selectedKey,
       follow: follow.checked,
       lastRecord: stream.records.at(-1),
@@ -87,7 +107,7 @@
     document.getElementById("log-inspector").classList.add("event-log-focused");
     container.setAttribute("aria-describedby", "event-log-window-summary");
     header.hidden = false;
-    header.querySelector("button").focus();
+    if (!stream.request.update_attempt) header.querySelector("button").focus();
     scheduleActivityRender(true);
   }
 
@@ -95,6 +115,7 @@
     const stream = state.stream;
     const pivot = stream?.eventLogPivot;
     if (!pivot) return;
+    if (stream.request.update_attempt && restoreFocus) return;
     stream.eventLogPivot = null;
     stream.selectedKey = pivot.selectedKey;
     stream.eventLogReturn = { ...pivot, restoreFocus, resume };
@@ -144,15 +165,17 @@
     const pivot = stream.eventLogPivot;
     if (!recalculate && !stream.fullRender) return;
     const { indexes, nearest, status } = eventLogWindow(stream.records, pivot.event);
-    const message = {
+    const message = stream.historyLoading && !indexes.length ? "Loading logs for this recorded container and time…" : {
       "timestamp-unavailable": "This event has no runtime timestamp.",
-      "no-source-logs": "No timestamped logs from this source are buffered.",
+      "no-source-logs": pivot.key ? "No timestamped logs from this source are buffered." : "No logs are available for this recorded container and time. It may have been removed or its logs may have expired.",
       "window-unavailable": "This event window is outside the buffered logs for this source.",
       "no-window-logs": `No matching logs are buffered within ${eventLogWindowMinutes} minutes of this event.`,
       "available": `Showing nearest ${logBufferSummary(stream.records, indexes)} within ±${eventLogWindowMinutes} min`,
     }[status];
     const summary = document.getElementById("event-log-window-summary");
     if (summary.textContent !== message) summary.textContent = message;
+    const count = document.getElementById("log-buffer-count");
+    if (count) count.textContent = `${logBufferSummary(stream.records, indexes)} shown`;
     const anchor = eventLogViewportAnchor(container);
     const focused = document.activeElement?.closest(".stream-row[data-key]");
     if (indexes.length) {

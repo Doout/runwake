@@ -7,6 +7,19 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "src", "app", "45-event-log-pivot.js"), "utf8");
 const eventLogWindow = vm.runInNewContext(`${source}\neventLogWindow`);
+const historyLink = vm.runInNewContext(`${source}\nupdateHistoryLogsLink`, {
+  URLSearchParams,
+  activityQuery: request => new URLSearchParams(request),
+  resourceRelatedRoute: (route, allowed) => allowed.includes(route.split("?")[0]) ? route : "",
+});
+const originalID = "a".repeat(64), replacementID = "b".repeat(64);
+const attempt = { id: "attempt", connection_current: true, connection_id: "docker", workload_name: "app", container_id: originalID, replacement_container_id: replacementID, outcome: "updated", finished_at: "2026-11-29T17:05:00Z" };
+const paramsFor = item => new URLSearchParams(historyLink(item, "/workloads?update_history=1").split("?")[1]);
+assert.equal(paramsFor(attempt).get("history_uid"), replacementID);
+assert.equal(paramsFor({ ...attempt, outcome: "rolled_back" }).get("history_uid"), originalID);
+assert.equal(paramsFor(attempt).get("update_attempt"), "attempt");
+assert.equal(historyLink({ ...attempt, connection_current: false }), "");
+assert.equal(historyLink({ ...attempt, replacement_container_id: "" }), "");
 const event = {
   timestamp: "2026-11-29T17:05:00Z",
   _sourceKey: "0:cluster|production|Deployment|my-app",

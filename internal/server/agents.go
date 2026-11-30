@@ -355,6 +355,18 @@ func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	connection, ok := s.state.GetConnection(request.ConnectionID)
+	if attemptID := q.Get("update_attempt"); attemptID != "" {
+		attempt, recordedConnection, err := s.state.GetScheduledUpdateAttempt(attemptID)
+		if err != nil || !attempt.ConnectionCurrent || attempt.ConnectionID != request.ConnectionID || !directDocker(recordedConnection) {
+			writeError(w, http.StatusNotFound, "The recorded connection or update is unavailable")
+			return
+		}
+		if !scopeScheduledUpdateLogs(&request, attempt) {
+			writeError(w, http.StatusNotFound, "The recorded container logs are unavailable")
+			return
+		}
+		connection, ok = recordedConnection, true
+	}
 	if !ok {
 		writeError(w, http.StatusNotFound, "connection not found")
 		return
@@ -399,6 +411,25 @@ func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 	}
+}
+
+func scopeScheduledUpdateLogs(request *model.StreamRequest, attempt store.ScheduledUpdateHistoryEntry) bool {
+	id := attempt.ContainerID
+	if attempt.Outcome == store.ScheduledUpdateUpdated {
+		id = attempt.ReplacementContainerID
+	}
+	if !fullDockerContainerIDPattern.MatchString(id) {
+		return false
+	}
+	when := attempt.StartedAt
+	if attempt.FinishedAt != nil {
+		when = *attempt.FinishedAt
+	}
+	request.Kind, request.Name, request.Pod, request.Container = "Container", id, "", ""
+	request.ExpectedRuntimeUID = id
+	request.LogSince, request.LogUntil = when.Add(-2*time.Minute).Unix(), when.Add(2*time.Minute).Unix()
+	request.Events, request.Previous = false, false
+	return true
 }
 
 var _ = kube.NewKubectlProvider

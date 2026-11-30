@@ -286,21 +286,25 @@ func (w Workload) Key() string {
 }
 
 type StreamRequest struct {
-	ConnectionID string `json:"connection_id"`
-	Kind         string `json:"kind"`
-	Namespace    string `json:"namespace,omitempty"`
-	Name         string `json:"name"`
-	Pod          string `json:"pod,omitempty"`
-	Container    string `json:"container,omitempty"`
-	TailLines    int    `json:"tail_lines,omitempty"`
-	Previous     bool   `json:"previous,omitempty"`
-	Events       bool   `json:"events,omitempty"`
+	ConnectionID       string `json:"connection_id"`
+	Kind               string `json:"kind"`
+	Namespace          string `json:"namespace,omitempty"`
+	Name               string `json:"name"`
+	Pod                string `json:"pod,omitempty"`
+	Container          string `json:"container,omitempty"`
+	TailLines          int    `json:"tail_lines,omitempty"`
+	Previous           bool   `json:"previous,omitempty"`
+	Events             bool   `json:"events,omitempty"`
+	ExpectedRuntimeUID string `json:"expected_runtime_uid,omitempty"`
+	LogSince           int64  `json:"log_since,omitempty"`
+	LogUntil           int64  `json:"log_until,omitempty"`
 }
 
 func (r StreamRequest) Key() string {
 	return r.ConnectionID + "|" + r.Namespace + "|" + r.Kind + "|" + r.Name +
 		"|pod=" + r.Pod + "|container=" + r.Container +
-		"|tail=" + strconv.Itoa(r.TailLines) + "|previous=" + strconv.FormatBool(r.Previous) + "|events=" + strconv.FormatBool(r.Events)
+		"|tail=" + strconv.Itoa(r.TailLines) + "|previous=" + strconv.FormatBool(r.Previous) + "|events=" + strconv.FormatBool(r.Events) +
+		"|uid=" + r.ExpectedRuntimeUID + "|since=" + strconv.FormatInt(r.LogSince, 10) + "|until=" + strconv.FormatInt(r.LogUntil, 10)
 }
 
 type MetricRequest struct {
