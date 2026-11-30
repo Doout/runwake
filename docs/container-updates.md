@@ -14,13 +14,13 @@ Workload rows show these image states.
 - **Check unavailable** means Runwake couldn't verify the configured tag, for example on a private registry.
 - **Local tag differs** means discovery found that the tag pointed to a different image on the Docker host. This can appear alongside a registry result.
 
-The results summary counts checked images, including how many have updates or could not be verified. Running groups count each container with a new build or a newer published tag once. When updates are available, choose **Show updates** to see those containers. Choose **Show all workloads** to restore the list with your other filters still applied. You can also search for a specific tag.
+The results summary counts checked images, including how many have updates or could not be verified. Running groups count each container with a new build or a newer published tag once. When updates are available, select **Updates available** in the inventory toolbar to see those containers. Select it again to restore the list with your other filters still applied. You can also search for a specific tag.
 
 ### Hourly image checks
 
-In **Workloads**, expand **Hourly image checks** and choose **Turn on** for a Direct Docker connection. Checks are off by default and work in both Docker access modes. The panel shows the schedule status and the last and next check times when available. Select **Turn off** to stop the schedule.
+In **Workloads → Automation**, choose a Direct Docker connection and select **Turn on** beside **Hourly image checks**. Checks are off by default and work in both Docker access modes. The panel shows the schedule status and the last and next check times when available. Select **Turn off** to stop the schedule.
 
-Runwake checks running containers on that connection every hour while the server is running, even with **Workloads** closed. Scheduled checks use the same public registry coverage as manual checks and cover the whole connection regardless of the workload filters. Runwake saves the latest scheduled results in its data directory and shows them in workload rows and **Show updates**. A more recent manual result takes precedence for the same running image.
+Runwake checks running containers on that connection every hour while the server is running, even with **Workloads** closed. Scheduled checks use the same public registry coverage as manual checks and cover the whole connection regardless of the workload filters. Runwake saves the latest scheduled results in its data directory and shows them in workload rows and the **Updates available** filter. A more recent manual result takes precedence for the same running image.
 
 To opt in at server startup, set `RUNWAKE_ENABLE_IMAGE_CHECKS` to the exact ID of an existing Direct Docker connection. The standard Docker Compose configuration passes this variable through from the invoking environment. This initializes the schedule only when the connection has no saved setting. A saved setting, including **Turn off**, takes precedence. An ID that doesn't identify a Direct Docker connection logs a warning and startup continues. You can remove the variable after the first startup. Keep the Runwake data directory across restarts to retain the schedule and latest results.
 
@@ -44,21 +44,21 @@ For externally managed Compose services, choosing a newer tag changes the runnin
 
 ## Enable Runwake auto-updates
 
-In **Workloads**, select up to 12 containers on one Direct Docker connection and open **Manage auto-updates…** from the selected count. For one container, use the same action in the row’s runtime actions menu. Review the listed containers and choose **Enable auto-updates**. Turn on **Hourly image checks** for that connection to let Runwake apply updates.
+In **Workloads → Automation**, choose a connection, select **Eligible**, and choose **Enroll…** beside a container. For a batch, select up to 12 containers on one Direct Docker connection in **Inventory** and open **Manage auto-updates…** from the selected count. For one container, use the same action in the row’s runtime actions menu. Review the listed containers and choose **Enable auto-updates**. Turn on **Hourly image checks** for that connection to let Runwake apply updates.
 
 On a connection with **Manage containers** enabled, Runwake processes enrolled containers one at a time after a scheduled check finds a verified new registry build of the configured tag. For example, an enrolled `app:2.5` can receive a new build of `2.5`. Choose a newer published tag or a build already on the Docker host through the manual **Update** action. Automatic replacement uses the same configuration preservation and rollback behavior as a manual update and can briefly interrupt service.
 
 Eligible containers must be running on a verifiable Linux platform and use a mutable Docker Hub or GHCR tag or a supported LinuxServer alias. Runwake also applies the manual replacement restrictions and excludes its own container, recognized Watchtower workers, and containers explicitly enabled for Watchtower. If Runwake detects another active Watchtower worker on the host, the container must have `com.centurylinklabs.watchtower.enable: "false"` to qualify. Runwake's scoped Watchtower template uses explicit enrollment labels, so it can update separate containers without that extra label.
 
-The **Runwake auto-updates** panel shows saved enrollments and the latest attempt when available. Turning off hourly checks or setting the connection to **View only** pauses saved enrollments. To opt out, open **Manage auto-updates…** and choose **Turn off auto-updates** for the listed enrolled containers. An update already underway can finish or roll back before you can change its enrollment.
+The **Enrolled** list in **Automation** shows saved enrollments, their tracked images, and the latest check when available. Turning off hourly checks or setting the connection to **View only** pauses saved enrollments. To opt out, open **Manage auto-updates…** and choose **Turn off auto-updates** for the listed enrolled containers. An update already underway can finish or roll back before you can change its enrollment.
 
-Runwake carries enrollment forward when its replacement keeps the same image reference. Switching to a newer tag in the manual **Update** dialog ends enrollment. Enroll the replacement to follow its new tag. If another tool replaces the container, use **Manage…** in **Runwake auto-updates** to remove the old enrollment, then enroll the replacement if you want it updated automatically.
+Runwake carries enrollment forward when its replacement keeps the same image reference. Switching to a newer tag in the manual **Update** dialog ends enrollment. Enroll the replacement to follow its new tag. If another tool replaces the container, use **Manage…** in **Automation → Enrolled** to remove the old enrollment, then enroll the replacement if you want it updated automatically.
 
 ### Review update history
 
-Open **Workloads → Runwake auto-updates → Update history** to see scheduled replacement attempts, newest first. Filter by Docker connection or turn on **Failures only** to see failed, rolled-back, incomplete, and interrupted attempts. Each row shows the workload, local start time, image change, and outcome. Expand the image change for the full digests. **View logs** opens a bounded window around the attempt when the recorded container and its logs are still available.
+Open **Workloads → Update history** to see manual and automatic replacement attempts, grouped by local day with the newest first. Filter by Docker connection or turn on **Failures only** to see failed, rolled-back, incomplete, and interrupted attempts. Each row shows the workload, local start time, image change, and outcome. Expand **Image details** for full digests and any changed image references. **View logs** opens a bounded window around the attempt when the recorded container and its logs are still available.
 
-Runwake keeps the latest 1,000 attempts across all connections in its data directory. **All connections** includes past attempts for removed or repointed connections. Manual updates, image checks without a replacement attempt, and external Watchtower activity are outside this history.
+Runwake keeps the latest 1,000 attempts across all connections in its data directory. **All connections** includes past attempts for removed or repointed connections. Manual attempts appear from the version that introduced manual update recording. Image checks without a replacement attempt and external Watchtower activity are outside this history.
 
 ## External Watchtower worker
 

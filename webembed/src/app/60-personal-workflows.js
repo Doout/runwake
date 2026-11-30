@@ -367,8 +367,8 @@
         if (menuID === "workload-selection-menu" || menuID?.startsWith("workload-actions-")) {
           const trigger = document.getElementById(menuID)?.previousElementSibling;
           (trigger || document.getElementById("workload-search"))?.focus({ preventScroll: true });
-        } else if (returnTarget.dataset.action === "manage-enrolled-auto-update") {
-          document.getElementById("workload-auto-updates")?.querySelector("summary")?.focus({ preventScroll: true });
+        } else if (["manage-enrolled-auto-update", "manage-container-auto-updates"].includes(returnTarget.dataset.action)) {
+          document.querySelector('#workload-auto-updates [aria-current="page"]')?.focus({ preventScroll: true });
         }
       }
     });

@@ -6,10 +6,10 @@ const vm = require("node:vm");
 const source = fs.readFileSync(require("node:path").join(__dirname, "src/app/10-workloads.js"), "utf8");
 const imageChecks = fs.readFileSync(require("node:path").join(__dirname, "src/app/11-workload-image-checks.js"), "utf8");
 
-async function run(watchtowerConnectionID, cached = []) {
+async function run(watchtowerConnectionID, cached = [], params = new URLSearchParams()) {
   const calls = [];
   const state = {
-    workloadRenderID: 0, workloadCachedConnections: new Set(cached),
+    route: { path: "/workloads", params }, workloadRenderID: 0, workloadCachedConnections: new Set(cached),
     workloadPendingConnections: new Set(), workloadObservedAt: new Map(),
     workloads: [], metrics: new Map(), watchtowerConnectionID,
     connections: [{ id: "a" }, { id: "b" }, { id: "c" }],
@@ -34,6 +34,7 @@ async function run(watchtowerConnectionID, cached = []) {
   assert.deepEqual(await run("b", ["b"]), [["metrics", "b"]]);
   assert.deepEqual(await run(""), [["cache", "a", "b", "c"], ["stream", "a", "b", "c"]]);
   assert.deepEqual(await run("missing"), []);
+  assert.deepEqual(await run("", [], new URLSearchParams({ update_history: "1" })), [], "history only loads connections");
   const actions = fs.readFileSync(require("node:path").join(__dirname, "src/app/73-workload-actions.js"), "utf8");
   let handler, rerenders = 0;
   const state = { watchtowerConnectionID: "b", filters: {}, workloadBrowseMode: "list" };

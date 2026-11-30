@@ -20,7 +20,7 @@ It puts live logs, runtime events, and current CPU and memory usage in one inter
 
 Open a workload name for its **Overview**, which shows runtime details and the latest available resource sample. Choose **Logs** or **Metrics** for live evidence. The **Logs** link on each row goes straight to the log workbench.
 
-Running Docker containers appear in collapsible groups by Compose project, with a **Standalone containers** group for containers outside Compose on each connection. On a single Direct Docker connection, choose **Check images** from **More options** to compare each matching running container with its configured image tag and look for newer published numeric version tags. Open **Hourly image checks** to schedule read-only checks for a connection. [Check Docker images](docs/container-updates.md#check-images-in-workloads)
+Running Docker containers appear in collapsible groups by Compose project, with a **Standalone containers** group for containers outside Compose on each connection. On a single Direct Docker connection, choose **Check images** from **More options** to compare each matching running container with its configured image tag and look for newer published numeric version tags. Open **Workloads → Automation** to schedule hourly image checks for a connection. [Check Docker images](docs/container-updates.md#check-images-in-workloads)
 
 On a Direct Docker connection that allows container changes, choose **Update** on an eligible running container to review the target image and confirm its replacement. [Update a container](docs/container-updates.md#update-a-container-in-workloads)
 
@@ -28,7 +28,7 @@ In **Workloads**, use the row checkboxes to select individual workloads. Shift-c
 
 Open the selection menu from the count in the results header. Choose **View logs** for one workload, **Open merged logs** for multiple workloads, or **Clear selection**. Restart and delete are available when every selected workload is a managed Docker container. Bulk actions support up to 12 workloads at a time.
 
-Choose **Manage auto-updates…** from the selection menu to opt eligible containers on one Direct Docker connection into automatic updates. With **Hourly image checks** on, Runwake can apply new builds of each enrolled container’s current tag. [Set up Runwake auto-updates](docs/container-updates.md#enable-runwake-auto-updates)
+Open **Workloads → Automation → Eligible** to enroll a container, or choose **Manage auto-updates…** from the inventory selection menu to enroll a batch. With **Hourly image checks** on, Runwake can apply new builds of each enrolled container’s current tag. [Set up Runwake auto-updates](docs/container-updates.md#enable-runwake-auto-updates)
 
 ## Quick start
 

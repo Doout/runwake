@@ -390,6 +390,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     stopResourceInventory();
     const route = routeInfo();
     const previousPath = state.route?.path;
+    route.restoreUpdateHistory = previousPath === "/activity" && Boolean(state.route.params?.get("update_attempt"))
+      && state.route.params.get("history_return") === `/workloads?${route.params}`;
     if (previousPath === "/workloads" && route.path !== "/workloads") {
       state.workloadReturnScope = JSON.stringify([state.filters, state.workloadBrowseMode, state.watchtowerConnectionID]);
       state.watchtowerConnectionID = "";
@@ -542,6 +544,14 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     });
     document.querySelector('#login-form [name="username"]')?.focus();
   }
+  function workloadDiscoveryConnections() {
+    if (workloadArea() === "automation") {
+      const connection = workloadAutomationConnection();
+      return connection ? [connection] : [];
+    }
+    return state.watchtowerConnectionID ? state.connections.filter(connection => connection.id === state.watchtowerConnectionID) : state.connections;
+  }
+
   async function renderWorkloads() {
     cancelWorkloadImageCheckOnFilterChange();
     const renderID = ++state.workloadRenderID;
@@ -553,6 +563,11 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     state.workloadDiscovered = 0;
     try {
       await loadConnections();
+      if (renderID !== state.workloadRenderID || state.route?.path !== "/workloads") return;
+      if (workloadArea() === "history") {
+        drawWorkloads();
+        return;
+      }
       const available = new Set(state.connections.map(connection => connection.id));
       state.workloads = state.workloads.filter(item => available.has(item.connection_id));
       for (const id of state.workloadCachedConnections) {
@@ -564,9 +579,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       for (const id of state.workloadObservedAt.keys()) {
         if (!available.has(id)) state.workloadObservedAt.delete(id);
       }
-      const discoveryConnections = state.watchtowerConnectionID
-        ? state.connections.filter(connection => connection.id === state.watchtowerConnectionID)
-        : state.connections;
+      const discoveryConnections = workloadDiscoveryConnections();
       const uncachedConnections = discoveryConnections
         .map(connection => connection.id)
         .filter(id => !state.workloadCachedConnections.has(id));
@@ -577,17 +590,16 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       state.workloadRefreshing = false;
       throw error;
     }
-    if (renderID !== state.workloadRenderID) return;
-    const discoveryConnections = state.watchtowerConnectionID
-      ? state.connections.filter(connection => connection.id === state.watchtowerConnectionID)
-      : state.connections;
+    if (renderID !== state.workloadRenderID || state.route?.path !== "/workloads") return;
+    const discoveryConnections = workloadDiscoveryConnections();
     const missingConnections = discoveryConnections
       .map(connection => connection.id)
       .filter(id => !state.workloadCachedConnections.has(id) || state.workloadPendingConnections.has(id));
     state.workloadRefreshing = missingConnections.length > 0;
     state.workloadRefreshScope = missingConnections;
-    startWorkloadImageSchedulePolling();
-    startWorkloadAutoUpdatePolling();
+    const pollConnections = workloadArea() === "automation" ? discoveryConnections : state.connections.filter(directDockerConnection);
+    startWorkloadImageSchedulePolling(pollConnections);
+    startWorkloadAutoUpdatePolling(pollConnections);
     drawWorkloads();
     if (!state.connections.length) {
       state.workloadRefreshing = false;
@@ -596,7 +608,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
     if (missingConnections.length) {
       startWorkloadStream(renderID, true, missingConnections);
-    } else if (!state.metrics.size && discoveryConnections.length) {
+    } else if (workloadArea() === "inventory" && !state.metrics.size && discoveryConnections.length) {
       loadWorkloadMetrics(renderID, state.watchtowerConnectionID ? [state.watchtowerConnectionID] : []);
     }
   }
@@ -635,7 +647,33 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     startWorkloadStream(renderID, true, connectionIDs);
   }
 
+  function workloadArea(params = state.route?.params) {
+    if (params?.get("update_history") === "1") return "history";
+    return params?.get("view") === "automation" ? "automation" : "inventory";
+  }
+
+  function workloadAreaNavigation(area) {
+    const links = [
+      ["inventory", "Inventory", "/workloads"],
+      ["history", "Update history", "/workloads?update_history=1"],
+      ["automation", "Automation", "/workloads?view=automation"],
+    ];
+    return `<nav class="workload-area-nav" aria-label="Workloads views">${links.map(([key, title, path]) =>
+      `<a href="#${path}" ${area === key ? 'aria-current="page"' : ""}>${title}</a>`).join("")}</nav>`;
+  }
+
   function drawWorkloads() {
+    const area = workloadArea();
+    if (area !== "inventory") {
+      shell(`<section class="page workload-management-page">
+        <header class="page-header workloads-header"><h1 class="page-title">Workloads</h1></header>
+        ${workloadAreaNavigation(area)}
+        ${area === "history" ? workloadUpdateHistoryView() : workloadAutomationView()}
+      </section>`, "workloads");
+      if (area === "history") bindWorkloadUpdateHistory();
+      else bindWorkloadAutomation();
+      return;
+    }
     pruneWorkloadImageCheckResults();
     const filters = state.filters;
     const namespaces = [...new Set(state.workloads.map(item => item.namespace).filter(Boolean))].sort();
@@ -654,6 +692,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
             <button type="button" class="btn ${state.connections.length ? "" : "primary"} workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection"><span class="workload-action-symbol" aria-hidden="true">＋</span><span class="workload-action-label">Add connection</span></button>
           </div>
         </header>
+        ${workloadAreaNavigation(area)}
         <div id="watchtower-panel">${watchtowerPanel()}</div>
         <div id="workload-errors">${workloadErrorNotice()}</div>
         <div id="metrics-availability">${metricsAvailability()}</div>
@@ -662,6 +701,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           ${savedWorkloadViews()}
           <div class="toolbar">
             <div class="search-wrap"><label class="sr-only" for="workload-search">Search workloads</label><input id="workload-search" class="field" type="search" placeholder="Search workloads…" value="${html(filters.search)}"></div>
+            <button type="button" id="workload-image-update-filter" class="btn workload-update-filter" data-action="toggle-workload-image-updates" aria-pressed="false" hidden>Updates available</button>
             <details class="workload-filter-disclosure" ${WORKLOAD_FILTER_DESKTOP_MEDIA.matches ? "open" : ""}>
               <summary><span>Filters</span><span class="workload-filter-summary"><span id="workload-filter-count" class="workload-filter-count" ${workloadActiveFilterCount() ? "" : "hidden"}>${html(workloadActiveFilterCount())}</span><span id="workload-filter-copy">${html(workloadFilterSummary())}</span><span class="workload-filter-chevron" aria-hidden="true"></span></span></summary>
               <div class="workload-filter-grid">
@@ -674,17 +714,13 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           </div>
           <div id="workload-image-check" class="workload-image-check">
             <span id="workload-image-check-status" role="status" aria-live="polite"></span>
-            <button type="button" id="workload-image-update-filter" class="btn small ghost" data-action="toggle-workload-image-updates" hidden>Show updates</button>
           </div>
-          ${workloadImageScheduleDisclosure()}
           ` : ""}
-        ${workloadAutoUpdateDisclosure()}
         <span id="workload-selection-announcement" class="sr-only" role="status" aria-live="polite"></span><div id="workload-content">${workloadContent(filtered)}</div>
       </section>`;
     shell(body, "workloads");
     rememberWorkloadSelectionMarkup();
     bindWorkloadControls();
-    bindWorkloadUpdateHistory();
     updateNamespaceOptions();
     updateWorkloadImageCheckControls(matches);
     updateWorkloadAutoUpdateControls();
@@ -1050,7 +1086,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   function updateWorkloadView(resetScroll = false) {
     if (state.route?.path !== "/workloads") return;
     const content = document.getElementById("workload-content");
-    if (!content) return;
+    if (!content) {
+      updateWorkloadAutoUpdateControls();
+      return;
+    }
     const viewport = document.getElementById("workload-table-scroll");
     if (!resetScroll && ((state.workloadScrollActive && viewport) || workloadActionMenuOpen())) {
       state.workloadViewPending = true;
@@ -1237,6 +1276,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function loadWorkloadMetrics(renderID, connectionFilter = [], force = false) {
+    if (workloadArea() !== "inventory") return;
     if (!state.connections.length) return;
     const connectionIDs = filterValues(connectionFilter);
     const workloadCount = connectionIDs.length
@@ -1847,7 +1887,6 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   const WORKLOAD_IMAGE_SCHEDULE_CONCURRENCY = 4;
   const workloadImageSchedules = new Map();
   let workloadImageSchedulePolling = null;
-  let workloadImageScheduleFocusID = "";
 
   function directDockerConnection(connection) {
     return connection.kind === "docker" && connection.mode === "direct";
@@ -2016,10 +2055,11 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     if (button.textContent !== buttonText) button.textContent = buttonText;
     const updateFilter = document.getElementById("workload-image-update-filter");
     const showingUpdates = state.workloadUpdatesScope === workloadImageCheckFilterKey();
-    const canShowUpdates = !active && matches.some(item => hasRegistryImageUpdate(workloadRegistryImageResult(item)));
-    updateFilter.hidden = !showingUpdates && !canShowUpdates;
-    panel.hidden = !status && updateFilter.hidden;
-    const filterText = showingUpdates ? "Show all workloads" : "Show updates";
+    const updateCount = active ? 0 : matches.filter(item => hasRegistryImageUpdate(workloadRegistryImageResult(item))).length;
+    updateFilter.hidden = !showingUpdates && !updateCount;
+    panel.hidden = !status;
+    updateFilter.setAttribute("aria-pressed", String(showingUpdates));
+    const filterText = `Updates available (${updateCount.toLocaleString()})`;
     if (updateFilter.textContent !== filterText) updateFilter.textContent = filterText;
     const message = document.getElementById("workload-image-check-status");
     if (message.textContent !== status) message.textContent = status;
@@ -2052,16 +2092,6 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     state.workloadImageCheckSummary = null;
   }
 
-  function workloadImageScheduleDisclosure() {
-    return `<details id="workload-image-schedules" class="workload-image-schedules" hidden>
-      <summary>Hourly image checks <span id="workload-image-schedule-count"></span></summary>
-      <div class="workload-image-schedule-body">
-        <p>Runwake checks public image tags hourly, even when this page is closed. Turning on checks also resumes Runwake auto-updates for enrolled containers.</p>
-        <div id="workload-image-schedule-rows"></div>
-      </div>
-    </details>`;
-  }
-
   function workloadImageScheduleTime(value) {
     return `<time datetime="${html(value)}">${html(formatTime(value, true))}</time>`;
   }
@@ -2079,7 +2109,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     ].filter(Boolean).join(" · ");
     return `<div class="workload-image-schedule-row">
       <div class="workload-image-schedule-info">
-        <strong><bdi>${html(connection.name)}</bdi></strong>
+        <strong>Hourly image checks</strong>
         <div role="status">${summary || (entry?.loadError ? "Status unavailable" : "Loading…")}</div>
         ${status?.error ? `<div class="workload-image-schedule-error">${html(status.error)}</div>` : ""}
         ${entry?.loadError ? '<div class="workload-image-schedule-error">Could not load hourly checks. Retrying automatically.</div>' : ""}
@@ -2089,32 +2119,17 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     </div>`;
   }
 
-  function visibleWorkloadImageScheduleConnections(includeFocused = false) {
-    return state.connections.filter(connection => directDockerConnection(connection)
-      && ((includeFocused && connection.id === workloadImageScheduleFocusID)
-        || (filterIncludes(state.filters.connection, connection.id)
-          && (!state.watchtowerConnectionID || connection.id === state.watchtowerConnectionID))));
-  }
-
   function updateWorkloadImageScheduleControls() {
-    const disclosure = document.getElementById("workload-image-schedules");
-    if (!disclosure) return;
-    const connections = visibleWorkloadImageScheduleConnections(true);
-    disclosure.hidden = !connections.length;
-    if (!connections.length) return;
-    const statuses = connections.map(connection => workloadImageSchedules.get(connection.id)?.status);
-    const enabled = statuses.filter(status => status?.enabled).length;
-    const count = document.getElementById("workload-image-schedule-count");
-    const label = statuses.every(Boolean) ? (connections.length === 1 ? (enabled ? "On" : "Off") : `${enabled} on`) : "";
-    if (count.textContent !== label) count.textContent = label;
-    if (!disclosure.open) return;
     const rows = document.getElementById("workload-image-schedule-rows");
-    const markup = connections.map(workloadImageScheduleRow).join("");
+    if (!rows) return;
+    const connection = dockerConnection(rows.dataset.connection);
+    if (!connection) return;
+    const markup = workloadImageScheduleRow(connection);
     if (rows.dataset.markup === markup) return;
-    const focused = rows.contains(document.activeElement) ? document.activeElement.dataset.connection : "";
+    const focused = rows.contains(document.activeElement);
     rows.dataset.markup = markup;
     rows.innerHTML = markup;
-    if (focused) [...rows.querySelectorAll("button")].find(button => button.dataset.connection === focused)?.focus({ preventScroll: true });
+    if (focused) rows.querySelector("button")?.focus({ preventScroll: true });
   }
 
   function workloadImageSchedulePath(id) {
@@ -2193,7 +2208,6 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   function stopWorkloadImageSchedulePolling() {
     if (workloadImageSchedulePolling) clearInterval(workloadImageSchedulePolling.timer);
     workloadImageSchedulePolling = null;
-    workloadImageScheduleFocusID = "";
     for (const entry of workloadImageSchedules.values()) {
       entry.reading?.abort();
       entry.reading = null;
@@ -2224,16 +2238,15 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         due.set(connection.id, connection);
       }
     }
-    // Opening the disclosure prioritizes its visible connections in a fleet-wide queue.
+    // An explicit refresh prioritizes the active connection.
     poll.queue = opened ? new Map([...due, ...poll.queue]) : new Map([...poll.queue, ...due]);
     drainWorkloadImageScheduleReads(poll);
   }
 
-  function startWorkloadImageSchedulePolling() {
+  function startWorkloadImageSchedulePolling(connections = state.connections.filter(directDockerConnection)) {
     if (state.route?.path !== "/workloads") return;
     stopWorkloadImageSchedulePolling();
-    const connections = state.connections.filter(directDockerConnection);
-    const revisions = new Map(connections.map(connection => [connection.id, connection.updated_at]));
+    const revisions = new Map(state.connections.filter(directDockerConnection).map(connection => [connection.id, connection.updated_at]));
     for (const [id, entry] of workloadImageSchedules) {
       if (!revisions.has(id) || entry.updatedAt !== revisions.get(id)) workloadImageSchedules.delete(id);
     }
@@ -2462,18 +2475,6 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     moreOptions?.querySelector("[data-action]")?.addEventListener("click", () => {
       moreOptions.open = false;
       moreOptions.querySelector("summary").focus();
-    });
-    document.getElementById("workload-image-schedules")?.addEventListener("toggle", event => {
-      if (!event.currentTarget.open) {
-        workloadImageScheduleFocusID = "";
-        updateWorkloadImageScheduleControls();
-        return;
-      }
-      updateWorkloadImageScheduleControls();
-      queueWorkloadImageScheduleReads(visibleWorkloadImageScheduleConnections(true), true);
-    });
-    document.getElementById("workload-auto-updates")?.addEventListener("toggle", event => {
-      if (event.currentTarget.open) updateWorkloadAutoUpdateControls();
     });
     const search = document.getElementById("workload-search");
     if (search) search.addEventListener("input", debounce(() => {
@@ -2904,17 +2905,34 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return `<button type="button" role="menuitem" data-action="manage-container-auto-updates" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}">Manage auto-updates…</button>`;
   }
 
-  function workloadAutoUpdateDisclosure() {
-    const historyOpen = state.route?.params?.get("update_history") === "1";
-    const hasDocker = state.connections.some(directDockerConnection);
-    return `<details id="workload-auto-updates" class="workload-image-schedules" ${historyOpen ? "open" : ""}>
-      <summary>Runwake auto-updates <span data-auto-update-count></span></summary>
-      <div class="workload-image-schedule-body">
-        ${workloadUpdateHistoryDisclosure(historyOpen)}
-        ${hasDocker ? "<p>At hourly image checks, Runwake can replace enrolled containers when a new build of their current tag is available.</p>" : ""}
-        <div data-auto-update-rows></div>
-      </div>
-    </details>`;
+  function workloadAutomationConnection() {
+    const connections = state.connections.filter(directDockerConnection);
+    return connections.find(item => item.id === state.route.params.get("connection")) || connections[0];
+  }
+
+  function workloadAutomationView() {
+    const connections = state.connections.filter(directDockerConnection).sort((a, b) => a.name.localeCompare(b.name));
+    const connection = workloadAutomationConnection();
+    if (!connection) return emptyState("No direct Docker connections", "Connect a Docker host to configure hourly image checks and automatic updates.", "Open connections", "open-connections");
+    const options = connections.map(item => [item.id, item.name]);
+    return `<section id="workload-auto-updates" class="fleet-surface" data-connection="${html(connection.id)}" aria-labelledby="automation-heading">
+      <header class="fleet-heading"><div><h2 id="automation-heading">Automation</h2>
+        <p>Hourly checks find new builds. Runwake replaces only the containers you enroll.</p></div>
+        ${resourcePicker("automation-connection", "Automation connection", "Choose a connection", options, connection.id, true)}
+      </header>
+      <div id="workload-image-schedule-rows" data-connection="${html(connection.id)}"></div>
+      <div data-auto-update-rows></div>
+    </section>`;
+  }
+
+  function bindWorkloadAutomation() {
+    const root = document.getElementById("workload-auto-updates");
+    if (!root) return;
+    document.getElementById("automation-connection")?.addEventListener("valuechange", ({ detail }) => {
+      if (detail.value && detail.value !== root.dataset.connection) navigate(`/workloads?view=automation&connection=${encodeURIComponent(detail.value)}`);
+    });
+    updateWorkloadImageScheduleControls();
+    updateWorkloadAutoUpdateControls();
   }
 
   function workloadAutoUpdateResult(enrollment) {
@@ -2929,55 +2947,53 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       .filter(Boolean).join(" · ");
   }
 
-  function workloadAutoUpdateList(connection) {
+  function workloadAutoUpdateList(connection, available = false) {
     const entry = workloadAutoUpdates.get(connection.id);
     const status = entry?.status;
-    const observed = new Map(state.workloads.filter(item => item.connection_id === connection.id).map(item => [item.uid, item]));
-    const enrolled = Object.entries(status?.enrolled || {}).sort(([idA, a], [idB, b]) =>
-      (a.name || observed.get(idA)?.name || idA).localeCompare(b.name || observed.get(idB)?.name || idB));
-    const summary = entry?.loadError ? "Could not refresh auto-updates. Runwake will retry." : !status ? "Loading…"
+    const items = state.workloads.filter(item => item.connection_id === connection.id);
+    const observed = new Map(items.map(item => [item.uid, item]));
+    const enrolled = Object.entries(status?.enrolled || {}).map(([id, enrollment]) => ({
+      id, item: observed.get(id), name: observed.get(id)?.name || enrollment.name || id.slice(0, 12), enrollment,
+    }));
+    const eligible = status?.available ? items.filter(item => !workloadAutoUpdateEnrollment(status, item.uid) && !workloadAutoUpdateEnrollmentBlock(item, true))
+      .map(item => ({ id: item.uid, item, name: item.name })) : [];
+    const rows = (available ? eligible : enrolled).sort((a, b) => a.name.localeCompare(b.name));
+    const summary = entry?.loadError ? "Could not refresh auto-updates. Runwake will retry." : !status ? "Loading enrollment…"
       : !status.available ? status.reason || "Auto-updates unavailable."
-      : status.schedule_enabled ? "Hourly checks on" : "Paused because hourly checks are off";
-    return `<section class="workload-auto-update-connection">
-      <strong><bdi>${html(connection.name)}</bdi></strong>
-      <div>${html(summary)}</div>
-      ${status && !status.schedule_enabled && (status.available || enrolled.length) ? `<button type="button" class="table-text-action" data-action="show-auto-update-hourly-checks" data-connection="${html(connection.id)}">Manage hourly checks</button>` : ""}
-      ${status && !enrolled.length ? "<p>No enrolled containers.</p>" : ""}
-      ${enrolled.length ? `<ul class="workload-auto-update-list">${enrolled.map(([id, enrollment]) => {
-        const workload = observed.get(id);
-        const name = workload?.name || enrollment.name || id.slice(0, 12);
-        const result = workloadAutoUpdateResult(enrollment);
-        return `<li class="workload-image-schedule-row">
-          <div class="workload-image-schedule-info"><strong><bdi>${html(name)}</bdi></strong>${workload ? "" : " · Outside current inventory"}
-            <div><code>${html(enrollment.reference)}</code></div>
-            ${result ? `<div>${result}</div>` : ""}
-          </div>
-          <button type="button" class="btn ghost small" data-action="manage-enrolled-auto-update" data-connection="${html(connection.id)}" data-container="${html(id)}" aria-label="Manage auto-updates for ${html(name)}">Manage…</button>
+      : !status.schedule_enabled && enrolled.length ? "Enrolled containers are paused while hourly checks are off." : "";
+    const base = `#/workloads?view=automation&connection=${encodeURIComponent(connection.id)}`;
+    return `<div class="fleet-roster-heading"><h3>Container enrollment</h3>
+      <nav class="fleet-roster-filter" aria-label="Enrollment">
+        <a href="${html(base)}" ${!available ? 'aria-current="page"' : ""}>Enrolled${status ? ` (${enrolled.length})` : ""}</a>
+        <a href="${html(base)}&amp;enroll=1" ${available ? 'aria-current="page"' : ""}>Eligible${status ? ` (${eligible.length})` : ""}</a>
+      </nav></div>
+      ${summary ? `<p class="fleet-roster-note" role="status">${html(summary)}</p>` : ""}
+      ${rows.length ? `<div class="fleet-columns enrollment-grid" aria-hidden="true"><span>Container</span><span>Tracked image</span><span>${available ? "Schedule" : "Latest check"}</span><span></span></div>
+      <ul class="workload-auto-update-list">${rows.map(({ id, name, item, enrollment }) => {
+        const result = enrollment ? workloadAutoUpdateResult(enrollment) || "Waiting for a check" : status.schedule_enabled ? "Hourly" : "Paused";
+        return `<li class="enrollment-grid">
+          <div><strong><bdi>${html(name)}</bdi></strong>${item ? "" : "<small>Outside current inventory</small>"}</div>
+          <code>${html(enrollment?.reference || item?.images?.[0] || "Unknown")}</code>
+          <span class="enrollment-result">${result}</span>
+          <button type="button" class="btn ghost small" data-action="${enrollment ? "manage-enrolled-auto-update" : "manage-container-auto-updates"}" data-connection="${html(connection.id)}" data-container="${html(id)}" aria-label="${enrollment ? "Manage auto-updates" : "Enroll"} for ${html(name)}">${enrollment ? "Manage…" : "Enroll…"}</button>
         </li>`;
-      }).join("")}</ul>` : ""}
-    </section>`;
+      }).join("")}</ul>` : status ? `<p class="fleet-empty">${available ? "No eligible containers on this connection." : "No enrolled containers. Choose Eligible to enroll a workload."}</p>` : ""}`;
   }
 
   function updateWorkloadAutoUpdateControls() {
-    const disclosure = document.getElementById("workload-auto-updates");
-    if (!disclosure) return;
-    const connections = visibleWorkloadImageScheduleConnections();
-    const total = connections.reduce((sum, connection) => sum + Object.keys(workloadAutoUpdates.get(connection.id)?.status?.enrolled || {}).length, 0);
-    const count = disclosure.querySelector("[data-auto-update-count]");
-    const label = total ? `${total.toLocaleString()} enrolled` : "";
-    if (count.textContent !== label) count.textContent = label;
-    if (!disclosure.open) return;
-    const rows = disclosure.querySelector("[data-auto-update-rows]");
-    const markup = connections.length ? connections.map(workloadAutoUpdateList).join("")
-      : "<p>No Direct Docker connections in the current Workloads view.</p>";
+    const root = document.getElementById("workload-auto-updates");
+    if (!root) return;
+    const connection = dockerConnection(root.dataset.connection);
+    if (!connection) return;
+    const rows = root.querySelector("[data-auto-update-rows]");
+    const markup = workloadAutoUpdateList(connection, state.route.params.get("enroll") === "1");
     if (rows.dataset.markup === markup) return;
-    const focused = rows.contains(document.activeElement) ? document.activeElement.dataset : null;
+    const focused = rows.contains(document.activeElement) ? document.activeElement : null;
     rows.dataset.markup = markup;
     rows.innerHTML = markup;
     if (focused) {
-      const next = [...rows.querySelectorAll("[data-action]")].find(button =>
-        button.dataset.action === focused.action && button.dataset.connection === focused.connection && button.dataset.container === focused.container);
-      (next || disclosure.querySelector("summary")).focus({ preventScroll: true });
+      const next = [...rows.querySelectorAll("button, a")].find(el => focused.href ? el.href === focused.href : el.dataset.container === focused.dataset.container);
+      (next || rows.querySelector('[aria-current="page"]'))?.focus({ preventScroll: true });
     }
   }
 
@@ -3025,10 +3041,9 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
   }
 
-  function startWorkloadAutoUpdatePolling() {
+  function startWorkloadAutoUpdatePolling(connections = state.connections.filter(directDockerConnection)) {
     stopWorkloadAutoUpdatePolling();
-    const connections = state.connections.filter(directDockerConnection);
-    const revisions = new Map(connections.map(connection => [connection.id, connection.updated_at]));
+    const revisions = new Map(state.connections.filter(directDockerConnection).map(connection => [connection.id, connection.updated_at]));
     for (const [id, entry] of workloadAutoUpdates) {
       if (!revisions.has(id) || revisions.get(id) !== entry.updatedAt) workloadAutoUpdates.delete(id);
     }
@@ -3057,15 +3072,11 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
 
   function showAutoUpdateHourlyChecks(connectionID) {
     if (modalRoot.childElementCount) closeModal();
-    requestAnimationFrame(() => {
-      const disclosure = document.getElementById("workload-image-schedules");
-      if (!disclosure) return;
-      workloadImageScheduleFocusID = connectionID;
-      disclosure.open = true;
-      updateWorkloadImageScheduleControls();
-      queueWorkloadImageScheduleReads(visibleWorkloadImageScheduleConnections(true), true);
-      disclosure.querySelector("summary").focus();
-    });
+    if (workloadArea() !== "automation" || document.getElementById("workload-auto-updates")?.dataset.connection !== connectionID) {
+      navigate(`/workloads?view=automation&connection=${encodeURIComponent(connectionID)}`);
+      return;
+    }
+    requestAnimationFrame(() => document.querySelector("#workload-image-schedule-rows button")?.focus());
   }
 
   function autoUpdateDialogSelection(action, target) {
@@ -3354,43 +3365,34 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return `/workloads?${params}`;
   }
 
-  function writeUpdateHistoryRoute(filters, open) {
-    const params = state.route.params;
-    for (const [key, value] of [["update_history", "1"], ["history_connection", filters.connection], ["history_failures", filters.failures ? "1" : ""]]) {
-      if (open && value) params.set(key, value);
-      else params.delete(key);
-    }
-    const query = params.toString();
-    const hash = `#/workloads${query ? `?${query}` : ""}`;
-    if (location.hash !== hash) history.replaceState(history.state, "", hash);
+  function writeUpdateHistoryRoute(filters) {
+    const path = updateHistoryReturnPath(filters);
+    state.route.params = new URLSearchParams(path.split("?")[1]);
+    if (location.hash !== `#${path}`) history.replaceState(history.state, "", `#${path}`);
   }
 
-  function workloadUpdateHistoryDisclosure(open) {
+  function workloadUpdateHistoryView() {
     const { connection, failures } = updateHistoryFilters(state.route?.params);
     const options = [["all", "All connections"], ...updateHistoryConnections().map(item => [`connection:${item.id}`, item.name])];
     const picker = resourcePicker("update-history-connection", "History connection", "All connections", options,
       connection ? `connection:${connection}` : "all");
-    return `<details id="workload-update-history" class="workload-update-history" ${open ? "open" : ""}>
-      <summary>Update history</summary>
+    return `<section id="workload-update-history" class="fleet-surface" aria-labelledby="update-history-heading">
+      <header class="fleet-heading"><h2 id="update-history-heading">Update history</h2>
+        <button type="button" class="btn small" data-update-history-refresh>Refresh history</button>
+      </header>
       <div class="update-history-controls">
         ${picker}
         <label class="update-history-failure-filter"><input type="checkbox" data-update-history-failures ${failures ? "checked" : ""}>Failures only</label>
-        <button type="button" class="btn ghost small" data-update-history-refresh>Refresh history</button>
       </div>
-      <div class="update-history-results" role="region" aria-label="Update attempts" tabindex="0" hidden>
-        <ol class="update-history-list" role="list"></ol>
+      <div class="update-history-results" role="region" aria-label="Update attempts" hidden>
+        <div class="fleet-columns history-grid" aria-hidden="true"><span>Started / trigger</span><span>Workload / image</span><span>Outcome</span><span>Logs</span></div>
+        <ol class="update-history-list"></ol>
       </div>
-      <div class="update-history-footer">
+      <footer class="update-history-footer">
         <p data-update-history-notice role="status"></p>
         <button type="button" class="btn ghost small" data-update-history-more hidden>Load more</button>
-      </div>
-    </details>`;
-  }
-
-  function updateHistoryDigestSummary(digest) {
-    if (!digest) return "Unknown";
-    const shortened = /^(\w+:)([a-f\d]{12})[a-f\d]+$/i.exec(digest);
-    return shortened ? `${shortened[1]}${shortened[2]}…` : digest;
+      </footer>
+    </section>`;
   }
 
   function updateHistoryDigestLabel(type) {
@@ -3399,34 +3401,62 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return "digest";
   }
 
-  function updateHistoryAttemptRow(attempt, returnPath) {
+  const historyDayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
+  const historyClockFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+  function updateHistoryRows(attempts, returnPath, previousTime) {
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    let lastDay = previousTime ? new Date(previousTime).toDateString() : "";
+    return attempts.map(attempt => {
+      const date = new Date(attempt.started_at);
+      const day = date.toDateString();
+      let heading = "";
+      if (day !== lastDay && Number.isFinite(date.getTime())) {
+        const label = historyDayFormat.format(date);
+        heading = day === today.toDateString() ? `Today · ${label}` : day === yesterday.toDateString() ? `Yesterday · ${label}` : label;
+      }
+      lastDay = day;
+      return updateHistoryAttemptRow(attempt, returnPath, heading);
+    }).join("");
+  }
+
+  function updateHistoryAttemptRow(attempt, returnPath, heading = "") {
     const [label, tone] = Object.hasOwn(updateHistoryOutcomes, attempt.outcome)
       ? updateHistoryOutcomes[attempt.outcome] : ["Unknown outcome", "other"];
     const name = attempt.workload_name || attempt.container_id?.slice(0, 12) || "Unknown container";
     const logs = updateHistoryLogsLink(attempt, returnPath);
     const hasDigest = attempt.previous_digest || attempt.attempted_digest;
+    const trigger = attempt.trigger === "manual" ? "Manual" : "Automatic";
+    const changedReference = attempt.attempted_reference && attempt.attempted_reference !== attempt.reference;
+    const oldReference = attempt.reference || "";
+    const newReference = attempt.attempted_reference || "";
+    const previousTag = /^(.+):([^/:@]+)$/.exec(oldReference);
+    const nextTag = /^(.+):([^/:@]+)$/.exec(newReference);
+    const sameRepo = changedReference && previousTag && nextTag && previousTag[1] === nextTag[1];
+    const date = new Date(attempt.started_at);
+    const exactTime = html(formatTime(attempt.started_at, true));
     return `<li class="update-history-attempt" tabindex="-1">
-      <div class="update-history-attempt-header">
-        <strong><bdi>${html(name)}</bdi></strong>
-        <span class="status ${tone}">${label}</span>
-      </div>
-      <div class="update-history-attempt-meta">
-        <time datetime="${html(attempt.started_at)}">${html(formatTime(attempt.started_at, true))}</time>
-        <bdi>${html(attempt.connection_name || attempt.connection_id)}</bdi>
-        ${attempt.compose_project ? `<bdi>Compose: ${html(attempt.compose_project)}</bdi>` : ""}
+      ${heading ? `<h3 class="history-day">${html(heading)}</h3>` : ""}
+      <div class="history-grid">
+      <div class="history-time"><time datetime="${html(attempt.started_at)}" aria-label="${exactTime}" title="${exactTime}">${Number.isFinite(date.getTime()) ? html(historyClockFormat.format(date)) : "—"}</time><span>${trigger}</span></div>
+      <div class="history-workload"><strong><bdi>${html(name)}</bdi></strong>
+        <div class="history-scope"><bdi>${html(attempt.connection_name || attempt.connection_id)}</bdi>${attempt.compose_project ? ` · <bdi>Compose: ${html(attempt.compose_project)}</bdi>` : ""}</div>
         ${attempt.connection_current === false ? "<span>Connection no longer current</span>" : ""}
+        ${oldReference || newReference ? `<div class="update-history-reference"><code>${html(oldReference || newReference)}</code>${changedReference && oldReference ? ` → <code>${html(sameRepo ? nextTag[2] : newReference)}</code>` : ""}</div>` : ""}
+        ${hasDigest || changedReference ? `<details class="update-history-digests"><summary>Image details</summary><dl>
+          ${changedReference ? `<dt>Previous reference</dt><dd><code>${html(oldReference || "Unknown")}</code></dd>
+            <dt>Attempted reference</dt><dd><code>${html(newReference)}</code></dd>` : ""}
+          ${hasDigest ? `<dt>Previous ${updateHistoryDigestLabel(attempt.previous_digest_type)}</dt><dd><code>${html(attempt.previous_digest || "Unknown")}</code></dd>
+            <dt>Attempted ${updateHistoryDigestLabel(attempt.attempted_digest_type)}</dt><dd><code>${html(attempt.attempted_digest || "Unknown")}</code></dd>` : ""}
+        </dl></details>` : ""}
       </div>
-      ${attempt.reference ? `<div class="update-history-reference"><code>${html(attempt.reference)}</code></div>` : ""}
-      ${hasDigest ? `<details class="update-history-digests">
-        <summary aria-label="Image digests"><code>${html(updateHistoryDigestSummary(attempt.previous_digest))}</code> <span aria-hidden="true">→</span> <code>${html(updateHistoryDigestSummary(attempt.attempted_digest))}</code></summary>
-        <dl>
-          <dt>Previous ${updateHistoryDigestLabel(attempt.previous_digest_type)}</dt><dd><code>${html(attempt.previous_digest || "Unknown")}</code></dd>
-          <dt>Attempted ${updateHistoryDigestLabel(attempt.attempted_digest_type)}</dt><dd><code>${html(attempt.attempted_digest || "Unknown")}</code></dd>
-        </dl>
-      </details>` : ""}
-      ${attempt.detail ? `<p class="update-history-detail">${html(attempt.detail)}</p>` : ""}
-      ${logs ? `<a class="update-history-logs table-text-action" href="${html(logs)}" aria-label="View logs for ${html(name)}">View logs</a>`
-        : '<span class="update-history-logs">Logs unavailable</span>'}
+      <div class="history-outcome"><span class="status ${tone}">${label}</span>
+        ${attempt.detail ? `<p class="update-history-detail">${html(attempt.detail)}</p>` : ""}</div>
+      <div class="history-log-action">${logs ? `<a class="update-history-logs table-text-action" href="${html(logs)}" aria-label="View logs for ${html(name)}">View logs</a>`
+        : '<span class="update-history-logs">Logs unavailable</span>'}</div>
+      </div>
     </li>`;
   }
 
@@ -3450,7 +3480,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const more = section.querySelector("[data-update-history-more]");
     const refresh = section.querySelector("[data-update-history-refresh]");
     notice.textContent = page.error || (page.request ? "Loading update history…" : !page.loaded ? ""
-      : !page.attempts.length ? (failures ? "No failed update attempts." : "No scheduled update attempts.")
+      : !page.attempts.length ? (failures ? "No failed update attempts." : "No update attempts recorded yet. The next manual or automatic update will appear here.")
       : `${page.attempts.length.toLocaleString()} ${page.attempts.length === 1 ? "attempt" : "attempts"} shown`);
     notice.classList.toggle("workload-image-schedule-error", Boolean(page.error));
     more.hidden = !page.cursor;
@@ -3460,7 +3490,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
 
   function showUpdateHistoryRows(section, page) {
     const list = section.querySelector(".update-history-list");
-    list.innerHTML = page.attempts.map(attempt => updateHistoryAttemptRow(attempt, page.path)).join("");
+    list.innerHTML = updateHistoryRows(page.attempts, page.path);
     list.parentElement.hidden = !page.attempts.length;
     list.parentElement.scrollTop = 0;
   }
@@ -3487,6 +3517,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       if (!append) page.attempts = [];
       const previous = new Set(page.attempts.map(attempt => attempt.id));
       const added = (result.attempts || []).filter(attempt => !previous.has(attempt.id));
+      const previousTime = page.attempts.at(-1)?.started_at;
       page.attempts.push(...added);
       page.cursor = result.next_cursor || "";
       page.loaded = true;
@@ -3496,7 +3527,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       }
       const list = section.querySelector(".update-history-list");
       const oldLast = list.lastElementChild;
-      list.insertAdjacentHTML("beforeend", added.map(attempt => updateHistoryAttemptRow(attempt, page.path)).join(""));
+      list.insertAdjacentHTML("beforeend", updateHistoryRows(added, page.path, previousTime));
       list.parentElement.hidden = !page.attempts.length;
       if (!page.cursor && document.activeElement === section.querySelector("[data-update-history-more]")) {
         (oldLast?.nextElementSibling || list.lastElementChild)?.focus();
@@ -3513,30 +3544,11 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function bindWorkloadUpdateHistory() {
-    const disclosure = document.getElementById("workload-auto-updates");
     const section = document.getElementById("workload-update-history");
     if (!section) return;
     const filters = updateHistoryFilters(state.route.params);
-    let visible = false;
-    const toggle = () => {
-      const open = disclosure.open && section.open;
-      if (!section.isConnected || open === visible) return;
-      visible = open;
-      writeUpdateHistoryRoute(filters, open);
-      if (!open) {
-        clearWorkloadUpdateHistory();
-        return;
-      }
-      if (workloadUpdateHistory?.loaded && workloadUpdateHistory.path === updateHistoryReturnPath(filters)) {
-        showUpdateHistoryRows(section, workloadUpdateHistory);
-        updateHistoryNotice(section, workloadUpdateHistory, filters.failures);
-      } else {
-        void loadWorkloadUpdateHistory(section, filters);
-      }
-    };
     const applyFilters = () => {
-      if (!visible) return;
-      writeUpdateHistoryRoute(filters, true);
+      writeUpdateHistoryRoute(filters);
       stopWorkloadUpdateHistoryRequest();
       void loadWorkloadUpdateHistory(section, filters);
     };
@@ -3554,9 +3566,12 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     });
     section.querySelector("[data-update-history-refresh]").addEventListener("click", () => void loadWorkloadUpdateHistory(section, filters));
     section.querySelector("[data-update-history-more]").addEventListener("click", () => void loadWorkloadUpdateHistory(section, filters, true));
-    disclosure.addEventListener("toggle", toggle);
-    section.addEventListener("toggle", toggle);
-    toggle();
+    if (state.route.restoreUpdateHistory && workloadUpdateHistory?.loaded && workloadUpdateHistory.path === updateHistoryReturnPath(filters)) {
+      showUpdateHistoryRows(section, workloadUpdateHistory);
+      updateHistoryNotice(section, workloadUpdateHistory, filters.failures);
+    } else {
+      void loadWorkloadUpdateHistory(section, filters);
+    }
   }
 
   function renderTopology(params) {
@@ -9132,8 +9147,8 @@ current-context: runwake-openshift
         if (menuID === "workload-selection-menu" || menuID?.startsWith("workload-actions-")) {
           const trigger = document.getElementById(menuID)?.previousElementSibling;
           (trigger || document.getElementById("workload-search"))?.focus({ preventScroll: true });
-        } else if (returnTarget.dataset.action === "manage-enrolled-auto-update") {
-          document.getElementById("workload-auto-updates")?.querySelector("summary")?.focus({ preventScroll: true });
+        } else if (["manage-enrolled-auto-update", "manage-container-auto-updates"].includes(returnTarget.dataset.action)) {
+          document.querySelector('#workload-auto-updates [aria-current="page"]')?.focus({ preventScroll: true });
         }
       }
     });

@@ -28,43 +28,34 @@
     return `/workloads?${params}`;
   }
 
-  function writeUpdateHistoryRoute(filters, open) {
-    const params = state.route.params;
-    for (const [key, value] of [["update_history", "1"], ["history_connection", filters.connection], ["history_failures", filters.failures ? "1" : ""]]) {
-      if (open && value) params.set(key, value);
-      else params.delete(key);
-    }
-    const query = params.toString();
-    const hash = `#/workloads${query ? `?${query}` : ""}`;
-    if (location.hash !== hash) history.replaceState(history.state, "", hash);
+  function writeUpdateHistoryRoute(filters) {
+    const path = updateHistoryReturnPath(filters);
+    state.route.params = new URLSearchParams(path.split("?")[1]);
+    if (location.hash !== `#${path}`) history.replaceState(history.state, "", `#${path}`);
   }
 
-  function workloadUpdateHistoryDisclosure(open) {
+  function workloadUpdateHistoryView() {
     const { connection, failures } = updateHistoryFilters(state.route?.params);
     const options = [["all", "All connections"], ...updateHistoryConnections().map(item => [`connection:${item.id}`, item.name])];
     const picker = resourcePicker("update-history-connection", "History connection", "All connections", options,
       connection ? `connection:${connection}` : "all");
-    return `<details id="workload-update-history" class="workload-update-history" ${open ? "open" : ""}>
-      <summary>Update history</summary>
+    return `<section id="workload-update-history" class="fleet-surface" aria-labelledby="update-history-heading">
+      <header class="fleet-heading"><h2 id="update-history-heading">Update history</h2>
+        <button type="button" class="btn small" data-update-history-refresh>Refresh history</button>
+      </header>
       <div class="update-history-controls">
         ${picker}
         <label class="update-history-failure-filter"><input type="checkbox" data-update-history-failures ${failures ? "checked" : ""}>Failures only</label>
-        <button type="button" class="btn ghost small" data-update-history-refresh>Refresh history</button>
       </div>
-      <div class="update-history-results" role="region" aria-label="Update attempts" tabindex="0" hidden>
-        <ol class="update-history-list" role="list"></ol>
+      <div class="update-history-results" role="region" aria-label="Update attempts" hidden>
+        <div class="fleet-columns history-grid" aria-hidden="true"><span>Started / trigger</span><span>Workload / image</span><span>Outcome</span><span>Logs</span></div>
+        <ol class="update-history-list"></ol>
       </div>
-      <div class="update-history-footer">
+      <footer class="update-history-footer">
         <p data-update-history-notice role="status"></p>
         <button type="button" class="btn ghost small" data-update-history-more hidden>Load more</button>
-      </div>
-    </details>`;
-  }
-
-  function updateHistoryDigestSummary(digest) {
-    if (!digest) return "Unknown";
-    const shortened = /^(\w+:)([a-f\d]{12})[a-f\d]+$/i.exec(digest);
-    return shortened ? `${shortened[1]}${shortened[2]}…` : digest;
+      </footer>
+    </section>`;
   }
 
   function updateHistoryDigestLabel(type) {
@@ -73,34 +64,62 @@
     return "digest";
   }
 
-  function updateHistoryAttemptRow(attempt, returnPath) {
+  const historyDayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
+  const historyClockFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+  function updateHistoryRows(attempts, returnPath, previousTime) {
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    let lastDay = previousTime ? new Date(previousTime).toDateString() : "";
+    return attempts.map(attempt => {
+      const date = new Date(attempt.started_at);
+      const day = date.toDateString();
+      let heading = "";
+      if (day !== lastDay && Number.isFinite(date.getTime())) {
+        const label = historyDayFormat.format(date);
+        heading = day === today.toDateString() ? `Today · ${label}` : day === yesterday.toDateString() ? `Yesterday · ${label}` : label;
+      }
+      lastDay = day;
+      return updateHistoryAttemptRow(attempt, returnPath, heading);
+    }).join("");
+  }
+
+  function updateHistoryAttemptRow(attempt, returnPath, heading = "") {
     const [label, tone] = Object.hasOwn(updateHistoryOutcomes, attempt.outcome)
       ? updateHistoryOutcomes[attempt.outcome] : ["Unknown outcome", "other"];
     const name = attempt.workload_name || attempt.container_id?.slice(0, 12) || "Unknown container";
     const logs = updateHistoryLogsLink(attempt, returnPath);
     const hasDigest = attempt.previous_digest || attempt.attempted_digest;
+    const trigger = attempt.trigger === "manual" ? "Manual" : "Automatic";
+    const changedReference = attempt.attempted_reference && attempt.attempted_reference !== attempt.reference;
+    const oldReference = attempt.reference || "";
+    const newReference = attempt.attempted_reference || "";
+    const previousTag = /^(.+):([^/:@]+)$/.exec(oldReference);
+    const nextTag = /^(.+):([^/:@]+)$/.exec(newReference);
+    const sameRepo = changedReference && previousTag && nextTag && previousTag[1] === nextTag[1];
+    const date = new Date(attempt.started_at);
+    const exactTime = html(formatTime(attempt.started_at, true));
     return `<li class="update-history-attempt" tabindex="-1">
-      <div class="update-history-attempt-header">
-        <strong><bdi>${html(name)}</bdi></strong>
-        <span class="status ${tone}">${label}</span>
-      </div>
-      <div class="update-history-attempt-meta">
-        <time datetime="${html(attempt.started_at)}">${html(formatTime(attempt.started_at, true))}</time>
-        <bdi>${html(attempt.connection_name || attempt.connection_id)}</bdi>
-        ${attempt.compose_project ? `<bdi>Compose: ${html(attempt.compose_project)}</bdi>` : ""}
+      ${heading ? `<h3 class="history-day">${html(heading)}</h3>` : ""}
+      <div class="history-grid">
+      <div class="history-time"><time datetime="${html(attempt.started_at)}" aria-label="${exactTime}" title="${exactTime}">${Number.isFinite(date.getTime()) ? html(historyClockFormat.format(date)) : "—"}</time><span>${trigger}</span></div>
+      <div class="history-workload"><strong><bdi>${html(name)}</bdi></strong>
+        <div class="history-scope"><bdi>${html(attempt.connection_name || attempt.connection_id)}</bdi>${attempt.compose_project ? ` · <bdi>Compose: ${html(attempt.compose_project)}</bdi>` : ""}</div>
         ${attempt.connection_current === false ? "<span>Connection no longer current</span>" : ""}
+        ${oldReference || newReference ? `<div class="update-history-reference"><code>${html(oldReference || newReference)}</code>${changedReference && oldReference ? ` → <code>${html(sameRepo ? nextTag[2] : newReference)}</code>` : ""}</div>` : ""}
+        ${hasDigest || changedReference ? `<details class="update-history-digests"><summary>Image details</summary><dl>
+          ${changedReference ? `<dt>Previous reference</dt><dd><code>${html(oldReference || "Unknown")}</code></dd>
+            <dt>Attempted reference</dt><dd><code>${html(newReference)}</code></dd>` : ""}
+          ${hasDigest ? `<dt>Previous ${updateHistoryDigestLabel(attempt.previous_digest_type)}</dt><dd><code>${html(attempt.previous_digest || "Unknown")}</code></dd>
+            <dt>Attempted ${updateHistoryDigestLabel(attempt.attempted_digest_type)}</dt><dd><code>${html(attempt.attempted_digest || "Unknown")}</code></dd>` : ""}
+        </dl></details>` : ""}
       </div>
-      ${attempt.reference ? `<div class="update-history-reference"><code>${html(attempt.reference)}</code></div>` : ""}
-      ${hasDigest ? `<details class="update-history-digests">
-        <summary aria-label="Image digests"><code>${html(updateHistoryDigestSummary(attempt.previous_digest))}</code> <span aria-hidden="true">→</span> <code>${html(updateHistoryDigestSummary(attempt.attempted_digest))}</code></summary>
-        <dl>
-          <dt>Previous ${updateHistoryDigestLabel(attempt.previous_digest_type)}</dt><dd><code>${html(attempt.previous_digest || "Unknown")}</code></dd>
-          <dt>Attempted ${updateHistoryDigestLabel(attempt.attempted_digest_type)}</dt><dd><code>${html(attempt.attempted_digest || "Unknown")}</code></dd>
-        </dl>
-      </details>` : ""}
-      ${attempt.detail ? `<p class="update-history-detail">${html(attempt.detail)}</p>` : ""}
-      ${logs ? `<a class="update-history-logs table-text-action" href="${html(logs)}" aria-label="View logs for ${html(name)}">View logs</a>`
-        : '<span class="update-history-logs">Logs unavailable</span>'}
+      <div class="history-outcome"><span class="status ${tone}">${label}</span>
+        ${attempt.detail ? `<p class="update-history-detail">${html(attempt.detail)}</p>` : ""}</div>
+      <div class="history-log-action">${logs ? `<a class="update-history-logs table-text-action" href="${html(logs)}" aria-label="View logs for ${html(name)}">View logs</a>`
+        : '<span class="update-history-logs">Logs unavailable</span>'}</div>
+      </div>
     </li>`;
   }
 
@@ -124,7 +143,7 @@
     const more = section.querySelector("[data-update-history-more]");
     const refresh = section.querySelector("[data-update-history-refresh]");
     notice.textContent = page.error || (page.request ? "Loading update history…" : !page.loaded ? ""
-      : !page.attempts.length ? (failures ? "No failed update attempts." : "No scheduled update attempts.")
+      : !page.attempts.length ? (failures ? "No failed update attempts." : "No update attempts recorded yet. The next manual or automatic update will appear here.")
       : `${page.attempts.length.toLocaleString()} ${page.attempts.length === 1 ? "attempt" : "attempts"} shown`);
     notice.classList.toggle("workload-image-schedule-error", Boolean(page.error));
     more.hidden = !page.cursor;
@@ -134,7 +153,7 @@
 
   function showUpdateHistoryRows(section, page) {
     const list = section.querySelector(".update-history-list");
-    list.innerHTML = page.attempts.map(attempt => updateHistoryAttemptRow(attempt, page.path)).join("");
+    list.innerHTML = updateHistoryRows(page.attempts, page.path);
     list.parentElement.hidden = !page.attempts.length;
     list.parentElement.scrollTop = 0;
   }
@@ -161,6 +180,7 @@
       if (!append) page.attempts = [];
       const previous = new Set(page.attempts.map(attempt => attempt.id));
       const added = (result.attempts || []).filter(attempt => !previous.has(attempt.id));
+      const previousTime = page.attempts.at(-1)?.started_at;
       page.attempts.push(...added);
       page.cursor = result.next_cursor || "";
       page.loaded = true;
@@ -170,7 +190,7 @@
       }
       const list = section.querySelector(".update-history-list");
       const oldLast = list.lastElementChild;
-      list.insertAdjacentHTML("beforeend", added.map(attempt => updateHistoryAttemptRow(attempt, page.path)).join(""));
+      list.insertAdjacentHTML("beforeend", updateHistoryRows(added, page.path, previousTime));
       list.parentElement.hidden = !page.attempts.length;
       if (!page.cursor && document.activeElement === section.querySelector("[data-update-history-more]")) {
         (oldLast?.nextElementSibling || list.lastElementChild)?.focus();
@@ -187,30 +207,11 @@
   }
 
   function bindWorkloadUpdateHistory() {
-    const disclosure = document.getElementById("workload-auto-updates");
     const section = document.getElementById("workload-update-history");
     if (!section) return;
     const filters = updateHistoryFilters(state.route.params);
-    let visible = false;
-    const toggle = () => {
-      const open = disclosure.open && section.open;
-      if (!section.isConnected || open === visible) return;
-      visible = open;
-      writeUpdateHistoryRoute(filters, open);
-      if (!open) {
-        clearWorkloadUpdateHistory();
-        return;
-      }
-      if (workloadUpdateHistory?.loaded && workloadUpdateHistory.path === updateHistoryReturnPath(filters)) {
-        showUpdateHistoryRows(section, workloadUpdateHistory);
-        updateHistoryNotice(section, workloadUpdateHistory, filters.failures);
-      } else {
-        void loadWorkloadUpdateHistory(section, filters);
-      }
-    };
     const applyFilters = () => {
-      if (!visible) return;
-      writeUpdateHistoryRoute(filters, true);
+      writeUpdateHistoryRoute(filters);
       stopWorkloadUpdateHistoryRequest();
       void loadWorkloadUpdateHistory(section, filters);
     };
@@ -228,7 +229,10 @@
     });
     section.querySelector("[data-update-history-refresh]").addEventListener("click", () => void loadWorkloadUpdateHistory(section, filters));
     section.querySelector("[data-update-history-more]").addEventListener("click", () => void loadWorkloadUpdateHistory(section, filters, true));
-    disclosure.addEventListener("toggle", toggle);
-    section.addEventListener("toggle", toggle);
-    toggle();
+    if (state.route.restoreUpdateHistory && workloadUpdateHistory?.loaded && workloadUpdateHistory.path === updateHistoryReturnPath(filters)) {
+      showUpdateHistoryRows(section, workloadUpdateHistory);
+      updateHistoryNotice(section, workloadUpdateHistory, filters.failures);
+    } else {
+      void loadWorkloadUpdateHistory(section, filters);
+    }
   }

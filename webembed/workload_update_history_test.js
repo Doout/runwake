@@ -23,7 +23,7 @@ function element(properties = {}) {
   };
 }
 
-function fixtures(open) {
+function fixtures() {
   const list = element({ parentElement: {}, innerHTML: "",
     insertAdjacentHTML(_position, markup) { this.innerHTML += markup; },
   });
@@ -35,11 +35,10 @@ function fixtures(open) {
     ["[data-update-history-more]", element()],
   ]);
   elements = new Map([
-    ["workload-auto-updates", element({ open })],
-    ["workload-update-history", element({ open, isConnected: true, querySelector: selector => controls.get(selector) })],
+    ["workload-update-history", element({ isConnected: true, querySelector: selector => controls.get(selector) })],
     ["update-history-connection", element()],
   ]);
-  return { list, controls, disclosure: elements.get("workload-auto-updates"), section: elements.get("workload-update-history") };
+  return { list, controls, section: elements.get("workload-update-history") };
 }
 
 const context = vm.createContext({
@@ -73,17 +72,13 @@ const attempt = { id: "attempt-1", workload_name: "api<primary>", container_id: 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 async function test() {
-  const markup = context.workloadUpdateHistoryDisclosure(false);
+  const markup = context.workloadUpdateHistoryView();
   assert.match(markup, /All connections.*Edge/);
   assert.doesNotMatch(markup, /Cluster/);
-  const first = fixtures(false);
+  state.route.params = new URLSearchParams({ update_history: "1" });
+  location.hash = "#/workloads?update_history=1";
+  const first = fixtures();
   context.bindWorkloadUpdateHistory();
-  first.disclosure.open = true;
-  first.disclosure.toggle();
-  assert.equal(requests.length, 0, "opening enrollments does not fetch history");
-  first.section.open = true;
-  first.section.toggle();
-  assert.equal(location.hash, "#/workloads?update_history=1");
   assert.equal(requests[0].query.has("connection_id"), false);
   assert.equal(first.controls.get("[data-update-history-notice]").textContent, "Loading update history…");
   requests[0].resolve({ attempts: [attempt], next_cursor: "older-1" });
@@ -112,7 +107,8 @@ async function test() {
   assert.match(first.list.innerHTML, /Connection no longer current[\s\S]*Logs unavailable/);
   assert.equal(more.hidden, true);
 
-  const returning = fixtures(true);
+  state.route.restoreUpdateHistory = true;
+  const returning = fixtures();
   context.bindWorkloadUpdateHistory();
   assert.equal(requests.length, 3, "returning from logs restores the loaded history page");
   assert.match(returning.list.innerHTML, /retired/);
@@ -137,9 +133,17 @@ async function test() {
   await settle();
   assert.match(returning.list.innerHTML, /api&lt;primary>/, "retain the last successful results if a refresh fails");
   assert.match(returning.controls.get("[data-update-history-notice]").textContent, /Use Refresh history to try again/);
-  returning.section.open = false;
-  returning.section.toggle();
-  assert.equal(location.hash, "#/workloads");
+  assert.match(first.list.innerHTML, /Automatic/);
+  assert.equal((first.list.innerHTML.match(/class="history-day"/g) || []).length, 1, "append keeps a single day heading across a page boundary");
+  state.route.restoreUpdateHistory = false;
+  const reopened = fixtures();
+  context.bindWorkloadUpdateHistory();
+  requests[7].resolve({ attempts: [{ ...attempt, trigger: "manual", outcome: "failed", detail: "Manual pull failed" }] });
+  await settle();
+  assert.match(reopened.list.innerHTML, /Manual pull failed/, "opening the tab again sees newly recorded failures");
+  const manual = context.updateHistoryAttemptRow({ ...attempt, trigger: "manual", attempted_reference: "nginx:1.28" }, "/workloads?update_history=1");
+  assert.match(manual, /Manual/);
+  assert.match(manual, /nginx:stable[\s\S]*→[\s\S]*nginx:1.28/);
   console.log("Workload update history checks passed");
 }
 

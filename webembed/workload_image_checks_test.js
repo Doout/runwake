@@ -25,7 +25,7 @@ function setup(workloads, api, connections = [connection("local")]) {
     workloadImageCheckResults: new Map(), workloadImageCheck: null, workloadImageCheckSummary: null,
     selectedWorkloads: new Set(["existing-selection"]), workloadCollapsedGroups: new Set(["local|workers"]),
   };
-  const panel = {}, button = {}, status = {}, updateFilter = {}, menu = {}, reason = {};
+  const panel = {}, button = {}, status = {}, updateFilter = { setAttribute(key, value) { this[key] = value; } }, menu = {}, reason = {};
   const notices = [];
   const elements = { "workload-image-check": panel, "workload-image-update-filter": updateFilter, "check-workload-images": button, "workload-image-check-status": status, "workload-more-options": menu, "workload-image-check-reason": reason };
   const timers = new Map();
@@ -118,7 +118,8 @@ async function checkFilteredQueue() {
   assert.equal(updateFilter.hidden, false);
   await toggleUpdates();
   context.updateWorkloadImageCheckControls();
-  assert.equal(updateFilter.textContent, "Show all workloads");
+  assert.match(updateFilter.textContent, /Updates available \(\d+\)/);
+  assert.equal(updateFilter["aria-pressed"], "true");
   const matches = context.filteredWorkloads();
   assert.deepEqual(Array.from(context.workloadImageUpdateView(matches), item => item.uid),
     [primary, duplicate, differentImage, platform].map(item => item.uid));
@@ -274,17 +275,13 @@ async function checkScheduledResultsAndControls() {
     },
     [connection("local"), connection("remote"), connection("agent", "agent"), { id: "cluster", kind: "kubernetes" }],
   );
-  const disclosure = elements["workload-image-schedules"] = { open: true };
-  const count = elements["workload-image-schedule-count"] = {};
-  const rows = elements["workload-image-schedule-rows"] = { dataset: {}, contains: () => false };
+  const rows = elements["workload-image-schedule-rows"] = { dataset: { connection: "local" }, contains: () => false };
   context.startWorkloadImageSchedulePolling();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, ["local", "remote"].map(id => ["GET", `/api/v1/connections/${id}/docker/image-check-schedule`]));
   assert.equal(timers.size, 1);
-  assert.equal(disclosure.hidden, false);
-  assert.equal(count.textContent, "1 on");
   assert.match(rows.innerHTML, /Turn off hourly image checks for local/);
-  assert.match(rows.innerHTML, /Turn on hourly image checks for remote/);
+  assert.match(context.workloadImageScheduleRow(connection("remote")), /Turn on hourly image checks for remote/);
   assert.match(rows.innerHTML, /Last check <time datetime="2026-11-29T14:00:00Z"/);
   assert.match(rows.innerHTML, /Next check <time datetime="2026-11-29T15:00:00Z"/);
   assert.equal(context.workloadRegistryImageResult(item).status, "update_available");
@@ -312,7 +309,7 @@ async function checkScheduledResultsAndControls() {
 
   state.filters.connection = ["local"];
   context.updateWorkloadImageCheckControls();
-  assert.equal(count.textContent, "On");
+  assert.match(rows.innerHTML, />On/);
   assert.doesNotMatch(rows.innerHTML, /remote/);
   const saving = toggleSchedule("local");
   await toggleSchedule("local");
@@ -320,7 +317,7 @@ async function checkScheduledResultsAndControls() {
   assert.match(rows.innerHTML, /aria-disabled="true">Saving…/);
   heldWrite();
   await saving;
-  assert.equal(count.textContent, "Off");
+  assert.match(rows.innerHTML, />Off/);
   assert.doesNotMatch(rows.innerHTML, /Next check/);
   assert.match(rows.innerHTML, /Turn on hourly image checks for local/);
   assert.equal(context.workloadRegistryImageResult(item).status, "current");
@@ -328,7 +325,7 @@ async function checkScheduledResultsAndControls() {
   const enabling = toggleSchedule("local");
   heldWrite();
   await enabling;
-  assert.equal(count.textContent, "On");
+  assert.match(rows.innerHTML, />On/);
   assert.equal(context.workloadRegistryImageResult(item).status, "update_available");
 
   holdRead = true;

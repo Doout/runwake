@@ -38,14 +38,25 @@
   .workload-header-actions .workload-action-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .workload-refresh-symbol { font-size: var(--font-size-headline); }
   .workloads-page .toolbar { margin-bottom: 12px; gap: 8px; }
-  .workload-image-check .btn.small { min-height: 44px; }
-  .workload-image-schedules > summary { min-height: 44px; padding-block: 12px; }
-  .workload-image-schedule-row .btn.small { min-height: 44px; }
-  .workload-update-history > summary, .update-history-digests > summary,
-  .update-history-controls :is(.field, .btn, label), .update-history-footer .btn,
-  a.update-history-logs { min-height: 44px; }
-  .update-history-digests > summary { padding-block: 12px; }
-  .update-history-controls .resource-picker { flex: 1 1 100%; }
+  .workload-area-nav { gap: 18px; margin-bottom: 14px; }
+  .workload-area-nav a, .fleet-roster-filter a, .fleet-surface :is(.btn, .field, .update-history-logs, .update-history-failure-filter) { min-height: 44px; }
+  .fleet-heading { align-items: flex-start; }
+  .fleet-heading .resource-picker { width: 100%; }
+  .update-history-controls { gap: 6px 14px; }
+  .update-history-controls .resource-picker { flex: 1 1 145px; }
+  .fleet-columns { display: none; }
+  .update-history-list, .workload-auto-update-list { border-top: 1px solid var(--border); }
+  .update-history-attempt .history-grid, .workload-auto-update-list .enrollment-grid { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; }
+  .history-time { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+  .history-time span { margin: 0; }
+  .history-workload { grid-column: 1; }
+  .history-outcome { grid-column: 1; }
+  .history-log-action { grid-row: 2 / 4; grid-column: 2; }
+  .update-history-digests summary { min-height: 36px; padding-block: 8px; }
+  .workload-auto-update-list .enrollment-grid > :not(button) { grid-column: 1; }
+  .workload-auto-update-list .enrollment-grid button { grid-column: 2; grid-row: 1 / 4; }
+  .workloads-page .toolbar:has(.workload-update-filter:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto; }
+  .workload-update-filter { min-height: 44px; }
   .workloads-page .search-wrap .field { min-height: 44px; font-size: var(--font-size-title); }
   .workload-filter-disclosure { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-header); display: block; }
   .workload-filter-disclosure > summary { min-height: 44px; padding: 0 12px; list-style: none; color: var(--text); display: flex; align-items: center; justify-content: space-between; gap: 14px; cursor: pointer; user-select: none; }

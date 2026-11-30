@@ -1,3 +1,11 @@
+  function workloadDiscoveryConnections() {
+    if (workloadArea() === "automation") {
+      const connection = workloadAutomationConnection();
+      return connection ? [connection] : [];
+    }
+    return state.watchtowerConnectionID ? state.connections.filter(connection => connection.id === state.watchtowerConnectionID) : state.connections;
+  }
+
   async function renderWorkloads() {
     cancelWorkloadImageCheckOnFilterChange();
     const renderID = ++state.workloadRenderID;
@@ -9,6 +17,11 @@
     state.workloadDiscovered = 0;
     try {
       await loadConnections();
+      if (renderID !== state.workloadRenderID || state.route?.path !== "/workloads") return;
+      if (workloadArea() === "history") {
+        drawWorkloads();
+        return;
+      }
       const available = new Set(state.connections.map(connection => connection.id));
       state.workloads = state.workloads.filter(item => available.has(item.connection_id));
       for (const id of state.workloadCachedConnections) {
@@ -20,9 +33,7 @@
       for (const id of state.workloadObservedAt.keys()) {
         if (!available.has(id)) state.workloadObservedAt.delete(id);
       }
-      const discoveryConnections = state.watchtowerConnectionID
-        ? state.connections.filter(connection => connection.id === state.watchtowerConnectionID)
-        : state.connections;
+      const discoveryConnections = workloadDiscoveryConnections();
       const uncachedConnections = discoveryConnections
         .map(connection => connection.id)
         .filter(id => !state.workloadCachedConnections.has(id));
@@ -33,17 +44,16 @@
       state.workloadRefreshing = false;
       throw error;
     }
-    if (renderID !== state.workloadRenderID) return;
-    const discoveryConnections = state.watchtowerConnectionID
-      ? state.connections.filter(connection => connection.id === state.watchtowerConnectionID)
-      : state.connections;
+    if (renderID !== state.workloadRenderID || state.route?.path !== "/workloads") return;
+    const discoveryConnections = workloadDiscoveryConnections();
     const missingConnections = discoveryConnections
       .map(connection => connection.id)
       .filter(id => !state.workloadCachedConnections.has(id) || state.workloadPendingConnections.has(id));
     state.workloadRefreshing = missingConnections.length > 0;
     state.workloadRefreshScope = missingConnections;
-    startWorkloadImageSchedulePolling();
-    startWorkloadAutoUpdatePolling();
+    const pollConnections = workloadArea() === "automation" ? discoveryConnections : state.connections.filter(directDockerConnection);
+    startWorkloadImageSchedulePolling(pollConnections);
+    startWorkloadAutoUpdatePolling(pollConnections);
     drawWorkloads();
     if (!state.connections.length) {
       state.workloadRefreshing = false;
@@ -52,7 +62,7 @@
     }
     if (missingConnections.length) {
       startWorkloadStream(renderID, true, missingConnections);
-    } else if (!state.metrics.size && discoveryConnections.length) {
+    } else if (workloadArea() === "inventory" && !state.metrics.size && discoveryConnections.length) {
       loadWorkloadMetrics(renderID, state.watchtowerConnectionID ? [state.watchtowerConnectionID] : []);
     }
   }
@@ -91,7 +101,33 @@
     startWorkloadStream(renderID, true, connectionIDs);
   }
 
+  function workloadArea(params = state.route?.params) {
+    if (params?.get("update_history") === "1") return "history";
+    return params?.get("view") === "automation" ? "automation" : "inventory";
+  }
+
+  function workloadAreaNavigation(area) {
+    const links = [
+      ["inventory", "Inventory", "/workloads"],
+      ["history", "Update history", "/workloads?update_history=1"],
+      ["automation", "Automation", "/workloads?view=automation"],
+    ];
+    return `<nav class="workload-area-nav" aria-label="Workloads views">${links.map(([key, title, path]) =>
+      `<a href="#${path}" ${area === key ? 'aria-current="page"' : ""}>${title}</a>`).join("")}</nav>`;
+  }
+
   function drawWorkloads() {
+    const area = workloadArea();
+    if (area !== "inventory") {
+      shell(`<section class="page workload-management-page">
+        <header class="page-header workloads-header"><h1 class="page-title">Workloads</h1></header>
+        ${workloadAreaNavigation(area)}
+        ${area === "history" ? workloadUpdateHistoryView() : workloadAutomationView()}
+      </section>`, "workloads");
+      if (area === "history") bindWorkloadUpdateHistory();
+      else bindWorkloadAutomation();
+      return;
+    }
     pruneWorkloadImageCheckResults();
     const filters = state.filters;
     const namespaces = [...new Set(state.workloads.map(item => item.namespace).filter(Boolean))].sort();
@@ -110,6 +146,7 @@
             <button type="button" class="btn ${state.connections.length ? "" : "primary"} workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection"><span class="workload-action-symbol" aria-hidden="true">＋</span><span class="workload-action-label">Add connection</span></button>
           </div>
         </header>
+        ${workloadAreaNavigation(area)}
         <div id="watchtower-panel">${watchtowerPanel()}</div>
         <div id="workload-errors">${workloadErrorNotice()}</div>
         <div id="metrics-availability">${metricsAvailability()}</div>
@@ -118,6 +155,7 @@
           ${savedWorkloadViews()}
           <div class="toolbar">
             <div class="search-wrap"><label class="sr-only" for="workload-search">Search workloads</label><input id="workload-search" class="field" type="search" placeholder="Search workloads…" value="${html(filters.search)}"></div>
+            <button type="button" id="workload-image-update-filter" class="btn workload-update-filter" data-action="toggle-workload-image-updates" aria-pressed="false" hidden>Updates available</button>
             <details class="workload-filter-disclosure" ${WORKLOAD_FILTER_DESKTOP_MEDIA.matches ? "open" : ""}>
               <summary><span>Filters</span><span class="workload-filter-summary"><span id="workload-filter-count" class="workload-filter-count" ${workloadActiveFilterCount() ? "" : "hidden"}>${html(workloadActiveFilterCount())}</span><span id="workload-filter-copy">${html(workloadFilterSummary())}</span><span class="workload-filter-chevron" aria-hidden="true"></span></span></summary>
               <div class="workload-filter-grid">
@@ -130,17 +168,13 @@
           </div>
           <div id="workload-image-check" class="workload-image-check">
             <span id="workload-image-check-status" role="status" aria-live="polite"></span>
-            <button type="button" id="workload-image-update-filter" class="btn small ghost" data-action="toggle-workload-image-updates" hidden>Show updates</button>
           </div>
-          ${workloadImageScheduleDisclosure()}
           ` : ""}
-        ${workloadAutoUpdateDisclosure()}
         <span id="workload-selection-announcement" class="sr-only" role="status" aria-live="polite"></span><div id="workload-content">${workloadContent(filtered)}</div>
       </section>`;
     shell(body, "workloads");
     rememberWorkloadSelectionMarkup();
     bindWorkloadControls();
-    bindWorkloadUpdateHistory();
     updateNamespaceOptions();
     updateWorkloadImageCheckControls(matches);
     updateWorkloadAutoUpdateControls();
@@ -506,7 +540,10 @@
   function updateWorkloadView(resetScroll = false) {
     if (state.route?.path !== "/workloads") return;
     const content = document.getElementById("workload-content");
-    if (!content) return;
+    if (!content) {
+      updateWorkloadAutoUpdateControls();
+      return;
+    }
     const viewport = document.getElementById("workload-table-scroll");
     if (!resetScroll && ((state.workloadScrollActive && viewport) || workloadActionMenuOpen())) {
       state.workloadViewPending = true;
@@ -693,6 +730,7 @@
   }
 
   function loadWorkloadMetrics(renderID, connectionFilter = [], force = false) {
+    if (workloadArea() !== "inventory") return;
     if (!state.connections.length) return;
     const connectionIDs = filterValues(connectionFilter);
     const workloadCount = connectionIDs.length

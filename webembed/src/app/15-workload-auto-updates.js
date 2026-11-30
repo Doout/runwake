@@ -74,17 +74,34 @@
     return `<button type="button" role="menuitem" data-action="manage-container-auto-updates" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}">Manage auto-updates…</button>`;
   }
 
-  function workloadAutoUpdateDisclosure() {
-    const historyOpen = state.route?.params?.get("update_history") === "1";
-    const hasDocker = state.connections.some(directDockerConnection);
-    return `<details id="workload-auto-updates" class="workload-image-schedules" ${historyOpen ? "open" : ""}>
-      <summary>Runwake auto-updates <span data-auto-update-count></span></summary>
-      <div class="workload-image-schedule-body">
-        ${workloadUpdateHistoryDisclosure(historyOpen)}
-        ${hasDocker ? "<p>At hourly image checks, Runwake can replace enrolled containers when a new build of their current tag is available.</p>" : ""}
-        <div data-auto-update-rows></div>
-      </div>
-    </details>`;
+  function workloadAutomationConnection() {
+    const connections = state.connections.filter(directDockerConnection);
+    return connections.find(item => item.id === state.route.params.get("connection")) || connections[0];
+  }
+
+  function workloadAutomationView() {
+    const connections = state.connections.filter(directDockerConnection).sort((a, b) => a.name.localeCompare(b.name));
+    const connection = workloadAutomationConnection();
+    if (!connection) return emptyState("No direct Docker connections", "Connect a Docker host to configure hourly image checks and automatic updates.", "Open connections", "open-connections");
+    const options = connections.map(item => [item.id, item.name]);
+    return `<section id="workload-auto-updates" class="fleet-surface" data-connection="${html(connection.id)}" aria-labelledby="automation-heading">
+      <header class="fleet-heading"><div><h2 id="automation-heading">Automation</h2>
+        <p>Hourly checks find new builds. Runwake replaces only the containers you enroll.</p></div>
+        ${resourcePicker("automation-connection", "Automation connection", "Choose a connection", options, connection.id, true)}
+      </header>
+      <div id="workload-image-schedule-rows" data-connection="${html(connection.id)}"></div>
+      <div data-auto-update-rows></div>
+    </section>`;
+  }
+
+  function bindWorkloadAutomation() {
+    const root = document.getElementById("workload-auto-updates");
+    if (!root) return;
+    document.getElementById("automation-connection")?.addEventListener("valuechange", ({ detail }) => {
+      if (detail.value && detail.value !== root.dataset.connection) navigate(`/workloads?view=automation&connection=${encodeURIComponent(detail.value)}`);
+    });
+    updateWorkloadImageScheduleControls();
+    updateWorkloadAutoUpdateControls();
   }
 
   function workloadAutoUpdateResult(enrollment) {
@@ -99,55 +116,53 @@
       .filter(Boolean).join(" · ");
   }
 
-  function workloadAutoUpdateList(connection) {
+  function workloadAutoUpdateList(connection, available = false) {
     const entry = workloadAutoUpdates.get(connection.id);
     const status = entry?.status;
-    const observed = new Map(state.workloads.filter(item => item.connection_id === connection.id).map(item => [item.uid, item]));
-    const enrolled = Object.entries(status?.enrolled || {}).sort(([idA, a], [idB, b]) =>
-      (a.name || observed.get(idA)?.name || idA).localeCompare(b.name || observed.get(idB)?.name || idB));
-    const summary = entry?.loadError ? "Could not refresh auto-updates. Runwake will retry." : !status ? "Loading…"
+    const items = state.workloads.filter(item => item.connection_id === connection.id);
+    const observed = new Map(items.map(item => [item.uid, item]));
+    const enrolled = Object.entries(status?.enrolled || {}).map(([id, enrollment]) => ({
+      id, item: observed.get(id), name: observed.get(id)?.name || enrollment.name || id.slice(0, 12), enrollment,
+    }));
+    const eligible = status?.available ? items.filter(item => !workloadAutoUpdateEnrollment(status, item.uid) && !workloadAutoUpdateEnrollmentBlock(item, true))
+      .map(item => ({ id: item.uid, item, name: item.name })) : [];
+    const rows = (available ? eligible : enrolled).sort((a, b) => a.name.localeCompare(b.name));
+    const summary = entry?.loadError ? "Could not refresh auto-updates. Runwake will retry." : !status ? "Loading enrollment…"
       : !status.available ? status.reason || "Auto-updates unavailable."
-      : status.schedule_enabled ? "Hourly checks on" : "Paused because hourly checks are off";
-    return `<section class="workload-auto-update-connection">
-      <strong><bdi>${html(connection.name)}</bdi></strong>
-      <div>${html(summary)}</div>
-      ${status && !status.schedule_enabled && (status.available || enrolled.length) ? `<button type="button" class="table-text-action" data-action="show-auto-update-hourly-checks" data-connection="${html(connection.id)}">Manage hourly checks</button>` : ""}
-      ${status && !enrolled.length ? "<p>No enrolled containers.</p>" : ""}
-      ${enrolled.length ? `<ul class="workload-auto-update-list">${enrolled.map(([id, enrollment]) => {
-        const workload = observed.get(id);
-        const name = workload?.name || enrollment.name || id.slice(0, 12);
-        const result = workloadAutoUpdateResult(enrollment);
-        return `<li class="workload-image-schedule-row">
-          <div class="workload-image-schedule-info"><strong><bdi>${html(name)}</bdi></strong>${workload ? "" : " · Outside current inventory"}
-            <div><code>${html(enrollment.reference)}</code></div>
-            ${result ? `<div>${result}</div>` : ""}
-          </div>
-          <button type="button" class="btn ghost small" data-action="manage-enrolled-auto-update" data-connection="${html(connection.id)}" data-container="${html(id)}" aria-label="Manage auto-updates for ${html(name)}">Manage…</button>
+      : !status.schedule_enabled && enrolled.length ? "Enrolled containers are paused while hourly checks are off." : "";
+    const base = `#/workloads?view=automation&connection=${encodeURIComponent(connection.id)}`;
+    return `<div class="fleet-roster-heading"><h3>Container enrollment</h3>
+      <nav class="fleet-roster-filter" aria-label="Enrollment">
+        <a href="${html(base)}" ${!available ? 'aria-current="page"' : ""}>Enrolled${status ? ` (${enrolled.length})` : ""}</a>
+        <a href="${html(base)}&amp;enroll=1" ${available ? 'aria-current="page"' : ""}>Eligible${status ? ` (${eligible.length})` : ""}</a>
+      </nav></div>
+      ${summary ? `<p class="fleet-roster-note" role="status">${html(summary)}</p>` : ""}
+      ${rows.length ? `<div class="fleet-columns enrollment-grid" aria-hidden="true"><span>Container</span><span>Tracked image</span><span>${available ? "Schedule" : "Latest check"}</span><span></span></div>
+      <ul class="workload-auto-update-list">${rows.map(({ id, name, item, enrollment }) => {
+        const result = enrollment ? workloadAutoUpdateResult(enrollment) || "Waiting for a check" : status.schedule_enabled ? "Hourly" : "Paused";
+        return `<li class="enrollment-grid">
+          <div><strong><bdi>${html(name)}</bdi></strong>${item ? "" : "<small>Outside current inventory</small>"}</div>
+          <code>${html(enrollment?.reference || item?.images?.[0] || "Unknown")}</code>
+          <span class="enrollment-result">${result}</span>
+          <button type="button" class="btn ghost small" data-action="${enrollment ? "manage-enrolled-auto-update" : "manage-container-auto-updates"}" data-connection="${html(connection.id)}" data-container="${html(id)}" aria-label="${enrollment ? "Manage auto-updates" : "Enroll"} for ${html(name)}">${enrollment ? "Manage…" : "Enroll…"}</button>
         </li>`;
-      }).join("")}</ul>` : ""}
-    </section>`;
+      }).join("")}</ul>` : status ? `<p class="fleet-empty">${available ? "No eligible containers on this connection." : "No enrolled containers. Choose Eligible to enroll a workload."}</p>` : ""}`;
   }
 
   function updateWorkloadAutoUpdateControls() {
-    const disclosure = document.getElementById("workload-auto-updates");
-    if (!disclosure) return;
-    const connections = visibleWorkloadImageScheduleConnections();
-    const total = connections.reduce((sum, connection) => sum + Object.keys(workloadAutoUpdates.get(connection.id)?.status?.enrolled || {}).length, 0);
-    const count = disclosure.querySelector("[data-auto-update-count]");
-    const label = total ? `${total.toLocaleString()} enrolled` : "";
-    if (count.textContent !== label) count.textContent = label;
-    if (!disclosure.open) return;
-    const rows = disclosure.querySelector("[data-auto-update-rows]");
-    const markup = connections.length ? connections.map(workloadAutoUpdateList).join("")
-      : "<p>No Direct Docker connections in the current Workloads view.</p>";
+    const root = document.getElementById("workload-auto-updates");
+    if (!root) return;
+    const connection = dockerConnection(root.dataset.connection);
+    if (!connection) return;
+    const rows = root.querySelector("[data-auto-update-rows]");
+    const markup = workloadAutoUpdateList(connection, state.route.params.get("enroll") === "1");
     if (rows.dataset.markup === markup) return;
-    const focused = rows.contains(document.activeElement) ? document.activeElement.dataset : null;
+    const focused = rows.contains(document.activeElement) ? document.activeElement : null;
     rows.dataset.markup = markup;
     rows.innerHTML = markup;
     if (focused) {
-      const next = [...rows.querySelectorAll("[data-action]")].find(button =>
-        button.dataset.action === focused.action && button.dataset.connection === focused.connection && button.dataset.container === focused.container);
-      (next || disclosure.querySelector("summary")).focus({ preventScroll: true });
+      const next = [...rows.querySelectorAll("button, a")].find(el => focused.href ? el.href === focused.href : el.dataset.container === focused.dataset.container);
+      (next || rows.querySelector('[aria-current="page"]'))?.focus({ preventScroll: true });
     }
   }
 
@@ -195,10 +210,9 @@
     }
   }
 
-  function startWorkloadAutoUpdatePolling() {
+  function startWorkloadAutoUpdatePolling(connections = state.connections.filter(directDockerConnection)) {
     stopWorkloadAutoUpdatePolling();
-    const connections = state.connections.filter(directDockerConnection);
-    const revisions = new Map(connections.map(connection => [connection.id, connection.updated_at]));
+    const revisions = new Map(state.connections.filter(directDockerConnection).map(connection => [connection.id, connection.updated_at]));
     for (const [id, entry] of workloadAutoUpdates) {
       if (!revisions.has(id) || revisions.get(id) !== entry.updatedAt) workloadAutoUpdates.delete(id);
     }
@@ -227,15 +241,11 @@
 
   function showAutoUpdateHourlyChecks(connectionID) {
     if (modalRoot.childElementCount) closeModal();
-    requestAnimationFrame(() => {
-      const disclosure = document.getElementById("workload-image-schedules");
-      if (!disclosure) return;
-      workloadImageScheduleFocusID = connectionID;
-      disclosure.open = true;
-      updateWorkloadImageScheduleControls();
-      queueWorkloadImageScheduleReads(visibleWorkloadImageScheduleConnections(true), true);
-      disclosure.querySelector("summary").focus();
-    });
+    if (workloadArea() !== "automation" || document.getElementById("workload-auto-updates")?.dataset.connection !== connectionID) {
+      navigate(`/workloads?view=automation&connection=${encodeURIComponent(connectionID)}`);
+      return;
+    }
+    requestAnimationFrame(() => document.querySelector("#workload-image-schedule-rows button")?.focus());
   }
 
   function autoUpdateDialogSelection(action, target) {

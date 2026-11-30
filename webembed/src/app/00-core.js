@@ -390,6 +390,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     stopResourceInventory();
     const route = routeInfo();
     const previousPath = state.route?.path;
+    route.restoreUpdateHistory = previousPath === "/activity" && Boolean(state.route.params?.get("update_attempt"))
+      && state.route.params.get("history_return") === `/workloads?${route.params}`;
     if (previousPath === "/workloads" && route.path !== "/workloads") {
       state.workloadReturnScope = JSON.stringify([state.filters, state.workloadBrowseMode, state.watchtowerConnectionID]);
       state.watchtowerConnectionID = "";

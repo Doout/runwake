@@ -4,7 +4,6 @@
   const WORKLOAD_IMAGE_SCHEDULE_CONCURRENCY = 4;
   const workloadImageSchedules = new Map();
   let workloadImageSchedulePolling = null;
-  let workloadImageScheduleFocusID = "";
 
   function directDockerConnection(connection) {
     return connection.kind === "docker" && connection.mode === "direct";
@@ -173,10 +172,11 @@
     if (button.textContent !== buttonText) button.textContent = buttonText;
     const updateFilter = document.getElementById("workload-image-update-filter");
     const showingUpdates = state.workloadUpdatesScope === workloadImageCheckFilterKey();
-    const canShowUpdates = !active && matches.some(item => hasRegistryImageUpdate(workloadRegistryImageResult(item)));
-    updateFilter.hidden = !showingUpdates && !canShowUpdates;
-    panel.hidden = !status && updateFilter.hidden;
-    const filterText = showingUpdates ? "Show all workloads" : "Show updates";
+    const updateCount = active ? 0 : matches.filter(item => hasRegistryImageUpdate(workloadRegistryImageResult(item))).length;
+    updateFilter.hidden = !showingUpdates && !updateCount;
+    panel.hidden = !status;
+    updateFilter.setAttribute("aria-pressed", String(showingUpdates));
+    const filterText = `Updates available (${updateCount.toLocaleString()})`;
     if (updateFilter.textContent !== filterText) updateFilter.textContent = filterText;
     const message = document.getElementById("workload-image-check-status");
     if (message.textContent !== status) message.textContent = status;
@@ -209,16 +209,6 @@
     state.workloadImageCheckSummary = null;
   }
 
-  function workloadImageScheduleDisclosure() {
-    return `<details id="workload-image-schedules" class="workload-image-schedules" hidden>
-      <summary>Hourly image checks <span id="workload-image-schedule-count"></span></summary>
-      <div class="workload-image-schedule-body">
-        <p>Runwake checks public image tags hourly, even when this page is closed. Turning on checks also resumes Runwake auto-updates for enrolled containers.</p>
-        <div id="workload-image-schedule-rows"></div>
-      </div>
-    </details>`;
-  }
-
   function workloadImageScheduleTime(value) {
     return `<time datetime="${html(value)}">${html(formatTime(value, true))}</time>`;
   }
@@ -236,7 +226,7 @@
     ].filter(Boolean).join(" · ");
     return `<div class="workload-image-schedule-row">
       <div class="workload-image-schedule-info">
-        <strong><bdi>${html(connection.name)}</bdi></strong>
+        <strong>Hourly image checks</strong>
         <div role="status">${summary || (entry?.loadError ? "Status unavailable" : "Loading…")}</div>
         ${status?.error ? `<div class="workload-image-schedule-error">${html(status.error)}</div>` : ""}
         ${entry?.loadError ? '<div class="workload-image-schedule-error">Could not load hourly checks. Retrying automatically.</div>' : ""}
@@ -246,32 +236,17 @@
     </div>`;
   }
 
-  function visibleWorkloadImageScheduleConnections(includeFocused = false) {
-    return state.connections.filter(connection => directDockerConnection(connection)
-      && ((includeFocused && connection.id === workloadImageScheduleFocusID)
-        || (filterIncludes(state.filters.connection, connection.id)
-          && (!state.watchtowerConnectionID || connection.id === state.watchtowerConnectionID))));
-  }
-
   function updateWorkloadImageScheduleControls() {
-    const disclosure = document.getElementById("workload-image-schedules");
-    if (!disclosure) return;
-    const connections = visibleWorkloadImageScheduleConnections(true);
-    disclosure.hidden = !connections.length;
-    if (!connections.length) return;
-    const statuses = connections.map(connection => workloadImageSchedules.get(connection.id)?.status);
-    const enabled = statuses.filter(status => status?.enabled).length;
-    const count = document.getElementById("workload-image-schedule-count");
-    const label = statuses.every(Boolean) ? (connections.length === 1 ? (enabled ? "On" : "Off") : `${enabled} on`) : "";
-    if (count.textContent !== label) count.textContent = label;
-    if (!disclosure.open) return;
     const rows = document.getElementById("workload-image-schedule-rows");
-    const markup = connections.map(workloadImageScheduleRow).join("");
+    if (!rows) return;
+    const connection = dockerConnection(rows.dataset.connection);
+    if (!connection) return;
+    const markup = workloadImageScheduleRow(connection);
     if (rows.dataset.markup === markup) return;
-    const focused = rows.contains(document.activeElement) ? document.activeElement.dataset.connection : "";
+    const focused = rows.contains(document.activeElement);
     rows.dataset.markup = markup;
     rows.innerHTML = markup;
-    if (focused) [...rows.querySelectorAll("button")].find(button => button.dataset.connection === focused)?.focus({ preventScroll: true });
+    if (focused) rows.querySelector("button")?.focus({ preventScroll: true });
   }
 
   function workloadImageSchedulePath(id) {
@@ -350,7 +325,6 @@
   function stopWorkloadImageSchedulePolling() {
     if (workloadImageSchedulePolling) clearInterval(workloadImageSchedulePolling.timer);
     workloadImageSchedulePolling = null;
-    workloadImageScheduleFocusID = "";
     for (const entry of workloadImageSchedules.values()) {
       entry.reading?.abort();
       entry.reading = null;
@@ -381,16 +355,15 @@
         due.set(connection.id, connection);
       }
     }
-    // Opening the disclosure prioritizes its visible connections in a fleet-wide queue.
+    // An explicit refresh prioritizes the active connection.
     poll.queue = opened ? new Map([...due, ...poll.queue]) : new Map([...poll.queue, ...due]);
     drainWorkloadImageScheduleReads(poll);
   }
 
-  function startWorkloadImageSchedulePolling() {
+  function startWorkloadImageSchedulePolling(connections = state.connections.filter(directDockerConnection)) {
     if (state.route?.path !== "/workloads") return;
     stopWorkloadImageSchedulePolling();
-    const connections = state.connections.filter(directDockerConnection);
-    const revisions = new Map(connections.map(connection => [connection.id, connection.updated_at]));
+    const revisions = new Map(state.connections.filter(directDockerConnection).map(connection => [connection.id, connection.updated_at]));
     for (const [id, entry] of workloadImageSchedules) {
       if (!revisions.has(id) || entry.updatedAt !== revisions.get(id)) workloadImageSchedules.delete(id);
     }
