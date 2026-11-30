@@ -71,9 +71,12 @@ check: format-check test vet lint
 	node --check webembed/dist/terminal-text.js
 	node webembed/terminal_text_test.js
 	node webembed/source_contract_test.js
+	node webembed/sidebar_version_test.js
 	node webembed/watchtower_test.js
 	node webembed/event_log_window_test.js
 	node webembed/workload_discovery_test.js
+	node webembed/workload_selection_test.js
+	node webembed/workload_overview_test.js
 
 web-build:
 	./scripts/build-web.sh

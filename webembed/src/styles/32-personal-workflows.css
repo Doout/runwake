@@ -5,13 +5,15 @@
 .saved-view-strip > .btn { margin-left: auto; }
 .saved-view-button { min-height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
 .saved-view-button:hover { border-color: var(--border-strong); color: var(--text); }
-#workload-selection-bar:not(:empty) { margin: 0 0 12px; display: flex; justify-content: flex-end; }
-.workload-selection-bar { width: fit-content; min-height: 44px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-header); display: flex; align-items: center; gap: 12px; }
-.workload-selection-count { padding: 0 6px; color: var(--muted); font-size: var(--font-size-data); white-space: nowrap; }
-.workload-selection-count strong { color: var(--text); font-size: var(--font-size-body); font-weight: 700; }
-.workload-selection-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; }
-.workload-selection-divider { width: 1px; height: 22px; margin: 0 1px; background: var(--border); }
-.workload-selection-note { max-width: 260px; color: var(--muted); font-size: var(--font-size-label); line-height: 1.35; }
+#workload-selection-bar { display: inline-flex; flex: none; }
+.log-menu-field.workload-selection-bar { width: auto; position: relative; }
+.log-menu-trigger.workload-selection-trigger { min-height: 28px; width: auto; white-space: nowrap; font-family: inherit; }
+.log-menu.workload-selection-menu { left: auto; overflow-y: auto; width: min(280px, calc(100vw - 24px)); min-width: 0; padding: 8px; }
+.workload-selection-actions { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
+.workload-selection-actions .btn { width: 100%; }
+.workload-selection-note { color: var(--muted); font-size: var(--font-size-label); line-height: 1.35; }
+.workload-overview-actions { display: inline-flex; align-items: center; gap: 8px; }
+.workload-empty-selection:not(:empty) { justify-content: flex-end; margin-bottom: 8px; }
 .bulk-runtime-targets { max-height: 210px; margin: 16px 0 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); list-style: none; overflow: auto; }
 .bulk-runtime-targets li { padding: 8px 11px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .bulk-runtime-targets li:last-child { border-bottom: 0; }

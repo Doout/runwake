@@ -9,6 +9,9 @@
 - Added **Nearby logs** navigation from runtime events into the current log buffer.
 - Added read-only Docker image, volume, and network inventory with observed container references.
 - Added opt-in automatic image updates through a scoped Watchtower worker per Docker host, with enrollment and worker state visible in Runwake.
+- Simplified the workload list and added a dedicated workload overview with links to live logs and metrics. Each row also has a direct **Logs** link.
+- Added inclusive Shift-click and Shift+Space workload selection with a bulk actions menu in the results header. Bulk actions support up to 12 workloads at a time.
+- Shortened commit build IDs in the sidebar. The full build ID is available on hover and in Settings.
 
 ## 0.1.0 — Initial release
 

@@ -1,9 +1,14 @@
   function metricCPUCell(metric) {
-    return `<div class="metric-cell">${html(formatCPU(metric))}</div><div class="cell-subtitle">${metric ? html(formatTime(metric.timestamp)) : html(workloadMetricPlaceholder())}</div>`;
+    const available = metric && !metric.error;
+    const detail = available ? `Sampled ${formatTime(metric.timestamp, true)}` : metric?.error || workloadMetricPlaceholder();
+    return `<span class="metric-cell${available ? "" : " missing"}" title="${html(detail)}">${html(formatCPU(metric))}</span>`;
   }
 
   function metricMemoryCell(metric) {
-    return `<div class="metric-cell">${html(formatMemory(metric))}</div><div class="cell-subtitle">${metric?.memory_limit_bytes ? "usage / limit" : metric ? "working set" : html(workloadMetricPlaceholder())}</div>`;
+    const available = metric && !metric.error;
+    const usage = available && metric.memory_bytes === 0 ? "0 B" : available ? formatBytes(metric.memory_bytes) : "—";
+    const detail = available ? [metric.memory_limit_bytes ? `Limit ${formatBytes(metric.memory_limit_bytes)}` : "", `Sampled ${formatTime(metric.timestamp, true)}`].filter(Boolean).join(" · ") : metric?.error || workloadMetricPlaceholder();
+    return `<span class="metric-cell${available ? "" : " missing"}" title="${html(detail)}">${html(usage)}</span>`;
   }
 
   function workloadMetricPlaceholder() {
@@ -41,6 +46,8 @@
   }
 
   function statusBucket(item) {
+    if (item.platform === "docker" && item.severity === "error") return "bad";
+    if (item.platform === "docker" && (item.severity === "warning" || /unhealthy/i.test(item.state || ""))) return "warn";
     const value = `${item.severity || ""} ${item.state || ""}`.toLowerCase();
     if (/error|failed|failure|degraded|unhealthy|crash|terminated/.test(value)) return "bad";
     if (/warning|pending|restart|progress|unknown|notready|not ready/.test(value)) return "warn";

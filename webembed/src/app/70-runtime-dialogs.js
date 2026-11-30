@@ -117,6 +117,10 @@
 
   function showSelectedDockerContainersConfirmation(operation) {
     const selectedItems = selectedWorkloadItems();
+    if (selectedItems.length > WORKLOAD_SELECTION_LIMIT) {
+      toast(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE, "error");
+      return;
+    }
     const targets = selectedDockerRuntimeTargets();
     if (!targets.length || targets.length !== selectedItems.length || selectedItems.length !== state.selectedWorkloads.size) {
       toast("Select only containers from Docker connections with Manage containers enabled.", "error");
@@ -148,8 +152,14 @@
 
   async function performSelectedDockerRuntimeAction(button, operation) {
     if (!button) return;
+    const selectedItems = selectedWorkloadItems();
+    if (selectedItems.length > WORKLOAD_SELECTION_LIMIT) {
+      closeModal();
+      toast(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE, "error");
+      return;
+    }
     const targets = selectedDockerRuntimeTargets();
-    if (!targets.length || targets.length !== selectedWorkloadItems().length || targets.length !== state.selectedWorkloads.size) {
+    if (!targets.length || targets.length !== selectedItems.length || targets.length !== state.selectedWorkloads.size) {
       closeModal();
       toast("The selection changed. Select the containers again.", "error");
       return;
@@ -172,6 +182,7 @@
         await api(path, { method: deleting ? "DELETE" : "POST" });
         succeeded.push(target);
         state.selectedWorkloads.delete(target.key);
+        if (state.workloadSelectionAnchor === target.key) state.workloadSelectionAnchor = "";
         if (deleting) {
           state.workloads = state.workloads.filter(item => item.uid !== target.containerID || item.connection_id !== target.connectionID);
         }

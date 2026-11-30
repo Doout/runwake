@@ -203,6 +203,7 @@
         setMetricStatus(sample.error, "warning");
         return;
       }
+      state.metrics.set(metricKey(sample), sample);
       state.metricStream.samples.push(sample);
       const cutoff = Date.now() - 10 * 60 * 1000;
       state.metricStream.samples = state.metricStream.samples.filter(item => new Date(item.timestamp).getTime() >= cutoff).slice(-600);

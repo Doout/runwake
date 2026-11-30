@@ -8,6 +8,7 @@
     "refresh-workloads",
     "load-workload-metrics",
     "show-workload-list",
+    "filter-workload-state",
     "show-workload-overview",
     "open-workload-group",
     "clear-filters",
@@ -20,7 +21,9 @@
     switch (action) {
         case "clear-workload-selection":
           state.selectedWorkloads.clear();
+          state.workloadSelectionAnchor = "";
           updateWorkloadSelectionBar();
+          document.getElementById("workload-search")?.focus({ preventScroll: true });
           break;
         case "restart-selected-containers":
           showSelectedDockerContainersConfirmation("restart");
@@ -40,6 +43,13 @@
           break;
         case "load-workload-metrics":
           loadWorkloadMetrics(state.workloadRenderID, state.filters.connection, true);
+          break;
+        case "filter-workload-state":
+          state.filters.status = target.dataset.state;
+          state.workloadBrowseMode = "list";
+          syncWorkloadFilterControls();
+          updateWorkloadView(true);
+          document.getElementById("workload-search")?.focus({ preventScroll: true });
           break;
         case "show-workload-list":
           state.workloadBrowseMode = "list";

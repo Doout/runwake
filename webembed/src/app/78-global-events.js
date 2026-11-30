@@ -20,11 +20,26 @@
       navigate(`/topology?${new URLSearchParams(request).toString()}`);
       return;
     }
+    const selectionCell = event.target.closest(".workload-select-cell");
+    if (selectionCell) {
+      const selection = event.target.closest("[data-select-workload]");
+      if (selection) {
+        setWorkloadSelection(selection.dataset.selectWorkload, selection.checked, event.shiftKey);
+      } else if (event.shiftKey) {
+        const label = event.target.closest(".workload-select-control");
+        const checkbox = label?.control;
+        if (checkbox) {
+          event.preventDefault();
+          checkbox.focus({ preventScroll: true });
+          setWorkloadSelection(checkbox.dataset.selectWorkload, !checkbox.checked, true);
+        }
+      }
+      return;
+    }
     const workload = event.target.closest("[data-workload]");
-    if (event.target.closest(".workload-select-cell")) return;
     if (workload && !event.target.closest("[data-action], input, button, a, select, textarea")) {
       const request = JSON.parse(decodeURIComponent(workload.dataset.workload));
-      navigate(`/activity?${new URLSearchParams(request).toString()}`);
+      navigate(`/activity?${activityQuery(request, { view: "overview" })}`);
       return;
     }
     const target = event.target.closest("[data-action]");
@@ -42,19 +57,6 @@
         target.textContent = "Test";
       }
     }
-  });
-  document.addEventListener("change", event => {
-    const selection = event.target.closest?.("[data-select-workload]");
-    if (!selection) return;
-    if (selection.checked) {
-      if (state.selectedWorkloads.size >= 12) {
-        selection.checked = false;
-        toast("Select up to 12 workloads at once.", "error");
-        return;
-      }
-      state.selectedWorkloads.add(selection.dataset.selectWorkload);
-    } else state.selectedWorkloads.delete(selection.dataset.selectWorkload);
-    updateWorkloadSelectionBar();
   });
   document.addEventListener("dblclick", event => {
     const node = event.target.closest?.("[data-topology-node]");
@@ -77,10 +79,17 @@
   window.addEventListener("resize", () => {
     closeTopologyContextMenu();
     if (workloadActionMenuOpen()) closeConnectionMenus(true);
+    if (state.route?.path === "/workloads") updateWorkloadWindow();
   });
 
   document.addEventListener("keydown", event => {
     if (!state.authenticated) return;
+    const selection = event.target.closest?.("[data-select-workload]");
+    if (selection && event.shiftKey && event.key === " ") {
+      event.preventDefault();
+      if (!event.repeat) setWorkloadSelection(selection.dataset.selectWorkload, !selection.checked, true);
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       showCommandPalette();

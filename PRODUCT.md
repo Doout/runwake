@@ -29,7 +29,7 @@ Its position depends on a focused mechanism: it discovers directly connected wor
 - Users inspect Docker containers and Kubernetes workloads from a browser or the same web interface inside a thin desktop shell.
 - Runwake can run locally, as a hosted single binary, or in a container.
 - Kubernetes connections use kubeconfig semantics. Docker connections use the Engine API.
-- Users move from workload inventory and current metrics into on-demand logs, lifecycle events, and selected-workload metrics.
+- Users scan workload state and current metrics in the inventory, open an individual workload overview, and choose live logs with lifecycle events or live metrics as needed.
 - One administrator signs in with a username and password. The account is created in the browser or provisioned on first start. Shared deployments use external HTTPS termination.
 
 ## Capabilities and Constraints

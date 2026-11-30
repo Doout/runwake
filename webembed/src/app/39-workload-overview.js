@@ -1,0 +1,60 @@
+  function overviewFacts(title, rows) {
+    const facts = rows.map(([label, value]) => {
+      const entries = (Array.isArray(value) ? value : [value]).filter(item => item !== undefined && item !== null && item !== "");
+      return entries.length ? `<div><dt>${html(label)}</dt><dd>${entries.map(item => `<span>${html(item)}</span>`).join("")}</dd></div>` : "";
+    }).join("");
+    return facts ? `<section class="overview-section"><h2>${html(title)}</h2><dl class="overview-facts">${facts}</dl></section>` : "";
+  }
+
+  function overviewTime(value) {
+    if (!value || String(value).startsWith("0001-") || !Number.isFinite(Date.parse(value))) return "";
+    return formatTime(value, true);
+  }
+
+  function workloadOverview(request, workload, pending = false, failure = "") {
+    const error = failure || state.workloadErrors[request.connection_id];
+    if (!workload) {
+      const message = error || (pending ? "Looking up workload…" : "This workload was not found on the selected connection.");
+      return `<p class="overview-message" role="status">${html(message)}</p>`;
+    }
+    const docker = workload.docker || {};
+    const isContainer = String(workload.kind).toLowerCase() === "container";
+    const runtime = overviewFacts("Runtime", [
+      ["Image", workload.images],
+      ["Health", docker.health],
+      ["Exit code", docker.exit_code],
+      ["Termination", docker.oom_killed ? "Out of memory" : ""],
+      ["Restarts", workload.restarts],
+      ["Created", overviewTime(workload.created_at)],
+      ["Started", overviewTime(docker.started_at) || overviewTime(workload.started_at)],
+      ["Finished", overviewTime(docker.finished_at)],
+      [isContainer ? "Container ID" : "UID", workload.uid],
+    ]);
+    const placement = isContainer ? overviewFacts("Container configuration", [
+      ["Compose project", composeProjectName(workload)],
+      ["Compose service", docker.compose_service || workload.labels?.["com.docker.compose.service"]],
+      ["Depends on", docker.depends_on],
+      ["Hostname", docker.hostname],
+      ["Networks", docker.networks?.map(network => network.name)],
+      ["Ports", docker.ports?.map(formatDockerPort)],
+      ["Mounts", docker.mounts?.map(mount => [mount.name || mount.source, mount.destination].filter(Boolean).join(" → ") + (mount.read_only ? " (read-only)" : ""))],
+    ]) : overviewFacts("Workload configuration", [
+      ["Namespace", workload.namespace],
+      ["Kind", workload.kind],
+      ["Containers", workload.containers],
+      ["Selector", workload.selector],
+      ["Ready", workload.desired ? `${workload.ready || 0} of ${workload.desired}` : ""],
+    ]);
+    const sample = state.metrics.get(metricKey(workload));
+    const readings = sample && !sample.error ? [
+      ["CPU", formatCPU(sample)], ["Memory", formatMemory(sample)],
+      ["Network received", sample.network_receive_bytes ? formatBytes(sample.network_receive_bytes) : ""],
+      ["Processes", sample.pids],
+    ].filter(([, value]) => value !== undefined && value !== null && value !== "") : [];
+    const measuredAt = overviewTime(sample?.timestamp);
+    const metricsURL = `#/activity?${activityQuery(request, { view: "metrics" })}`;
+    return `${error ? `<p class="overview-message" role="status">Workload details unavailable · ${html(error)}</p>` : ""}
+      <section class="overview-usage"><header><h2>Resource usage</h2><a href="${html(metricsURL)}">Live metrics <span aria-hidden="true">→</span></a></header>
+      ${readings.length ? `<dl class="overview-readings">${readings.map(([label, value]) => `<div><dt>${html(label)}</dt><dd>${html(value)}</dd></div>`).join("")}</dl>${measuredAt ? `<p>Sampled ${html(measuredAt)}</p>` : ""}` : `<p>${html(sample?.error || "No resource sample available.")}</p>`}
+      </section><div class="overview-columns">${runtime}${placement}</div>`;
+  }

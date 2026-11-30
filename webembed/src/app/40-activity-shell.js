@@ -56,7 +56,7 @@
       resources_return: resourceRelatedRoute(params.get("resources_return"), ["/resources"]),
       targets,
     };
-    const view = targets.length > 1 ? "activity" : params.get("view") === "metrics" ? "metrics" : "activity";
+    const view = targets.length > 1 ? "activity" : activityView(params);
     if (!request.connection_id || !request.kind || !request.name) {
       navigate("/workloads");
       return;
@@ -64,11 +64,11 @@
     const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
     const connection = state.connections.find(item => item.id === request.connection_id);
     const title = request.compose_logs || (targets.length > 1 ? `${targets.length} workloads` : workload?.name || request.name);
-    personal.addRecent(state.personal, { key: `activity:${JSON.stringify(targets)}`, label: title, detail: targets.length > 1 ? "Merged live logs" : `${connection?.name || request.connection_id} · ${request.namespace || request.kind}`, route: location.hash.replace(/^#/, "") });
+    personal.addRecent(state.personal, { key: targets.length > 1 ? `activity:${JSON.stringify(targets)}` : `workload:${metricKey(request)}`, label: title, detail: targets.length > 1 ? "Merged live logs" : `${connection?.name || request.connection_id} · ${request.namespace || request.kind}`, route: location.hash.replace(/^#/, "") });
     savePersonalState();
     const scopeEnabled = targets.length < 2 && supportsLogScope(request, connection);
     const targetProfile = logTargetProfile(request, workload);
-    const content = view === "metrics" ? `
+    const content = view === "overview" ? `<div id="workload-overview" class="activity-overview">${workloadOverview(request, workload, true)}</div>` : view === "metrics" ? `
       <div id="metric-status" class="notice info stream-status">Opening metrics stream…</div>
       <dl class="metric-strip">
         <div><dt>CPU</dt><dd id="metric-cpu">—</dd></div>
@@ -196,47 +196,48 @@
     shell(`<section class="page activity-page ${view === "activity" ? "activity-page-live" : ""}">
       <header class="page-header activity-header">
         <div>${resourceBackLink() || composeLogsBackLink(request) || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}<h1 id="activity-title" class="page-title activity-title">${html(title)}</h1><div id="activity-meta" class="activity-meta">${activityMetaHTML(request, connection, workload)}</div></div>
-        <div class="header-actions"><button type="button" class="btn" data-action="save-activity-view">Save view</button>${investigationsAvailable() ? activeInvestigation() ? `<button type="button" class="btn" data-nav="/investigations">${html(activeInvestigation().name)} · ${activeInvestigation().evidence.length}</button>` : `<button type="button" class="btn" data-action="new-investigation">Start investigation</button>` : ""}${view === "metrics" && investigationsAvailable() ? `<button type="button" class="btn primary" data-action="pin-latest-metric">Pin latest sample</button>` : ""}</div>
+        <div class="header-actions">${view === "activity" ? '<button type="button" class="btn" data-action="save-activity-view">Save view</button>' : ""}${investigationsAvailable() ? activeInvestigation() ? `<button type="button" class="btn" data-nav="/investigations">${html(activeInvestigation().name)} · ${activeInvestigation().evidence.length}</button>` : `<button type="button" class="btn" data-action="new-investigation">Start investigation</button>` : ""}${view === "metrics" && investigationsAvailable() ? `<button type="button" class="btn primary" data-action="pin-latest-metric">Pin latest sample</button>` : ""}</div>
       </header>
       ${workloadViewTabs(request, view, workload)}
       ${content}
     </section>`, "workloads");
     if (view === "metrics") {
       startMetricStream(request);
-    } else {
+    } else if (view === "activity") {
       bindActivityControls(request);
       startActivityStream(request);
       applyPendingActivityView();
     }
-    hydrateActivityContext(request, renderID);
+    hydrateActivityContext(request, renderID, view);
   }
 
-  async function hydrateActivityContext(request, renderID) {
+  async function hydrateActivityContext(request, renderID, view) {
     const pending = [];
     if (!state.settings) pending.push(loadSettings());
     if (!state.connections.length) pending.push(loadConnections());
-    if (!state.workloads.length) pending.push(loadWorkloads());
+    if (request.targets.length < 2 && !state.workloads.some(item => matchesWorkloadRequest(item, request))) pending.push(loadWorkloads([request.connection_id]));
     if (!pending.length) return;
-    try {
-      await Promise.all(pending);
-    } catch (error) {
-      if (!(error instanceof AuthenticationRequired)) toast(`Workload details: ${error.message}`, "error");
-      return;
-    }
+    const results = await Promise.allSettled(pending);
+    const failure = results.find(result => result.status === "rejected")?.reason;
     if (renderID !== state.activityRenderID || state.route?.path !== "/activity") return;
     const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
     const connection = state.connections.find(item => item.id === request.connection_id);
+    if (failure instanceof AuthenticationRequired) return;
+    const overview = document.getElementById("workload-overview");
+    if (overview) overview.innerHTML = workloadOverview(request, workload, false, failure?.message);
+    else if (failure) toast(`Workload details: ${failure.message}`, "error");
     const title = document.getElementById("activity-title");
     const meta = document.getElementById("activity-meta");
     const tabs = document.getElementById("workload-view-tabs");
     if (title) title.textContent = request.compose_logs || (request.targets?.length > 1 ? `${request.targets.length} workloads` : workload?.name || request.name);
     if (meta) meta.innerHTML = activityMetaHTML(request, connection, workload);
-    if (tabs) tabs.outerHTML = workloadViewTabs(request, paramsView(), workload);
-    updateLogTargetOptions(null, logTargetProfile(request, workload));
+    if (tabs) tabs.outerHTML = workloadViewTabs(request, view, workload);
+    if (view === "activity") updateLogTargetOptions(null, logTargetProfile(request, workload));
   }
 
-  function paramsView() {
-    return routeInfo().params.get("view") === "metrics" ? "metrics" : "activity";
+  function activityView(params) {
+    const view = params.get("view");
+    return view === "metrics" || view === "overview" ? view : "activity";
   }
 
   function workloadViewTabs(request, view, workload) {
@@ -246,9 +247,10 @@
       ? encodeURIComponent(JSON.stringify({ connection_id: request.connection_id, project, focus: workload?.name || request.name, ...(request.resources_return ? { resources_return: request.resources_return } : {}) }))
       : "";
     const connection = state.connections.find(item => item.id === request.connection_id);
-    const resourceRoute = String(request.kind || "").toLowerCase() === "container" && connection?.mode !== "agent" && !resourceReturnParams().resources_return
+    const resourceRoute = String(request.kind || "").toLowerCase() === "container" && connection && connection.mode !== "agent" && !resourceReturnParams().resources_return
       ? openResourceScope(request.connection_id, { workload: workload?.name || request.name }) : "";
     return `<nav id="workload-view-tabs" class="view-tabs" aria-label="Workload view">
+      ${request.targets?.length > 1 ? "" : `<a class="view-tab ${view === "overview" ? "active" : ""}" ${view === "overview" ? 'aria-current="page"' : ""} href="#/activity?${html(activityQuery(request, { view: "overview" }).toString())}">Overview</a>`}
       <button type="button" class="view-tab ${view === "activity" ? "active" : ""}" data-action="show-activity-view" data-request="${encodedRequest}">Logs</button>
       ${request.targets?.length > 1 ? "" : `<button type="button" class="view-tab ${view === "metrics" ? "active" : ""}" data-action="show-metrics-view" data-request="${encodedRequest}">Metrics</button>`}
       ${request.targets?.length > 1 ? "" : topologyRequest ? `<button type="button" class="view-tab ${view === "topology" ? "active" : ""}" data-action="show-topology-view" data-topology-request="${topologyRequest}">Topology</button>` : ""}

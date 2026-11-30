@@ -161,8 +161,10 @@
   }
 
   function openSelectedLogs() {
-    const targets = state.workloads.filter(item => state.selectedWorkloads.has(metricKey(item))).slice(0, 12).map(item => ({ connection_id: item.connection_id, kind: item.kind, namespace: item.namespace || "", name: item.name }));
-    if (targets.length < 2) return toast("Select at least two workloads.", "error");
+    const selectedItems = selectedWorkloadItems();
+    if (selectedItems.length < 2) return toast("Select at least two workloads.", "error");
+    if (selectedItems.length > WORKLOAD_SELECTION_LIMIT) return toast(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE, "error");
+    const targets = selectedItems.map(item => ({ connection_id: item.connection_id, kind: item.kind, namespace: item.namespace || "", name: item.name }));
     navigate(`/activity?${new URLSearchParams({ targets: JSON.stringify(targets) }).toString()}`);
   }
 

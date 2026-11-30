@@ -248,7 +248,7 @@ Topology context menus use a compact node header with the same `P/S/C/N/V/H` mar
 
 ### Runtime Actions
 
-Docker connections expose a clear **Docker permissions** choice and default to **View only**. **Manage containers** is labeled in the connection registry before actions appear. The fixed workload action column and topology context menus present the container actions that apply to the observed state. Keep project and service actions in their Compose scope. Protected confirmation overlays name the target, state the operational consequence, disable duplicate submission, and keep errors in the decision region. Destructive deletion uses failure red. Restart remains a neutral or primary deliberate action.
+Docker connections expose a clear **Docker permissions** choice and default to **View only**. **Manage containers** is labeled in the connection registry before actions appear. Workload row menus and topology context menus present the container actions that apply to the observed state. Keep project and service actions in their Compose scope. Protected confirmation overlays name the target, state the operational consequence, disable duplicate submission, and keep errors in the decision region. Destructive deletion uses failure red. Restart remains a neutral or primary deliberate action.
 
 ### Navigation
 
@@ -265,6 +265,12 @@ Open merged Compose logs from the project or service topology. Keep the underlyi
 ### Docker Resources
 
 Use the same flat evidence surface for image, volume, and network inventories. Keep the Docker connection, resource type, and active filters visible. A resource detail shows observed container references and links to those workloads. Label partial inventories and unknown usage so absence of evidence remains visible.
+
+### Workload Inventory
+
+Keep workload identity and scope together so operators can scan state, CPU, and memory across rows. The workload name opens **Overview** for runtime details, with **Logs** and **Metrics** available on demand. A separate **Logs** link opens the log workbench directly from the list.
+
+Keep bulk actions behind the selected count in the results header so selecting rows leaves the list in place. Shift-click and Shift+Space apply the selection across an inclusive range in the current list order. When the selection exceeds 12 workloads, keep the count visible and explain why the bulk actions are disabled.
 
 ### Large Inventories
 

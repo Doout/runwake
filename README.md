@@ -7,7 +7,7 @@ It puts live logs, runtime events, and current CPU and memory usage in one inter
 ## What it does
 
 - Discovers Docker containers and Kubernetes workloads.
-- Streams logs only while a workload is open, with search, filters, context lines, and reversible match navigation.
+- Streams logs on demand, with search, filters, context lines, and reversible match navigation.
 - Recognizes JSON and common key/value logs, with workload and per-record formatting controls for malformed output and stack traces.
 - Shows runtime events alongside logs when **Events** is enabled. **Nearby logs** opens the buffered context for an event.
 - Reads current metrics from Docker or `metrics.k8s.io`.
@@ -15,6 +15,14 @@ It puts live logs, runtime events, and current CPU and memory usage in one inter
 - Starts, stops, restarts, or deletes Docker containers on connections with **Manage containers** enabled. Compose projects and services support previewed start, stop, and restart of existing containers.
 - Opens merged logs for a Compose scope from **Project logs** or **Service logs** in topology.
 - Runs as a desktop app, single hosted binary, or container.
+
+## Using the workload list
+
+Open a workload name for its **Overview**, which shows runtime details and the latest available resource sample. Choose **Logs** or **Metrics** for live evidence. The **Logs** link on each row goes straight to the log workbench.
+
+In **Workloads**, use the row checkboxes to select individual workloads. Shift-click a checkbox to select or deselect the range from the last row you toggled individually. The range follows the current list order and includes both endpoints. With a checkbox focused, Shift+Space does the same.
+
+Open the selection menu from the count in the results header, then choose **Open merged logs** or **Clear selection**. Restart and delete are available when every selected workload is a managed Docker container. Bulk actions support up to 12 workloads at a time.
 
 ## Quick start
 

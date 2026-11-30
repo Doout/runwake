@@ -38,6 +38,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     workloadRenderTimer: 0,
     workloadWindowFrame: 0,
     workloadWindowScrollTop: 0,
+    workloadReturnScope: "",
     workloadScrollIdleTimer: 0,
     workloadScrollActive: false,
     workloadViewPending: false,
@@ -65,6 +66,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     logTargetsByWorkload: new Map(),
     personal: personal?.load() || { sessions: [], views: [], handoffs: [], diagnostics: [], activeSessionId: "" },
     selectedWorkloads: new Set(),
+    workloadSelectionAnchor: "",
     pendingActivityView: null,
     viewingSessionID: "",
     authenticated: false,
@@ -72,9 +74,11 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   };
 
   const WORKLOAD_STREAM_RENDER_MS = 100;
-  const WORKLOAD_ROW_HEIGHT = 69;
-  const WORKLOAD_ROW_HEIGHT_NARROW = 104;
+  const WORKLOAD_ROW_HEIGHT = 68;
+  const WORKLOAD_ROW_HEIGHT_NARROW = 108;
   const WORKLOAD_OVERSCAN = 8;
+  const WORKLOAD_SELECTION_LIMIT = 12;
+  const WORKLOAD_BULK_ACTION_LIMIT_MESSAGE = `Select ${WORKLOAD_SELECTION_LIMIT} or fewer workloads to use bulk actions.`;
   const WORKLOAD_AUTO_METRICS_LIMIT = 2000;
   const WORKLOAD_OVERVIEW_THRESHOLD = 500;
   const WORKLOAD_FILTER_DESKTOP_MEDIA = window.matchMedia("(min-width: 651px)");
@@ -211,8 +215,15 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
   }
 
+  function displayVersion(version) {
+    const build = /^(?:(commit|main)-)?([0-9a-f]{40})$/i.exec(version);
+    if (build) return `${build[1] ? `${build[1]}-` : ""}${build[2].slice(0, 7)}`;
+    return /^v?\d+\.\d+\.\d+(?:[-+][0-9a-z.+-]+)?$/i.test(version) ? `v${version.replace(/^v/i, "")}` : version;
+  }
+
   function shell(content, active = "workloads") {
-    const version = state.meta?.version ? `v${html(state.meta.version)}` : "";
+    const rawVersion = state.meta?.version || "";
+    const version = html(displayVersion(rawVersion));
     app.className = "shell";
     app.innerHTML = `
       <aside class="sidebar">
@@ -228,7 +239,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         <div class="sidebar-foot">
           ${activeInvestigation() ? `<button type="button" class="sidebar-session" data-nav="/investigations"><span aria-hidden="true"></span><strong>${html(activeInvestigation().name)}</strong><small>${activeInvestigation().evidence.length} pinned</small></button>` : ""}
           <button type="button" class="sidebar-command" data-action="open-command-palette"><span>Commands</span><kbd>⌘K</kbd></button>
-          <span>${version}</span>
+          <span class="sidebar-version" title="${html(rawVersion)}" aria-label="${html(rawVersion)}">${version}</span>
         </div>
       </aside>
       <main class="main">${content}</main>`;
@@ -354,7 +365,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     stopResourceInventory();
     const route = routeInfo();
     const previousPath = state.route?.path;
-    if (previousPath === "/workloads" && route.path !== "/workloads") state.watchtowerConnectionID = "";
+    if (previousPath === "/workloads" && route.path !== "/workloads") {
+      state.workloadReturnScope = JSON.stringify([state.filters, state.workloadBrowseMode, state.watchtowerConnectionID]);
+      state.watchtowerConnectionID = "";
+    }
     state.route = route;
     if (previousPath && previousPath !== route.path) window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     try {

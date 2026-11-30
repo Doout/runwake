@@ -18,6 +18,7 @@ for source_file in \
   "$ROOT/webembed/src/app/20-topology.js" \
   "$ROOT/webembed/src/app/25-docker-resources.js" \
   "$ROOT/webembed/src/app/30-connections-settings.js" \
+  "$ROOT/webembed/src/app/39-workload-overview.js" \
   "$ROOT/webembed/src/app/40-activity-shell.js" \
   "$ROOT/webembed/src/app/41-log-scope.js" \
   "$ROOT/webembed/src/app/42-activity-streams.js" \

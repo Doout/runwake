@@ -38,6 +38,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     workloadRenderTimer: 0,
     workloadWindowFrame: 0,
     workloadWindowScrollTop: 0,
+    workloadReturnScope: "",
     workloadScrollIdleTimer: 0,
     workloadScrollActive: false,
     workloadViewPending: false,
@@ -65,6 +66,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     logTargetsByWorkload: new Map(),
     personal: personal?.load() || { sessions: [], views: [], handoffs: [], diagnostics: [], activeSessionId: "" },
     selectedWorkloads: new Set(),
+    workloadSelectionAnchor: "",
     pendingActivityView: null,
     viewingSessionID: "",
     authenticated: false,
@@ -72,9 +74,11 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   };
 
   const WORKLOAD_STREAM_RENDER_MS = 100;
-  const WORKLOAD_ROW_HEIGHT = 69;
-  const WORKLOAD_ROW_HEIGHT_NARROW = 104;
+  const WORKLOAD_ROW_HEIGHT = 68;
+  const WORKLOAD_ROW_HEIGHT_NARROW = 108;
   const WORKLOAD_OVERSCAN = 8;
+  const WORKLOAD_SELECTION_LIMIT = 12;
+  const WORKLOAD_BULK_ACTION_LIMIT_MESSAGE = `Select ${WORKLOAD_SELECTION_LIMIT} or fewer workloads to use bulk actions.`;
   const WORKLOAD_AUTO_METRICS_LIMIT = 2000;
   const WORKLOAD_OVERVIEW_THRESHOLD = 500;
   const WORKLOAD_FILTER_DESKTOP_MEDIA = window.matchMedia("(min-width: 651px)");
@@ -211,8 +215,15 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
   }
 
+  function displayVersion(version) {
+    const build = /^(?:(commit|main)-)?([0-9a-f]{40})$/i.exec(version);
+    if (build) return `${build[1] ? `${build[1]}-` : ""}${build[2].slice(0, 7)}`;
+    return /^v?\d+\.\d+\.\d+(?:[-+][0-9a-z.+-]+)?$/i.test(version) ? `v${version.replace(/^v/i, "")}` : version;
+  }
+
   function shell(content, active = "workloads") {
-    const version = state.meta?.version ? `v${html(state.meta.version)}` : "";
+    const rawVersion = state.meta?.version || "";
+    const version = html(displayVersion(rawVersion));
     app.className = "shell";
     app.innerHTML = `
       <aside class="sidebar">
@@ -228,7 +239,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         <div class="sidebar-foot">
           ${activeInvestigation() ? `<button type="button" class="sidebar-session" data-nav="/investigations"><span aria-hidden="true"></span><strong>${html(activeInvestigation().name)}</strong><small>${activeInvestigation().evidence.length} pinned</small></button>` : ""}
           <button type="button" class="sidebar-command" data-action="open-command-palette"><span>Commands</span><kbd>⌘K</kbd></button>
-          <span>${version}</span>
+          <span class="sidebar-version" title="${html(rawVersion)}" aria-label="${html(rawVersion)}">${version}</span>
         </div>
       </aside>
       <main class="main">${content}</main>`;
@@ -354,7 +365,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     stopResourceInventory();
     const route = routeInfo();
     const previousPath = state.route?.path;
-    if (previousPath === "/workloads" && route.path !== "/workloads") state.watchtowerConnectionID = "";
+    if (previousPath === "/workloads" && route.path !== "/workloads") {
+      state.workloadReturnScope = JSON.stringify([state.filters, state.workloadBrowseMode, state.watchtowerConnectionID]);
+      state.watchtowerConnectionID = "";
+    }
     state.route = route;
     if (previousPath && previousPath !== route.path) window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     try {
@@ -593,14 +607,13 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const filters = state.filters;
     const namespaces = [...new Set(state.workloads.map(item => item.namespace).filter(Boolean))].sort();
     const filtered = filteredWorkloads();
-    state.workloadViewItems = filtered;
-    state.workloadViewVersion += 1;
-    state.workloadWindowScrollTop = 0;
+    setWorkloadViewItems(filtered);
+    if (state.workloadReturnScope !== JSON.stringify([filters, state.workloadBrowseMode, state.watchtowerConnectionID])) state.workloadWindowScrollTop = 0;
     const body = `
       <section class="page workloads-page" aria-busy="${state.workloadRefreshing}">
         <header class="page-header workloads-header">
           <div><h1 class="page-title">Workloads</h1></div>
-          <div class="header-actions workload-header-actions">${state.connections.length ? `<button type="button" class="btn workload-header-action" data-action="save-workload-view" aria-label="Save workload view" title="Save workload view"><span class="workload-action-symbol" aria-hidden="true">☆</span><span class="workload-action-label">Save view</span></button>` : ""}<button type="button" id="refresh-workloads" class="btn workload-header-action" data-action="refresh-workloads" aria-label="${html(workloadRefreshTitle())}" title="${html(workloadRefreshTitle())}" ${state.workloadRefreshing ? "disabled" : ""}><span class="workload-action-symbol workload-refresh-symbol" aria-hidden="true">↻</span><span class="workload-action-label">${html(workloadRefreshLabel())}</span></button><button type="button" class="btn primary workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection"><span class="workload-action-symbol" aria-hidden="true">＋</span><span class="workload-action-label">Add connection</span></button></div>
+          <div class="header-actions workload-header-actions">${state.connections.length ? `<button type="button" class="btn ghost workload-header-action" data-action="save-workload-view" aria-label="Save workload view" title="Save workload view"><span class="workload-action-symbol" aria-hidden="true">☆</span><span class="workload-action-label">Save view</span></button>` : ""}<button type="button" id="refresh-workloads" class="btn workload-header-action" data-action="refresh-workloads" aria-label="${html(workloadRefreshTitle())}" title="${html(workloadRefreshTitle())}" ${state.workloadRefreshing ? "disabled" : ""}><span class="workload-action-symbol workload-refresh-symbol" aria-hidden="true">↻</span><span class="workload-action-label">${html(workloadRefreshLabel())}</span></button><button type="button" class="btn ${state.connections.length ? "" : "primary"} workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection"><span class="workload-action-symbol" aria-hidden="true">＋</span><span class="workload-action-label">Add connection</span></button></div>
         </header>
         <div id="watchtower-panel">${watchtowerPanel()}</div>
         <div id="workload-errors">${workloadErrorNotice()}</div>
@@ -609,7 +622,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           <div id="workload-inventory-status">${workloadInventoryStatus()}</div>
           ${savedWorkloadViews()}
           <div class="toolbar">
-            <div class="search-wrap"><label class="sr-only" for="workload-search">Search workloads</label><input id="workload-search" class="field" type="search" placeholder="Search name, namespace, image…" value="${html(filters.search)}"></div>
+            <div class="search-wrap"><label class="sr-only" for="workload-search">Search workloads</label><input id="workload-search" class="field" type="search" placeholder="Search workloads…" value="${html(filters.search)}"></div>
             <details class="workload-filter-disclosure" ${WORKLOAD_FILTER_DESKTOP_MEDIA.matches ? "open" : ""}>
               <summary><span>Filters</span><span class="workload-filter-summary"><span id="workload-filter-count" class="workload-filter-count" ${workloadActiveFilterCount() ? "" : "hidden"}>${html(workloadActiveFilterCount())}</span><span id="workload-filter-copy">${html(workloadFilterSummary())}</span><span class="workload-filter-chevron" aria-hidden="true"></span></span></summary>
               <div class="workload-filter-grid">
@@ -620,11 +633,13 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
               </div>
             </details>
           </div>
-          <div id="workload-selection-bar">${workloadSelectionBar()}</div>` : ""}
-        <div id="workload-content">${workloadContent(filtered)}</div>
+          ` : ""}
+        <span id="workload-selection-announcement" class="sr-only" role="status" aria-live="polite"></span><div id="workload-content">${workloadContent(filtered)}</div>
       </section>`;
     shell(body, "workloads");
+    rememberWorkloadSelectionMarkup();
     bindWorkloadControls();
+    updateNamespaceOptions();
   }
 
   function savedWorkloadViews() {
@@ -640,25 +655,85 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const everySelectionIsManageable = selected === state.selectedWorkloads.size
       && selectedItems.every(item => item.platform === "docker" && item.uid && canManageDockerConnection(item.connection_id));
     const includesDocker = selectedItems.some(item => item.platform === "docker");
+    const overLimit = selected > WORKLOAD_SELECTION_LIMIT;
+    const disabled = overLimit ? "disabled" : "";
     const runtimeActions = everySelectionIsManageable
-      ? `<button type="button" class="btn small" data-action="restart-selected-containers">Restart ${selected}</button><button type="button" class="btn ghost danger small" data-action="delete-selected-containers">Delete ${selected}</button>`
+      ? `<button type="button" class="btn small" data-action="restart-selected-containers" ${disabled}>Restart ${selected}</button><button type="button" class="btn ghost danger small" data-action="delete-selected-containers" ${disabled}>Delete ${selected}</button>`
       : includesDocker ? `<span class="workload-selection-note">Runtime actions require managed Docker containers only.</span>` : "";
-    const selectionLabel = selected === 1 ? "workload selected" : "workloads selected";
-    return `<div class="workload-selection-bar"><span class="workload-selection-count" role="status" aria-live="polite"><strong>${selected}</strong> ${selectionLabel}</span><div class="workload-selection-actions"><button type="button" class="btn primary small" data-action="open-selected-logs">Open merged logs</button>${runtimeActions}<span class="workload-selection-divider" aria-hidden="true"></span><button type="button" class="btn ghost small" data-action="clear-workload-selection">Clear selection</button></div></div>`;
+    return `<div class="log-menu-field workload-selection-bar"><button type="button" class="log-menu-trigger table-text-action workload-selection-trigger" data-action="toggle-log-menu" aria-haspopup="dialog" aria-controls="workload-selection-menu" aria-expanded="false">${selected.toLocaleString()} selected <span class="log-menu-chevron" aria-hidden="true"></span></button><div id="workload-selection-menu" class="log-menu workload-selection-menu" role="dialog" aria-label="Selected workload actions" hidden><div class="workload-selection-actions"><button type="button" class="btn primary small" data-action="open-selected-logs" ${disabled}>Open merged logs</button>${runtimeActions}${overLimit ? `<span class="workload-selection-note">${html(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE)}</span>` : ""}<button type="button" class="btn ghost small" data-action="clear-workload-selection">Clear selection</button></div></div></div>`;
   }
 
   function selectedWorkloadItems() {
     return state.workloads.filter(item => state.selectedWorkloads.has(metricKey(item)));
   }
 
-  function updateWorkloadSelectionBar() {
+  function setWorkloadSelection(key, checked, extend) {
+    let keys = [key];
+    let hasRange = false;
+    if (extend && state.workloadSelectionAnchor) {
+      const visibleKeys = state.workloadViewItems.map(metricKey);
+      const anchor = visibleKeys.indexOf(state.workloadSelectionAnchor);
+      const endpoint = visibleKeys.indexOf(key);
+      if (anchor >= 0 && endpoint >= 0) {
+        const start = Math.min(anchor, endpoint);
+        const end = Math.max(anchor, endpoint);
+        keys = visibleKeys.slice(start, end + 1);
+        hasRange = true;
+      }
+    }
+    const selected = state.selectedWorkloads;
+    for (const item of keys) {
+      if (checked) selected.add(item);
+      else selected.delete(item);
+    }
+    if (!hasRange) state.workloadSelectionAnchor = key;
+    updateWorkloadSelectionBar();
+  }
+
+  function rememberWorkloadSelectionMarkup() {
     const target = document.getElementById("workload-selection-bar");
-    if (target) target.innerHTML = workloadSelectionBar();
+    if (target) target.dataset.selectionMarkup = workloadSelectionBar();
+  }
+
+  function updateWorkloadSelectionBar({ announce = true } = {}) {
+    const target = document.getElementById("workload-selection-bar");
+    if (target) {
+      const markup = workloadSelectionBar();
+      if (target.dataset.selectionMarkup !== markup) {
+        const focused = target.contains(document.activeElement) ? document.activeElement : null;
+        const focusedAction = focused?.dataset.action;
+        const oldField = target.querySelector(".log-menu-field");
+        const wasOpen = Boolean(target.querySelector(".log-menu:not([hidden])"));
+        const opensUp = oldField?.classList.contains("opens-up");
+        const alignsRight = oldField?.classList.contains("aligns-right");
+        target.innerHTML = markup;
+        target.dataset.selectionMarkup = markup;
+        if (wasOpen) {
+          const field = target.querySelector(".log-menu-field");
+          field?.classList.toggle("opens-up", Boolean(opensUp));
+          field?.classList.toggle("aligns-right", Boolean(alignsRight));
+          const menu = target.querySelector(".log-menu");
+          const trigger = target.querySelector(".log-menu-trigger");
+          if (menu && trigger) {
+            menu.hidden = false;
+            trigger.setAttribute("aria-expanded", "true");
+          }
+        }
+        if (focused) {
+          const next = [...target.querySelectorAll("[data-action]")].find(item => item.dataset.action === focusedAction && !item.disabled);
+          (next || target.querySelector(".log-menu-trigger") || document.getElementById("workload-search"))?.focus({ preventScroll: true });
+        }
+      }
+    }
+    const announcement = document.getElementById("workload-selection-announcement");
+    if (announce && announcement) {
+      const count = selectedWorkloadItems().length;
+      announcement.textContent = `${count} workload${count === 1 ? "" : "s"} selected`;
+    }
     document.querySelectorAll("[data-select-workload]").forEach(input => {
       input.checked = state.selectedWorkloads.has(input.dataset.selectWorkload);
     });
   }
-
 
   function renderWorkloadFilterMenu(inputID, filter, label, options, selected, multiple = false) {
     const menuID = `${inputID}-menu`;
@@ -850,6 +925,20 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }, WORKLOAD_STREAM_RENDER_MS);
   }
 
+  function setWorkloadViewItems(items) {
+    if (state.workloadSelectionAnchor && !items.some(item => metricKey(item) === state.workloadSelectionAnchor)) {
+      state.workloadSelectionAnchor = "";
+    }
+    state.workloadViewItems = items;
+    const counts = { warn: 0, bad: 0 };
+    for (const item of items) {
+      const bucket = statusBucket(item);
+      if (bucket in counts) counts[bucket]++;
+    }
+    state.workloadStateCounts = counts;
+    state.workloadViewVersion += 1;
+  }
+
   function updateWorkloadView(resetScroll = false) {
     if (state.route?.path !== "/workloads") return;
     const content = document.getElementById("workload-content");
@@ -861,13 +950,13 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
     state.workloadViewPending = false;
     const items = filteredWorkloads();
-    state.workloadViewItems = items;
-    state.workloadViewVersion += 1;
+    setWorkloadViewItems(items);
     const displayMode = workloadDisplayMode(items);
     const shouldShowTable = state.connections.length && state.workloads.length && items.length && displayMode === "list";
     if (!shouldShowTable || !viewport) {
       const overviewScroll = document.getElementById("workload-overview-scroll")?.scrollTop || 0;
       content.innerHTML = workloadContent(items);
+      rememberWorkloadSelectionMarkup();
       content.dataset.workloadView = displayMode;
       state.workloadWindowScrollTop = 0;
       bindWorkloadViewport();
@@ -881,6 +970,9 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       }
       updateWorkloadWindow(true);
     }
+    updateWorkloadSelectionBar({ announce: false });
+    const stateSummary = document.getElementById("workload-result-state");
+    if (stateSummary) stateSummary.innerHTML = workloadResultState();
     updateNamespaceOptions();
     const watchtower = document.getElementById("watchtower-panel");
     if (watchtower && state.watchtowerConnectionID) {
@@ -977,7 +1069,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const field = document.querySelector('[data-workload-filter="namespace"]');
     if (!field) return;
     const value = filterValues(state.filters.namespace);
-    const namespaces = [...new Set(state.workloads.map(item => item.namespace).filter(Boolean))].sort();
+    field.hidden = !value.length && !state.connections.some(connection => connection.kind !== "docker" && filterIncludes(state.filters.connection, connection.id));
+    const namespaces = [...new Set([...value, ...state.workloads.filter(item => filterIncludes(state.filters.connection, item.connection_id)).map(item => item.namespace).filter(Boolean)])].sort();
     const options = [{ value: "", label: "All namespaces" }, ...namespaces.map(namespace => ({ value: namespace, label: namespace }))];
     const signature = workloadFilterSignature(options);
     if (field.dataset.options !== signature) {
@@ -1070,18 +1163,18 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       return emptyState("No workload data", "Runwake could not read workloads from the configured connections. Review the errors above and test each connection.", "Open connections", "open-connections");
     }
     if (!items.length) {
-      return emptyState("No matching workloads", "Change the search or filters to see other workloads.", "Clear filters", "clear-filters");
+      return `<div class="workload-empty-selection" id="workload-selection-bar">${workloadSelectionBar()}</div>${emptyState("No matching workloads", "Change the search or filters to see other workloads.", "Clear filters", "clear-filters")}`;
     }
     if (workloadDisplayMode(items) === "overview") return workloadOverviewContent(items);
     const initialEnd = Math.min(items.length, 24);
     return `<div class="workload-results">
       <div class="workload-results-bar">
-        <strong id="workload-result-total">${html(workloadResultTotal(items.length))}</strong>
-        <span class="workload-results-meta"><span id="workload-result-actions">${workloadResultActions()}</span><span id="workload-result-range">${html(workloadResultRange(0, initialEnd, items.length))}</span></span>
+        <span class="workload-result-summary"><strong id="workload-result-total">${html(workloadResultTotal(items.length))}</strong><span id="workload-result-state">${workloadResultState()}</span></span>
+        <span class="workload-results-meta"><span id="workload-selection-bar">${workloadSelectionBar()}</span><span id="workload-result-actions">${workloadResultActions()}</span><span id="workload-result-range">${html(workloadResultRange(0, initialEnd, items.length))}</span></span>
       </div>
       <div id="workload-table-scroll" class="table-wrap workload-table-scroll" tabindex="0" role="region" aria-label="Workload results">
         <table class="data-table workload-table" aria-rowcount="${items.length + 1}">
-          <thead><tr><th class="workload-select-heading"><span class="sr-only">Select</span></th><th>Workload</th><th>Location</th><th>State</th><th>CPU</th><th>Memory</th><th>Actions</th></tr></thead>
+          <thead><tr><th class="workload-select-heading"><span class="sr-only">Select</span></th><th>Workload</th><th>State</th><th>CPU</th><th>Memory</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>${workloadWindowRows(items, 0, initialEnd)}</tbody>
         </table>
       </div>
@@ -1101,7 +1194,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return `<section class="workload-overview" aria-label="Browse workloads by ${html(model.singular)}">
       <div class="workload-overview-bar">
         <span><strong>${model.groups.length.toLocaleString()} ${html(model.groups.length === 1 ? model.singular : model.plural)}</strong><small>${items.length.toLocaleString()} workloads</small></span>
-        <button type="button" class="table-text-action" data-action="show-workload-list">Show workloads</button>
+        <span class="workload-overview-actions"><span id="workload-selection-bar">${workloadSelectionBar()}</span><button type="button" class="table-text-action" data-action="show-workload-list">Show workloads</button></span>
       </div>
       <div id="workload-overview-scroll" class="workload-overview-scroll">
         <div class="workload-overview-columns" aria-hidden="true"><span>${html(model.heading)}</span><span>Workloads</span><span>State</span><span></span></div>
@@ -1152,7 +1245,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function workloadOverviewRow(group) {
-    const stateClass = group.bad ? "bad" : group.warn ? "warn" : "good";
+    const stateClass = group.bad ? "bad" : group.warn ? "warn" : group.good ? "good" : "other";
     const stateText = group.bad
       ? `${group.bad.toLocaleString()} failed${group.warn ? ` · ${group.warn.toLocaleString()} attention` : ""}`
       : group.warn ? `${group.warn.toLocaleString()} ${group.warn === 1 ? "needs" : "need"} attention`
@@ -1197,17 +1290,14 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return detail.join(" · ");
   }
 
-  function workloadActionCell(item) {
-    if (item.platform !== "docker") return `<td class="workload-action-cell"><span aria-hidden="true">—</span></td>`;
-    if (!canManageDockerConnection(item.connection_id)) {
-      return `<td class="workload-action-cell"><span class="workload-access-note read-only" title="This Docker connection can only view workloads">View only</span></td>`;
-    }
-    if (!item.uid) {
-      return `<td class="workload-action-cell"><span class="workload-access-note unavailable" title="The Docker Engine did not return a container ID">Unavailable</span></td>`;
+  function workloadActionCell(item, request) {
+    const logs = `<a class="workload-logs-link" href="#/activity?${html(activityQuery(request))}" aria-label="Open logs for ${html(item.name)}">Logs</a>`;
+    if (item.platform !== "docker" || !canManageDockerConnection(item.connection_id) || !item.uid) {
+      return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}</div></td>`;
     }
     const menuID = `workload-actions-${item.connection_id}-${item.uid}`;
     const lifecycleAction = dockerContainerLifecycleAction(item);
-    return `<td class="workload-action-cell">
+    return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}
       <div class="connection-action-menu workload-action-menu">
         <button type="button" class="connection-menu-trigger" data-action="toggle-connection-menu" aria-label="Runtime actions for ${html(item.name)}" aria-haspopup="menu" aria-controls="${html(menuID)}" aria-expanded="false">
           <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.4"></circle><circle cx="10" cy="10" r="1.4"></circle><circle cx="16" cy="10" r="1.4"></circle></svg>
@@ -1219,45 +1309,66 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           <button type="button" class="danger" role="menuitem" data-action="delete-docker-container" data-connection="${html(item.connection_id)}" data-container="${html(item.uid)}" data-name="${html(item.name)}">Delete container</button>
         </div>
       </div>
-    </td>`;
+    </div></td>`;
+  }
+
+  function workloadDisplayName(item, project) {
+    if (!project) return item.name;
+    const service = composeServiceName(item);
+    // Keep custom names intact. Standard Compose names repeat the project in the scope line.
+    for (const separator of ["-", "_"]) {
+      const prefix = project + separator;
+      if (!item.name.startsWith(prefix)) continue;
+      const localName = item.name.slice(prefix.length);
+      if (localName === service || (localName.startsWith(service + separator)
+          && /^\d+$/.test(localName.slice(service.length + 1)))) return localName;
+    }
+    return item.name;
+  }
+
+  function workloadNameMarkup(name) {
+    // Preserve the distinguishing suffix when a long identifier exceeds both lines.
+    if (name.length <= 44) return html(name);
+    const tail = name.slice(-21);
+    const boundary = tail.search(/[-_.]/);
+    const split = boundary >= 0 ? name.length - tail.length + boundary : name.length - 12;
+    return `<span class="workload-long-name"><span>${html(name.slice(0, split))}</span><span><bdi dir="ltr">${html(name.slice(split))}</bdi></span></span>`;
   }
 
   function workloadRow(item, rowIndex = -1) {
-    const readiness = item.desired ? `${Number(item.ready || 0)}/${item.desired} ready` : "";
-    const restarts = item.restarts ? `${item.restarts} restart${item.restarts === 1 ? "" : "s"}` : "";
-    const metric = state.metrics.get(metricKey(item));
     const docker = item.platform === "docker";
-    const runtimeDetail = docker ? dockerWorkloadStateDetail(item) : "";
-    const detail = [runtimeDetail || readiness, restarts].filter(Boolean).join(" · ") || "No replica details";
-    const composeProject = docker ? composeProjectName(item) : "";
-    const composeService = docker ? composeServiceName(item) : "";
-    const encoded = encodeURIComponent(JSON.stringify({
-      connection_id: item.connection_id,
-      kind: item.kind,
-      namespace: item.namespace || "",
-      name: item.name,
-      topology_project: composeProject,
-    }));
+    const project = docker ? composeProjectName(item) : "";
+    const request = { connection_id: item.connection_id, kind: item.kind, namespace: item.namespace || "", name: item.name, topology_project: project };
+    const encoded = encodeURIComponent(JSON.stringify(request));
     const selectionKey = metricKey(item);
-    const locationType = composeProject ? "Compose project" : docker ? "Docker runtime" : "Namespace";
-    const locationPrimary = composeProject || (docker ? item.connection : (item.namespace || "Cluster wide"));
-    const locationSecondary = composeProject
-      ? `${composeService || "service"} via ${item.connection}`
-      : docker ? "Standalone container" : item.connection;
-    const topologyRequest = composeProject
-      ? encodeURIComponent(JSON.stringify({ connection_id: item.connection_id, project: composeProject }))
-      : "";
-    const locationPrimaryHTML = topologyRequest
-      ? `<button type="button" class="location-primary location-primary-link" data-topology="${topologyRequest}" aria-label="Open ${html(composeProject)} topology">${html(locationPrimary)}</button>`
-      : `<div class="location-primary" title="${html(locationPrimary)}">${html(locationPrimary)}</div>`;
-    return `<tr class="clickable" tabindex="0" ${rowIndex >= 0 ? `aria-rowindex="${rowIndex + 2}"` : ""} data-workload="${encoded}" data-metric-key="${html(metricKey(item))}">
+    const metric = state.metrics.get(selectionKey);
+    const overviewHref = `#/activity?${html(activityQuery(request, { view: "overview" }))}`;
+    const scope = [];
+    if (project) {
+      const target = encodeURIComponent(JSON.stringify({ connection_id: item.connection_id, project }));
+      scope.push(`<button type="button" class="workload-project-link" title="Open ${html(project)} topology" aria-label="Open ${html(project)} topology" data-topology="${target}">${html(project)}</button>`);
+    } else if (!docker) {
+      scope.push(html(item.kind || "Kubernetes"), html(item.namespace || "Cluster wide"));
+    }
+    if (item.connection) scope.push(html(item.connection));
+    const runtime = item.docker;
+    const evidence = [];
+    if (runtime?.oom_killed) evidence.push("OOM killed");
+    if (["exited", "dead", "restarting"].includes(runtime?.state) && Number.isInteger(runtime.exit_code)) evidence.push(`Exit code ${runtime.exit_code}`);
+    const readiness = item.desired ? `${Number(item.ready || 0)}/${item.desired} ready` : "";
+    if (!docker && readiness && !(item.state || "").includes(readiness)) evidence.push(readiness);
+    if (item.restarts) evidence.push(`${item.restarts} restart${item.restarts === 1 ? "" : "s"}`);
+    const stateText = item.state || "Unknown";
+    const health = /^running · (healthy|unhealthy|starting)$/i.exec(stateText)?.[1];
+    const visibleState = docker ? (health === "starting" ? "Health starting" : health || stateText) : stateText;
+    const detail = evidence.join(" · ");
+    return `<tr class="clickable" ${rowIndex >= 0 ? `aria-rowindex="${rowIndex + 2}"` : ""} data-workload="${encoded}" data-metric-key="${html(selectionKey)}">
       <td class="workload-select-cell"><label class="workload-select-control" title="Select ${html(item.name)}"><input type="checkbox" data-select-workload="${html(selectionKey)}" data-request="${encoded}" aria-label="Select ${html(item.name)}" ${state.selectedWorkloads.has(selectionKey) ? "checked" : ""}></label></td>
-      <td><div class="cell-title">${html(item.name)}</div><div class="cell-subtitle">${html(item.kind || item.platform)}</div><div class="workload-mobile-location">${html(locationPrimary)} · ${html(locationSecondary)}</div></td>
-      <td>${locationPrimaryHTML}<div class="location-route"><span>${html(locationType)}</span><span aria-hidden="true">·</span><span title="${html(locationSecondary)}">${html(locationSecondary)}</span></div></td>
-      <td><span class="status ${statusBucket(item)}">${html(item.state || "Unknown")}</span><div class="cell-subtitle" title="${html(detail)}">${html(detail)}</div></td>
+      <td class="workload-identity"><a class="workload-name" href="${overviewHref}" aria-label="Open overview for ${html(item.name)}" title="${html(item.name)}">${workloadNameMarkup(workloadDisplayName(item, project))}</a><div class="workload-scope">${scope.join(' <span aria-hidden="true">/</span> ')}</div></td>
+      <td class="workload-state"><span class="workload-state-label ${statusBucket(item)}" title="${html([stateText, dockerWorkloadStateDetail(item)].filter(Boolean).join(" · "))}">${html(visibleState.charAt(0).toUpperCase() + visibleState.slice(1))}</span>${detail ? `<div class="cell-subtitle" title="${html(detail)}">${html(detail)}</div>` : ""}</td>
       <td data-metric-cell="cpu">${metricCPUCell(metric)}</td>
       <td data-metric-cell="memory">${metricMemoryCell(metric)}</td>
-      ${workloadActionCell(item)}
+      ${workloadActionCell(item, request)}
     </tr>`;
   }
 
@@ -1275,7 +1386,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function workloadSpacerRow(height) {
-    return `<tr class="workload-virtual-spacer" aria-hidden="true"><td colspan="7" style="height:${height}px"></td></tr>`;
+    return `<tr class="workload-virtual-spacer" aria-hidden="true"><td colspan="6" style="height:${height}px"></td></tr>`;
   }
 
   function workloadResultTotal(count) {
@@ -1284,8 +1395,17 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return `${count.toLocaleString()} ${filtered ? (count === 1 ? "match" : "matches") : (count === 1 ? "workload" : "workloads")}`;
   }
 
+  function workloadResultState() {
+    if (state.filters.status) return "";
+    const { warn, bad } = state.workloadStateCounts;
+    return [[bad, "bad", "failed"], [warn, "warn", warn === 1 ? "needs attention" : "need attention"]]
+      .filter(([count]) => count > 0)
+      .map(([count, bucket, label]) => `<button type="button" class="workload-state-filter ${bucket}" data-action="filter-workload-state" data-state="${bucket}" title="Show matching workloads">${count.toLocaleString()} ${label}</button>`)
+      .join("");
+  }
+
   function workloadResultRange(start, end, total) {
-    if (!total) return "Showing 0";
+    if (!total || (start === 0 && end === total)) return "";
     return `Showing ${(start + 1).toLocaleString()}–${end.toLocaleString()}`;
   }
 
@@ -1380,7 +1500,15 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     body.dataset.windowEnd = String(end);
     body.dataset.windowVersion = String(state.workloadViewVersion);
     body.dataset.rowHeight = String(rowHeight);
+    const focused = document.activeElement;
+    const focusedRow = body.contains(focused) && focused.closest("[data-metric-key]");
+    const controls = "input, a, button";
+    const controlIndex = focusedRow ? [...focusedRow.querySelectorAll(controls)].indexOf(focused) : -1;
     body.innerHTML = workloadWindowRows(items, start, end);
+    if (controlIndex >= 0) {
+      const replacement = [...body.querySelectorAll("[data-metric-key]")].find(row => row.dataset.metricKey === focusedRow.dataset.metricKey);
+      replacement?.querySelectorAll(controls)[controlIndex]?.focus({ preventScroll: true });
+    }
     table.setAttribute("aria-rowcount", String(items.length + 1));
     const total = document.getElementById("workload-result-total");
     const actions = document.getElementById("workload-result-actions");
@@ -1388,11 +1516,16 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     if (actions) actions.innerHTML = workloadResultActions();
   }
   function metricCPUCell(metric) {
-    return `<div class="metric-cell">${html(formatCPU(metric))}</div><div class="cell-subtitle">${metric ? html(formatTime(metric.timestamp)) : html(workloadMetricPlaceholder())}</div>`;
+    const available = metric && !metric.error;
+    const detail = available ? `Sampled ${formatTime(metric.timestamp, true)}` : metric?.error || workloadMetricPlaceholder();
+    return `<span class="metric-cell${available ? "" : " missing"}" title="${html(detail)}">${html(formatCPU(metric))}</span>`;
   }
 
   function metricMemoryCell(metric) {
-    return `<div class="metric-cell">${html(formatMemory(metric))}</div><div class="cell-subtitle">${metric?.memory_limit_bytes ? "usage / limit" : metric ? "working set" : html(workloadMetricPlaceholder())}</div>`;
+    const available = metric && !metric.error;
+    const usage = available && metric.memory_bytes === 0 ? "0 B" : available ? formatBytes(metric.memory_bytes) : "—";
+    const detail = available ? [metric.memory_limit_bytes ? `Limit ${formatBytes(metric.memory_limit_bytes)}` : "", `Sampled ${formatTime(metric.timestamp, true)}`].filter(Boolean).join(" · ") : metric?.error || workloadMetricPlaceholder();
+    return `<span class="metric-cell${available ? "" : " missing"}" title="${html(detail)}">${html(usage)}</span>`;
   }
 
   function workloadMetricPlaceholder() {
@@ -1430,6 +1563,8 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function statusBucket(item) {
+    if (item.platform === "docker" && item.severity === "error") return "bad";
+    if (item.platform === "docker" && (item.severity === "warning" || /unhealthy/i.test(item.state || ""))) return "warn";
     const value = `${item.severity || ""} ${item.state || ""}`.toLowerCase();
     if (/error|failed|failure|degraded|unhealthy|crash|terminated/.test(value)) return "bad";
     if (/warning|pending|restart|progress|unknown|notready|not ready/.test(value)) return "warn";
@@ -3083,6 +3218,66 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       button.disabled = saved;
     }
   }
+  function overviewFacts(title, rows) {
+    const facts = rows.map(([label, value]) => {
+      const entries = (Array.isArray(value) ? value : [value]).filter(item => item !== undefined && item !== null && item !== "");
+      return entries.length ? `<div><dt>${html(label)}</dt><dd>${entries.map(item => `<span>${html(item)}</span>`).join("")}</dd></div>` : "";
+    }).join("");
+    return facts ? `<section class="overview-section"><h2>${html(title)}</h2><dl class="overview-facts">${facts}</dl></section>` : "";
+  }
+
+  function overviewTime(value) {
+    if (!value || String(value).startsWith("0001-") || !Number.isFinite(Date.parse(value))) return "";
+    return formatTime(value, true);
+  }
+
+  function workloadOverview(request, workload, pending = false, failure = "") {
+    const error = failure || state.workloadErrors[request.connection_id];
+    if (!workload) {
+      const message = error || (pending ? "Looking up workload…" : "This workload was not found on the selected connection.");
+      return `<p class="overview-message" role="status">${html(message)}</p>`;
+    }
+    const docker = workload.docker || {};
+    const isContainer = String(workload.kind).toLowerCase() === "container";
+    const runtime = overviewFacts("Runtime", [
+      ["Image", workload.images],
+      ["Health", docker.health],
+      ["Exit code", docker.exit_code],
+      ["Termination", docker.oom_killed ? "Out of memory" : ""],
+      ["Restarts", workload.restarts],
+      ["Created", overviewTime(workload.created_at)],
+      ["Started", overviewTime(docker.started_at) || overviewTime(workload.started_at)],
+      ["Finished", overviewTime(docker.finished_at)],
+      [isContainer ? "Container ID" : "UID", workload.uid],
+    ]);
+    const placement = isContainer ? overviewFacts("Container configuration", [
+      ["Compose project", composeProjectName(workload)],
+      ["Compose service", docker.compose_service || workload.labels?.["com.docker.compose.service"]],
+      ["Depends on", docker.depends_on],
+      ["Hostname", docker.hostname],
+      ["Networks", docker.networks?.map(network => network.name)],
+      ["Ports", docker.ports?.map(formatDockerPort)],
+      ["Mounts", docker.mounts?.map(mount => [mount.name || mount.source, mount.destination].filter(Boolean).join(" → ") + (mount.read_only ? " (read-only)" : ""))],
+    ]) : overviewFacts("Workload configuration", [
+      ["Namespace", workload.namespace],
+      ["Kind", workload.kind],
+      ["Containers", workload.containers],
+      ["Selector", workload.selector],
+      ["Ready", workload.desired ? `${workload.ready || 0} of ${workload.desired}` : ""],
+    ]);
+    const sample = state.metrics.get(metricKey(workload));
+    const readings = sample && !sample.error ? [
+      ["CPU", formatCPU(sample)], ["Memory", formatMemory(sample)],
+      ["Network received", sample.network_receive_bytes ? formatBytes(sample.network_receive_bytes) : ""],
+      ["Processes", sample.pids],
+    ].filter(([, value]) => value !== undefined && value !== null && value !== "") : [];
+    const measuredAt = overviewTime(sample?.timestamp);
+    const metricsURL = `#/activity?${activityQuery(request, { view: "metrics" })}`;
+    return `${error ? `<p class="overview-message" role="status">Workload details unavailable · ${html(error)}</p>` : ""}
+      <section class="overview-usage"><header><h2>Resource usage</h2><a href="${html(metricsURL)}">Live metrics <span aria-hidden="true">→</span></a></header>
+      ${readings.length ? `<dl class="overview-readings">${readings.map(([label, value]) => `<div><dt>${html(label)}</dt><dd>${html(value)}</dd></div>`).join("")}</dl>${measuredAt ? `<p>Sampled ${html(measuredAt)}</p>` : ""}` : `<p>${html(sample?.error || "No resource sample available.")}</p>`}
+      </section><div class="overview-columns">${runtime}${placement}</div>`;
+  }
 
   function normalizedActivityMeta(value) {
     return String(value || "")
@@ -3141,7 +3336,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       resources_return: resourceRelatedRoute(params.get("resources_return"), ["/resources"]),
       targets,
     };
-    const view = targets.length > 1 ? "activity" : params.get("view") === "metrics" ? "metrics" : "activity";
+    const view = targets.length > 1 ? "activity" : activityView(params);
     if (!request.connection_id || !request.kind || !request.name) {
       navigate("/workloads");
       return;
@@ -3149,11 +3344,11 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
     const connection = state.connections.find(item => item.id === request.connection_id);
     const title = request.compose_logs || (targets.length > 1 ? `${targets.length} workloads` : workload?.name || request.name);
-    personal.addRecent(state.personal, { key: `activity:${JSON.stringify(targets)}`, label: title, detail: targets.length > 1 ? "Merged live logs" : `${connection?.name || request.connection_id} · ${request.namespace || request.kind}`, route: location.hash.replace(/^#/, "") });
+    personal.addRecent(state.personal, { key: targets.length > 1 ? `activity:${JSON.stringify(targets)}` : `workload:${metricKey(request)}`, label: title, detail: targets.length > 1 ? "Merged live logs" : `${connection?.name || request.connection_id} · ${request.namespace || request.kind}`, route: location.hash.replace(/^#/, "") });
     savePersonalState();
     const scopeEnabled = targets.length < 2 && supportsLogScope(request, connection);
     const targetProfile = logTargetProfile(request, workload);
-    const content = view === "metrics" ? `
+    const content = view === "overview" ? `<div id="workload-overview" class="activity-overview">${workloadOverview(request, workload, true)}</div>` : view === "metrics" ? `
       <div id="metric-status" class="notice info stream-status">Opening metrics stream…</div>
       <dl class="metric-strip">
         <div><dt>CPU</dt><dd id="metric-cpu">—</dd></div>
@@ -3281,47 +3476,48 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     shell(`<section class="page activity-page ${view === "activity" ? "activity-page-live" : ""}">
       <header class="page-header activity-header">
         <div>${resourceBackLink() || composeLogsBackLink(request) || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}<h1 id="activity-title" class="page-title activity-title">${html(title)}</h1><div id="activity-meta" class="activity-meta">${activityMetaHTML(request, connection, workload)}</div></div>
-        <div class="header-actions"><button type="button" class="btn" data-action="save-activity-view">Save view</button>${investigationsAvailable() ? activeInvestigation() ? `<button type="button" class="btn" data-nav="/investigations">${html(activeInvestigation().name)} · ${activeInvestigation().evidence.length}</button>` : `<button type="button" class="btn" data-action="new-investigation">Start investigation</button>` : ""}${view === "metrics" && investigationsAvailable() ? `<button type="button" class="btn primary" data-action="pin-latest-metric">Pin latest sample</button>` : ""}</div>
+        <div class="header-actions">${view === "activity" ? '<button type="button" class="btn" data-action="save-activity-view">Save view</button>' : ""}${investigationsAvailable() ? activeInvestigation() ? `<button type="button" class="btn" data-nav="/investigations">${html(activeInvestigation().name)} · ${activeInvestigation().evidence.length}</button>` : `<button type="button" class="btn" data-action="new-investigation">Start investigation</button>` : ""}${view === "metrics" && investigationsAvailable() ? `<button type="button" class="btn primary" data-action="pin-latest-metric">Pin latest sample</button>` : ""}</div>
       </header>
       ${workloadViewTabs(request, view, workload)}
       ${content}
     </section>`, "workloads");
     if (view === "metrics") {
       startMetricStream(request);
-    } else {
+    } else if (view === "activity") {
       bindActivityControls(request);
       startActivityStream(request);
       applyPendingActivityView();
     }
-    hydrateActivityContext(request, renderID);
+    hydrateActivityContext(request, renderID, view);
   }
 
-  async function hydrateActivityContext(request, renderID) {
+  async function hydrateActivityContext(request, renderID, view) {
     const pending = [];
     if (!state.settings) pending.push(loadSettings());
     if (!state.connections.length) pending.push(loadConnections());
-    if (!state.workloads.length) pending.push(loadWorkloads());
+    if (request.targets.length < 2 && !state.workloads.some(item => matchesWorkloadRequest(item, request))) pending.push(loadWorkloads([request.connection_id]));
     if (!pending.length) return;
-    try {
-      await Promise.all(pending);
-    } catch (error) {
-      if (!(error instanceof AuthenticationRequired)) toast(`Workload details: ${error.message}`, "error");
-      return;
-    }
+    const results = await Promise.allSettled(pending);
+    const failure = results.find(result => result.status === "rejected")?.reason;
     if (renderID !== state.activityRenderID || state.route?.path !== "/activity") return;
     const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
     const connection = state.connections.find(item => item.id === request.connection_id);
+    if (failure instanceof AuthenticationRequired) return;
+    const overview = document.getElementById("workload-overview");
+    if (overview) overview.innerHTML = workloadOverview(request, workload, false, failure?.message);
+    else if (failure) toast(`Workload details: ${failure.message}`, "error");
     const title = document.getElementById("activity-title");
     const meta = document.getElementById("activity-meta");
     const tabs = document.getElementById("workload-view-tabs");
     if (title) title.textContent = request.compose_logs || (request.targets?.length > 1 ? `${request.targets.length} workloads` : workload?.name || request.name);
     if (meta) meta.innerHTML = activityMetaHTML(request, connection, workload);
-    if (tabs) tabs.outerHTML = workloadViewTabs(request, paramsView(), workload);
-    updateLogTargetOptions(null, logTargetProfile(request, workload));
+    if (tabs) tabs.outerHTML = workloadViewTabs(request, view, workload);
+    if (view === "activity") updateLogTargetOptions(null, logTargetProfile(request, workload));
   }
 
-  function paramsView() {
-    return routeInfo().params.get("view") === "metrics" ? "metrics" : "activity";
+  function activityView(params) {
+    const view = params.get("view");
+    return view === "metrics" || view === "overview" ? view : "activity";
   }
 
   function workloadViewTabs(request, view, workload) {
@@ -3331,9 +3527,10 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       ? encodeURIComponent(JSON.stringify({ connection_id: request.connection_id, project, focus: workload?.name || request.name, ...(request.resources_return ? { resources_return: request.resources_return } : {}) }))
       : "";
     const connection = state.connections.find(item => item.id === request.connection_id);
-    const resourceRoute = String(request.kind || "").toLowerCase() === "container" && connection?.mode !== "agent" && !resourceReturnParams().resources_return
+    const resourceRoute = String(request.kind || "").toLowerCase() === "container" && connection && connection.mode !== "agent" && !resourceReturnParams().resources_return
       ? openResourceScope(request.connection_id, { workload: workload?.name || request.name }) : "";
     return `<nav id="workload-view-tabs" class="view-tabs" aria-label="Workload view">
+      ${request.targets?.length > 1 ? "" : `<a class="view-tab ${view === "overview" ? "active" : ""}" ${view === "overview" ? 'aria-current="page"' : ""} href="#/activity?${html(activityQuery(request, { view: "overview" }).toString())}">Overview</a>`}
       <button type="button" class="view-tab ${view === "activity" ? "active" : ""}" data-action="show-activity-view" data-request="${encodedRequest}">Logs</button>
       ${request.targets?.length > 1 ? "" : `<button type="button" class="view-tab ${view === "metrics" ? "active" : ""}" data-action="show-metrics-view" data-request="${encodedRequest}">Metrics</button>`}
       ${request.targets?.length > 1 ? "" : topologyRequest ? `<button type="button" class="view-tab ${view === "topology" ? "active" : ""}" data-action="show-topology-view" data-topology-request="${topologyRequest}">Topology</button>` : ""}
@@ -3912,6 +4109,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
         setMetricStatus(sample.error, "warning");
         return;
       }
+      state.metrics.set(metricKey(sample), sample);
       state.metricStream.samples.push(sample);
       const cutoff = Date.now() - 10 * 60 * 1000;
       state.metricStream.samples = state.metricStream.samples.filter(item => new Date(item.timestamp).getTime() >= cutoff).slice(-600);
@@ -6783,8 +6981,10 @@ current-context: runwake-openshift
   }
 
   function openSelectedLogs() {
-    const targets = state.workloads.filter(item => state.selectedWorkloads.has(metricKey(item))).slice(0, 12).map(item => ({ connection_id: item.connection_id, kind: item.kind, namespace: item.namespace || "", name: item.name }));
-    if (targets.length < 2) return toast("Select at least two workloads.", "error");
+    const selectedItems = selectedWorkloadItems();
+    if (selectedItems.length < 2) return toast("Select at least two workloads.", "error");
+    if (selectedItems.length > WORKLOAD_SELECTION_LIMIT) return toast(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE, "error");
+    const targets = selectedItems.map(item => ({ connection_id: item.connection_id, kind: item.kind, namespace: item.namespace || "", name: item.name }));
     navigate(`/activity?${new URLSearchParams({ targets: JSON.stringify(targets) }).toString()}`);
   }
 
@@ -7146,6 +7346,10 @@ current-context: runwake-openshift
 
   function showSelectedDockerContainersConfirmation(operation) {
     const selectedItems = selectedWorkloadItems();
+    if (selectedItems.length > WORKLOAD_SELECTION_LIMIT) {
+      toast(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE, "error");
+      return;
+    }
     const targets = selectedDockerRuntimeTargets();
     if (!targets.length || targets.length !== selectedItems.length || selectedItems.length !== state.selectedWorkloads.size) {
       toast("Select only containers from Docker connections with Manage containers enabled.", "error");
@@ -7177,8 +7381,14 @@ current-context: runwake-openshift
 
   async function performSelectedDockerRuntimeAction(button, operation) {
     if (!button) return;
+    const selectedItems = selectedWorkloadItems();
+    if (selectedItems.length > WORKLOAD_SELECTION_LIMIT) {
+      closeModal();
+      toast(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE, "error");
+      return;
+    }
     const targets = selectedDockerRuntimeTargets();
-    if (!targets.length || targets.length !== selectedWorkloadItems().length || targets.length !== state.selectedWorkloads.size) {
+    if (!targets.length || targets.length !== selectedItems.length || targets.length !== state.selectedWorkloads.size) {
       closeModal();
       toast("The selection changed. Select the containers again.", "error");
       return;
@@ -7201,6 +7411,7 @@ current-context: runwake-openshift
         await api(path, { method: deleting ? "DELETE" : "POST" });
         succeeded.push(target);
         state.selectedWorkloads.delete(target.key);
+        if (state.workloadSelectionAnchor === target.key) state.workloadSelectionAnchor = "";
         if (deleting) {
           state.workloads = state.workloads.filter(item => item.uid !== target.containerID || item.connection_id !== target.connectionID);
         }
@@ -7682,6 +7893,7 @@ current-context: runwake-openshift
     "refresh-workloads",
     "load-workload-metrics",
     "show-workload-list",
+    "filter-workload-state",
     "show-workload-overview",
     "open-workload-group",
     "clear-filters",
@@ -7694,7 +7906,9 @@ current-context: runwake-openshift
     switch (action) {
         case "clear-workload-selection":
           state.selectedWorkloads.clear();
+          state.workloadSelectionAnchor = "";
           updateWorkloadSelectionBar();
+          document.getElementById("workload-search")?.focus({ preventScroll: true });
           break;
         case "restart-selected-containers":
           showSelectedDockerContainersConfirmation("restart");
@@ -7714,6 +7928,13 @@ current-context: runwake-openshift
           break;
         case "load-workload-metrics":
           loadWorkloadMetrics(state.workloadRenderID, state.filters.connection, true);
+          break;
+        case "filter-workload-state":
+          state.filters.status = target.dataset.state;
+          state.workloadBrowseMode = "list";
+          syncWorkloadFilterControls();
+          updateWorkloadView(true);
+          document.getElementById("workload-search")?.focus({ preventScroll: true });
           break;
         case "show-workload-list":
           state.workloadBrowseMode = "list";
@@ -8225,11 +8446,26 @@ current-context: runwake-openshift
       navigate(`/topology?${new URLSearchParams(request).toString()}`);
       return;
     }
+    const selectionCell = event.target.closest(".workload-select-cell");
+    if (selectionCell) {
+      const selection = event.target.closest("[data-select-workload]");
+      if (selection) {
+        setWorkloadSelection(selection.dataset.selectWorkload, selection.checked, event.shiftKey);
+      } else if (event.shiftKey) {
+        const label = event.target.closest(".workload-select-control");
+        const checkbox = label?.control;
+        if (checkbox) {
+          event.preventDefault();
+          checkbox.focus({ preventScroll: true });
+          setWorkloadSelection(checkbox.dataset.selectWorkload, !checkbox.checked, true);
+        }
+      }
+      return;
+    }
     const workload = event.target.closest("[data-workload]");
-    if (event.target.closest(".workload-select-cell")) return;
     if (workload && !event.target.closest("[data-action], input, button, a, select, textarea")) {
       const request = JSON.parse(decodeURIComponent(workload.dataset.workload));
-      navigate(`/activity?${new URLSearchParams(request).toString()}`);
+      navigate(`/activity?${activityQuery(request, { view: "overview" })}`);
       return;
     }
     const target = event.target.closest("[data-action]");
@@ -8247,19 +8483,6 @@ current-context: runwake-openshift
         target.textContent = "Test";
       }
     }
-  });
-  document.addEventListener("change", event => {
-    const selection = event.target.closest?.("[data-select-workload]");
-    if (!selection) return;
-    if (selection.checked) {
-      if (state.selectedWorkloads.size >= 12) {
-        selection.checked = false;
-        toast("Select up to 12 workloads at once.", "error");
-        return;
-      }
-      state.selectedWorkloads.add(selection.dataset.selectWorkload);
-    } else state.selectedWorkloads.delete(selection.dataset.selectWorkload);
-    updateWorkloadSelectionBar();
   });
   document.addEventListener("dblclick", event => {
     const node = event.target.closest?.("[data-topology-node]");
@@ -8282,10 +8505,17 @@ current-context: runwake-openshift
   window.addEventListener("resize", () => {
     closeTopologyContextMenu();
     if (workloadActionMenuOpen()) closeConnectionMenus(true);
+    if (state.route?.path === "/workloads") updateWorkloadWindow();
   });
 
   document.addEventListener("keydown", event => {
     if (!state.authenticated) return;
+    const selection = event.target.closest?.("[data-select-workload]");
+    if (selection && event.shiftKey && event.key === " ") {
+      event.preventDefault();
+      if (!event.repeat) setWorkloadSelection(selection.dataset.selectWorkload, !selection.checked, true);
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       showCommandPalette();
