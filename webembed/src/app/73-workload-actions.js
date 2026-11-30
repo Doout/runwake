@@ -8,6 +8,7 @@
     "refresh-workloads",
     "load-workload-metrics",
     "show-workload-list",
+    "toggle-exited-workloads",
     "filter-workload-state",
     "show-workload-overview",
     "open-workload-group",
@@ -54,6 +55,9 @@
         case "show-workload-list":
           state.workloadBrowseMode = "list";
           updateWorkloadView(true);
+          break;
+        case "toggle-exited-workloads":
+          toggleExitedWorkloads(target);
           break;
         case "show-workload-overview":
           state.filters.search = "";

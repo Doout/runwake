@@ -75,7 +75,7 @@
   .workload-table { display: block; }
   .workload-table thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .workload-table tbody { display: block; }
-  .workload-table tbody tr:not(.workload-virtual-spacer) {
+  .workload-table tr.clickable {
     width: 100%; height: 108px; padding: 4px 9px 7px 0; border-bottom: 1px solid var(--border-soft);
     display: grid; grid-template-columns: 38px minmax(0, 1fr) max-content max-content; grid-template-rows: 59px 37px;
     column-gap: 6px; align-items: center;
@@ -95,6 +95,8 @@
   .workload-row-actions { gap: 0; }
   .workload-select-control input { width: 19px; height: 19px; }
   .workload-virtual-spacer, .workload-virtual-spacer td { display: block; width: 100%; }
+  .workload-exited-header:has([aria-expanded="true"]) { top: 0; }
+  .workload-exited-header tr, .workload-exited-header td { display: block; }
   .saved-view-strip { align-items: flex-start; flex-wrap: wrap; }
   .saved-view-strip > div { order: 3; width: 100%; }
 

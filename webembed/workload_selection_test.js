@@ -68,12 +68,15 @@ async function checkLifecycleOrder() {
     return Array.from(state.workloadViewItems, workload => workload.name).join("");
   };
 
-  assert.equal(showFiltered(), "cfjbdgiaehk");
+  assert.equal(showFiltered(), "cfjbdgihk");
+  assert.equal(state.workloadExitedItems.map(workload => workload.name).join(""), "ae");
   assert.equal(state.workloads.map(workload => workload.name).join(""), "abcdefghijk");
   state.filters.status = "warn";
   assert.equal(showFiltered(), "cbi");
   state.filters.status = "";
   state.filters.connection = ["one"];
+  assert.equal(showFiltered(), "cfbdg");
+  state.workloadExitedOpen = true;
   assert.equal(showFiltered(), "cfbdgae");
   select("f", true);
   select("a", true, true);
@@ -86,8 +89,56 @@ async function checkLifecycleOrder() {
   state.filters.connection = [];
 }
 
+function checkExitedDisclosure() {
+  const running = { ...item("running"), state: "running", docker: { state: "running" } };
+  const exited = { ...item("exited"), state: "exited", docker: { state: "exited", exit_code: 0 } };
+  const dead = { ...item("dead"), state: "dead", docker: { state: "dead" } };
+  const pod = { connection_id: "cluster", name: "completed-pod", platform: "kubernetes", kind: "Pod", state: "Succeeded" };
+  state.filters = { search: "", connection: [], namespace: [], status: "" };
+  state.workloadExitedScope = "";
+  state.selectedWorkloads.clear();
+  const refresh = () => context.setWorkloadViewItems([running, exited, dead, pod]);
+  const names = items => Array.from(items, workload => workload.name);
+  refresh();
+  assert.equal(state.workloadExitedOpen, false);
+  assert.deepEqual(names(state.workloadViewItems), ["running", "completed-pod"]);
+  assert.deepEqual(names(state.workloadExitedItems), ["exited", "dead"]);
+  assert.equal(state.workloadMainCount, 2);
+
+  state.workloadExitedOpen = true;
+  refresh();
+  assert.deepEqual(names(state.workloadViewItems), ["running", "completed-pod", "exited", "dead"]);
+  state.selectedWorkloads.add(context.metricKey(exited));
+  state.workloadSelectionAnchor = context.metricKey(exited);
+  state.workloadExitedOpen = false;
+  refresh();
+  assert.equal(state.workloadSelectionAnchor, "", "a hidden row cannot anchor a visible range");
+  assert.equal(state.selectedWorkloads.has(context.metricKey(exited)), true, "collapsing preserves selection");
+  refresh();
+  assert.equal(state.workloadExitedOpen, false, "refresh preserves the manual choice");
+
+  state.filters.search = "exited";
+  refresh();
+  assert.equal(state.workloadExitedOpen, true, "search reveals matching exited workloads");
+  state.workloadExitedOpen = false;
+  refresh();
+  assert.equal(state.workloadExitedOpen, false, "refresh preserves a manual collapse during search");
+  state.filters.search = "";
+  state.filters.status = "bad";
+  refresh();
+  assert.equal(state.workloadExitedOpen, true, "failed filter reveals exited workloads");
+  state.filters.status = "other";
+  refresh();
+  assert.equal(state.workloadExitedOpen, true, "other filter reveals exited workloads");
+  state.filters.status = "";
+  refresh();
+  assert.equal(state.workloadExitedOpen, false, "returning to the default scope collapses the group");
+  state.selectedWorkloads.clear();
+}
+
 async function run() {
   await checkLifecycleOrder();
+  checkExitedDisclosure();
   show("abcde");
   select("e", true);
   select("a", true);
