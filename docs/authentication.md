@@ -10,6 +10,7 @@ password hash in the data directory and has no default credentials.
 Use a username with 1 to 64 characters. Start with a letter or number and
 use only ASCII letters, numbers, periods, underscores, hyphens, or `@`.
 Use a password with at least 12 characters and at most 72 UTF-8 bytes.
+Include at least one non-whitespace character.
 
 For interactive setup, keep the service reachable only by the intended
 administrator until the account is created. With no administrator and no
@@ -29,26 +30,61 @@ RUNWAKE_ADMIN_PASSWORD_FILE=/run/secrets/runwake/admin-password \
 runwake serve --listen 0.0.0.0:8080 --data-dir /data
 ```
 
-Runwake creates the account before it starts accepting requests. An incomplete
-pair, both password sources, or invalid credentials stop startup. Omit all
-three variables to use interactive setup. After the account exists, Runwake
-skips the bootstrap variables on every restart. You can remove the
-bootstrap values and secret mount after verifying sign-in. Keep the data
-directory on persistent storage and configure HTTPS for remote access.
+Runwake creates the account before it starts accepting requests when a
+username and password are available. If either is missing, empty, or only
+whitespace, open Runwake to create the account in the setup screen. A
+whitespace-only password file also opens the setup screen. Runwake reads the
+password file only when a username is supplied.
+
+With a username supplied, startup fails if both password sources are set to
+nonblank values or the selected password file cannot be read. Invalid
+credentials in a complete pair also stop startup. Passwords that contain a
+non-whitespace character retain their leading and trailing whitespace, apart
+from the single final line ending removed from a password file.
+
+After the account exists, Runwake skips the bootstrap variables on every
+restart. You can remove the bootstrap values and secret mount after verifying
+sign-in. Keep the data directory on persistent storage and configure HTTPS for
+remote access.
 
 Docker Compose accepts the bootstrap variables from the invoking environment.
 Supply credentials before starting Compose on a shared host because the example
 publishes Runwake's port. For file-based provisioning, mount the secret with a
 Compose override or a `docker run` volume. Set `RUNWAKE_ADMIN_PASSWORD_FILE`
 to the path inside the container and leave `RUNWAKE_ADMIN_PASSWORD` unset.
+If Compose reports a permission error under `/data` when using an existing
+volume, ensure the volume is writable by the Compose container user. The
+image supplies its data directory permissions when Docker initializes an
+empty volume.
 
-The Kubernetes example reads the username and
-encryption key from the `runwake-server` Secret and mounts its
-`admin-password` key as a file. Before applying the manifest, create the
-`runwake-system` namespace and populate that Secret from your deployment
-secret store. The required keys are `admin-username`, `admin-password`, and
-`secret-key`. The optional `auth-token` key configures bearer access.
-[Kubernetes deployment manifest](../deploy/runwake-server.yaml)
+### Kubernetes deployment
+
+Set the image in the [Kubernetes deployment manifest](../deploy/runwake-server.yaml)
+to your Runwake build. The image runs as UID and GID `10001`. Ensure the
+`runwake-data` persistent volume is writable by that user. Before deploying,
+create the `runwake-system` namespace and populate the `runwake-server`
+Secret with its required `secret-key` from your deployment secret store.
+Keep the existing encryption key when upgrading. The optional `auth-token`
+key configures legacy token migration and bearer API access.
+
+For interactive setup, omit the administrator keys and use port forwarding
+to reach the setup screen.
+
+```sh
+kubectl -n runwake-system port-forward service/runwake 8080:8080
+```
+
+Open http://localhost:8080 to create the account. Keep the service private
+until setup is complete.
+
+For unattended setup, add `admin-username` and `admin-password` to the
+Secret before deploying Runwake. The manifest reads these optional keys
+into the bootstrap environment.
+
+For file-based provisioning, mount only the Secret's `admin-password` key
+read-only in the container. Replace `RUNWAKE_ADMIN_PASSWORD` with
+`RUNWAKE_ADMIN_PASSWORD_FILE` pointing to that file, which must be readable
+by the container user.
 
 ### Migrate an access-token installation
 

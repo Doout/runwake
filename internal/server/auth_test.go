@@ -71,6 +71,7 @@ func TestAdminSessionLifecycle(t *testing.T) {
 	check(403, "POST", "auth/setup", testCredentials, nil, map[string]string{"Origin": "https://example.com"})
 	check(403, "POST", "auth/setup", testCredentials, nil, map[string]string{"Sec-Fetch-Site": "same-site"})
 	check(400, "POST", "auth/setup", `{"username":"admin","password":"short"}`, nil, nil)
+	check(400, "POST", "auth/setup", `{"username":"admin","password":"            "}`, nil, nil)
 	res := check(204, "POST", "auth/setup", testCredentials, nil, map[string]string{"Origin": "https://example.com", "X-Forwarded-Proto": "https"})
 	cookie := res.Result().Cookies()[0]
 	if !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.MaxAge <= 0 {

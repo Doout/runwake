@@ -20,8 +20,9 @@ import (
 func TestStartBootstrapsAdminFromFileOnce(t *testing.T) {
 	clearBootstrapEnv(t)
 	t.Setenv("RUNWAKE_ADMIN_USERNAME", "operator")
+	t.Setenv("RUNWAKE_ADMIN_PASSWORD", " \t")
 	t.Setenv("RUNWAKE_ADMIN_PASSWORD_FILE", filepath.Join(t.TempDir(), "password"))
-	const password = "test-admin-password"
+	const password = " test-admin-password "
 	if err := os.WriteFile(os.Getenv("RUNWAKE_ADMIN_PASSWORD_FILE"), []byte(password+"\r\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -51,25 +52,123 @@ func TestStartBootstrapsAdminFromFileOnce(t *testing.T) {
 	if ok, err := admin.Authenticate("operator", password); err != nil || !ok {
 		t.Fatalf("initial admin did not persist: authenticated=%t, err=%v", ok, err)
 	}
+	if ok, err := admin.Authenticate("operator", strings.TrimSpace(password)); err != nil || ok {
+		t.Fatalf("trimmed password was accepted: authenticated=%t, err=%v", ok, err)
+	}
 	if ok, err := admin.Authenticate("other-operator", "different-test-password"); err != nil || ok {
 		t.Fatalf("restart changed the admin: authenticated=%t, err=%v", ok, err)
 	}
 }
 
-func TestStartRejectsInvalidAdminBootstrap(t *testing.T) {
-	const password = "test-admin-password"
+func TestBootstrapAdminIgnoresBlankPasswordFilePath(t *testing.T) {
+	clearBootstrapEnv(t)
+	const password = " test-admin-password "
+	t.Setenv("RUNWAKE_ADMIN_USERNAME", "operator")
+	t.Setenv("RUNWAKE_ADMIN_PASSWORD", password)
+	t.Setenv("RUNWAKE_ADMIN_PASSWORD_FILE", " \t")
+	admin, err := store.OpenAdminStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bootstrapAdmin(admin); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := admin.Authenticate("operator", password); err != nil || !ok {
+		t.Fatalf("exact password was rejected: authenticated=%t, err=%v", ok, err)
+	}
+	if ok, err := admin.Authenticate("operator", strings.TrimSpace(password)); err != nil || ok {
+		t.Fatalf("trimmed password was accepted: authenticated=%t, err=%v", ok, err)
+	}
+}
+
+func TestStartOffersInteractiveAdminSetupWithIncompleteBootstrap(t *testing.T) {
+	const (
+		usernameEnv = "RUNWAKE_ADMIN_USERNAME"
+		passwordEnv = "RUNWAKE_ADMIN_PASSWORD"
+		fileEnv     = "RUNWAKE_ADMIN_PASSWORD_FILE"
+		token       = "test-api-token"
+	)
+	secretPath := filepath.Join(t.TempDir(), "password")
+	if err := os.WriteFile(secretPath, []byte("\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missingPath := filepath.Join(t.TempDir(), "missing")
 	cases := map[string]map[string]string{
-		"missing username": {"RUNWAKE_ADMIN_PASSWORD": password},
-		"missing password": {"RUNWAKE_ADMIN_USERNAME": "operator"},
-		"invalid username": {"RUNWAKE_ADMIN_USERNAME": "", "RUNWAKE_ADMIN_PASSWORD": password},
-		"invalid password": {"RUNWAKE_ADMIN_USERNAME": "operator", "RUNWAKE_ADMIN_PASSWORD": "too-short"},
-		"unreadable file":  {"RUNWAKE_ADMIN_USERNAME": "operator", "RUNWAKE_ADMIN_PASSWORD_FILE": ""},
-		"ambiguous source": {"RUNWAKE_ADMIN_USERNAME": "operator", "RUNWAKE_ADMIN_PASSWORD": password, "RUNWAKE_ADMIN_PASSWORD_FILE": ""},
+		"unset":                   {},
+		"username only":           {usernameEnv: "operator"},
+		"password only":           {passwordEnv: "test-admin-password"},
+		"empty username":          {usernameEnv: "", passwordEnv: "test-admin-password"},
+		"blank username":          {usernameEnv: " \t", passwordEnv: "test-admin-password", fileEnv: missingPath},
+		"no username with file":   {fileEnv: missingPath},
+		"empty password":          {usernameEnv: "operator", passwordEnv: ""},
+		"blank password":          {usernameEnv: "operator", passwordEnv: strings.Repeat(" ", 12)},
+		"empty password filepath": {usernameEnv: "operator", fileEnv: ""},
+		"newline-only secret":     {usernameEnv: "operator", fileEnv: secretPath},
 	}
 	for name, variables := range cases {
 		t.Run(name, func(t *testing.T) {
 			clearBootstrapEnv(t)
 			for key, value := range variables {
+				t.Setenv(key, value)
+			}
+			running, err := Start(context.Background(), ServerConfig{
+				Listen:    "127.0.0.1:0",
+				DataDir:   t.TempDir(),
+				AuthToken: token,
+				Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				if shutdownErr := running.Shutdown(ctx); shutdownErr != nil {
+					t.Error(shutdownErr)
+				}
+			})
+			requestCtx, cancelRequest := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancelRequest()
+			request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, running.URL+"/api/v1/auth/status", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = response.Body.Close() }()
+			var status struct {
+				SetupRequired      bool `json:"setup_required"`
+				SetupTokenRequired bool `json:"setup_token_required"`
+				Authenticated      bool `json:"authenticated"`
+			}
+			if err := json.NewDecoder(response.Body).Decode(&status); err != nil {
+				t.Fatal(err)
+			}
+			if response.StatusCode != http.StatusOK || !status.SetupRequired || !status.SetupTokenRequired || status.Authenticated {
+				t.Fatalf("unexpected auth status: code=%d, status=%+v", response.StatusCode, status)
+			}
+		})
+	}
+}
+
+func TestStartRejectsInvalidAdminBootstrap(t *testing.T) {
+	const password = "test-admin-password"
+	missingPath := filepath.Join(t.TempDir(), "missing")
+	cases := map[string]struct {
+		variables map[string]string
+		errorText string
+	}{
+		"invalid username": {map[string]string{"RUNWAKE_ADMIN_USERNAME": " operator", "RUNWAKE_ADMIN_PASSWORD": password}, "username must be"},
+		"invalid password": {map[string]string{"RUNWAKE_ADMIN_USERNAME": "operator", "RUNWAKE_ADMIN_PASSWORD": "too-short"}, "password must be"},
+		"unreadable file":  {map[string]string{"RUNWAKE_ADMIN_USERNAME": "operator", "RUNWAKE_ADMIN_PASSWORD_FILE": missingPath}, "could not open RUNWAKE_ADMIN_PASSWORD_FILE"},
+		"ambiguous source": {map[string]string{"RUNWAKE_ADMIN_USERNAME": "operator", "RUNWAKE_ADMIN_PASSWORD": password, "RUNWAKE_ADMIN_PASSWORD_FILE": missingPath}, "accepts only one of"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			clearBootstrapEnv(t)
+			for key, value := range tc.variables {
 				t.Setenv(key, value)
 			}
 			config := ServerConfig{Listen: "127.0.0.1:0", DataDir: t.TempDir()}
@@ -80,8 +179,11 @@ func TestStartRejectsInvalidAdminBootstrap(t *testing.T) {
 				_ = running.Shutdown(ctx)
 				t.Fatal("startup exposed a server with invalid bootstrap settings")
 			}
-			if err == nil || strings.Contains(err.Error(), password) || strings.Contains(err.Error(), "too-short") {
-				t.Fatal("expected startup to fail without exposing the password")
+			if err == nil || !strings.Contains(err.Error(), tc.errorText) {
+				t.Fatalf("expected startup error containing %q, got %v", tc.errorText, err)
+			}
+			if strings.Contains(err.Error(), password) || strings.Contains(err.Error(), "too-short") {
+				t.Fatal("startup error exposed a password")
 			}
 		})
 	}

@@ -38,6 +38,9 @@ runwake serve \
 ```
 
 Use a password from your deployment secret store and serve Runwake over HTTPS.
+If either the initial username or password is missing or blank, open Runwake
+to choose both in the setup screen. Keep the service private until you
+create the account.
 [Administrator setup, CI/CD, and token migration](docs/authentication.md)
 
 Or start the latest container image:

@@ -16,20 +16,23 @@ func bootstrapAdmin(admin *store.AdminStore) error {
 		return err
 	}
 
-	username, hasUsername := os.LookupEnv("RUNWAKE_ADMIN_USERNAME")
-	password, hasPassword := os.LookupEnv("RUNWAKE_ADMIN_PASSWORD")
-	passwordFile, hasPasswordFile := os.LookupEnv("RUNWAKE_ADMIN_PASSWORD_FILE")
-	if !hasUsername && !hasPassword && !hasPasswordFile {
+	username := os.Getenv("RUNWAKE_ADMIN_USERNAME")
+	if strings.TrimSpace(username) == "" {
 		return nil
 	}
-	if !hasUsername || hasPassword == hasPasswordFile {
-		return errors.New("initial admin requires RUNWAKE_ADMIN_USERNAME and exactly one of RUNWAKE_ADMIN_PASSWORD or RUNWAKE_ADMIN_PASSWORD_FILE")
-	}
-	if hasPasswordFile {
+	password := os.Getenv("RUNWAKE_ADMIN_PASSWORD")
+	passwordFile := os.Getenv("RUNWAKE_ADMIN_PASSWORD_FILE")
+	if strings.TrimSpace(passwordFile) != "" {
+		if strings.TrimSpace(password) != "" {
+			return errors.New("initial admin accepts only one of RUNWAKE_ADMIN_PASSWORD or RUNWAKE_ADMIN_PASSWORD_FILE")
+		}
 		password, err = readAdminPasswordFile(passwordFile)
 		if err != nil {
 			return err
 		}
+	}
+	if strings.TrimSpace(password) == "" {
+		return nil
 	}
 	if err := admin.Create(username, password); err != nil && !errors.Is(err, store.ErrAdminExists) {
 		return fmt.Errorf("provision initial admin: %w", err)

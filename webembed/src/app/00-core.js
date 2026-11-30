@@ -418,17 +418,24 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     app.innerHTML = `<form class="login-card" id="login-form">
       <div class="brand"><img class="brand-mark" src="/icon.svg" alt=""><span>Runwake</span></div>
       <h1>${setup ? "Create administrator" : "Sign in"}</h1>
-      <p>${setup ? "Create the administrator account for this Runwake server." : "Sign in to your Runwake server."}</p>
+      <p>${setup ? "Choose a new username and password for this Runwake server. Use them to sign in later." : "Sign in to your Runwake server."}</p>
       <div class="login-fields">
-        <label>Username<input class="field" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
-        <label>Password<input class="field" name="password" type="password" autocomplete="${setup ? "new-password" : "current-password"}" required ${setup ? 'aria-describedby="password-help"' : ""}></label>
-        ${setup ? '<div class="login-hint" id="password-help">At least 12 characters, up to 72 UTF-8 bytes.</div>' : ""}
-        ${setup && status.setup_token_required ? '<label>Existing access token<input class="field" name="token" type="password" autocomplete="off" required aria-describedby="token-help"></label><div class="login-hint" id="token-help">Required once to upgrade this server and create its administrator account.</div>' : ""}
+        <label>${setup ? "New username" : "Username"}<input class="field" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
+        <label>${setup ? "New password" : "Password"}<input class="field" name="password" type="password" autocomplete="${setup ? "new-password" : "current-password"}" required ${setup ? 'aria-describedby="password-help"' : ""}></label>
+        ${setup ? '<div class="login-hint" id="password-help">At least 12 characters, up to 72 UTF-8 bytes, including a non-whitespace character.</div>' : ""}
+        ${setup && status.setup_token_required ? '<div class="login-upgrade"><label>Existing access token<input class="field" name="token" type="password" autocomplete="off" required aria-describedby="token-help"></label><div class="login-hint" id="token-help">Enter the existing server access token to authorize this upgrade. It is separate from your new password.</div></div>' : ""}
       </div>
       <div class="login-error" id="login-error" role="alert" tabindex="-1" hidden></div>
       <button class="btn primary full-width" type="submit">${setup ? "Create administrator" : "Sign in"}</button>
     </form>`;
-    document.getElementById("login-form").addEventListener("submit", async (event) => {
+    const loginForm = document.getElementById("login-form");
+    loginForm.addEventListener("input", (event) => {
+      if (!event.target.hasAttribute("aria-invalid")) return;
+      event.target.removeAttribute("aria-invalid");
+      event.target.removeAttribute("aria-errormessage");
+      loginForm.querySelector("#login-error").hidden = true;
+    });
+    loginForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       const form = event.currentTarget;
       const button = form.querySelector("button");
@@ -437,13 +444,30 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       const username = String(fields.get("username") || "");
       const password = String(fields.get("password") || "");
       const errorNode = form.querySelector("#login-error");
-      const fail = message => { errorNode.textContent = message; errorNode.hidden = false; errorNode.focus(); };
+      const fail = (message, fieldName) => {
+        errorNode.textContent = message;
+        errorNode.hidden = false;
+        const field = fieldName && form.elements.namedItem(fieldName);
+        if (field) {
+          field.setAttribute("aria-invalid", "true");
+          field.setAttribute("aria-errormessage", "login-error");
+          field.focus();
+        } else errorNode.focus();
+      };
+      form.querySelectorAll("[aria-invalid]").forEach(field => {
+        field.removeAttribute("aria-invalid");
+        field.removeAttribute("aria-errormessage");
+      });
       if (setup && !/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$/.test(username)) {
-        fail("Use 1–64 letters, numbers, dots, underscores, @ or hyphens; start with a letter or number.");
+        fail("Use 1–64 letters, numbers, dots, underscores, @ or hyphens; start with a letter or number.", "username");
         return;
       }
       if (setup && (Array.from(password).length < 12 || new TextEncoder().encode(password).length > 72)) {
-        fail("Choose a password of at least 12 characters and at most 72 UTF-8 bytes.");
+        fail("Choose a password of at least 12 characters and at most 72 UTF-8 bytes.", "password");
+        return;
+      }
+      if (setup && /^\p{White_Space}*$/u.test(password)) {
+        fail("Include at least one non-whitespace character in your password.", "password");
         return;
       }
       errorNode.hidden = true;
@@ -457,7 +481,11 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
             await refreshAuth();
             return;
           }
-          if (response.status === 401) throw new Error(setup ? "The access token was not accepted. Check it and try again." : "Username or password was not accepted. Try again.");
+          if (response.status === 401 && setup) {
+            fail("The access token was not accepted. Check it and try again.", "token");
+            return;
+          }
+          if (response.status === 401) throw new Error("Username or password was not accepted. Try again.");
           throw new Error("Could not complete the request. Check your details and try again.");
         }
         state.meta = null;

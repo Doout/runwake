@@ -43,8 +43,13 @@ spec:
                 secretKeyRef:
                   name: runwake-server
                   key: admin-username
-            - name: RUNWAKE_ADMIN_PASSWORD_FILE
-              value: /run/secrets/runwake/admin-password
+                  optional: true
+            - name: RUNWAKE_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: runwake-server
+                  key: admin-password
+                  optional: true
             - name: RUNWAKE_AUTH_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -64,9 +69,6 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
-            - name: admin-bootstrap
-              mountPath: /run/secrets/runwake
-              readOnly: true
           resources:
             requests:
               cpu: 25m
@@ -96,12 +98,6 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
-        - name: admin-bootstrap
-          secret:
-            secretName: runwake-server
-            items:
-              - key: admin-password
-                path: admin-password
 ---
 apiVersion: v1
 kind: Service

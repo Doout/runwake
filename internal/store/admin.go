@@ -118,6 +118,9 @@ func (s *AdminStore) Create(username, password string) error {
 	if !validAdminPassword(password) {
 		return fmt.Errorf("%w: password must be valid UTF-8 with at least 12 characters and at most 72 bytes", ErrInvalidAdminCredentials)
 	}
+	if strings.TrimSpace(password) == "" {
+		return fmt.Errorf("%w: password must contain a non-whitespace character", ErrInvalidAdminCredentials)
+	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return err

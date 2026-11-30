@@ -68,6 +68,7 @@ func TestAdministratorValidation(t *testing.T) {
 		{strings.Repeat("A", 65), "test password"}, {"admin", "12345678901"},
 		{"admin", strings.Repeat("ñ", 11)}, {"admin", strings.Repeat("😀", 19)},
 		{"admin", strings.Repeat("X", 11) + "\xff"},
+		{"admin", strings.Repeat("\u00a0", 12)},
 	} {
 		if err := s.Create(tc[0], tc[1]); !errors.Is(err, ErrInvalidAdminCredentials) {
 			t.Fatalf("expected credential validation error, got %v", err)

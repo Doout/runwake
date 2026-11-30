@@ -14,11 +14,13 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
     -o /out/runwake ./cmd/runwake
 
 FROM ${ALPINE_IMAGE} AS runtime-base
+# Fresh volumes must be writable by the image user and Compose's capability-dropped root.
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S -g 10001 runwake \
     && adduser -S -D -H -u 10001 -G runwake runwake \
     && mkdir -p /data \
-    && chown -R runwake:runwake /data
+    && chown runwake:root /data \
+    && chmod 0770 /data
 COPY --from=build /out/runwake /usr/local/bin/runwake
 EXPOSE 8080
 VOLUME ["/data"]
