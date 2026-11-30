@@ -120,6 +120,63 @@ func TestScheduledUpdateHistorySurvivesRestartAndTracksTarget(t *testing.T) {
 	}
 }
 
+func TestScheduledUpdateHistoryTriggers(t *testing.T) {
+	state, connection := newHistoryTestStore(t)
+	legacy := `[{"id":"legacy","started_at":"2020-01-01T00:00:00Z","connection_id":"first","container_id":"legacy-container","reference":"example/web:old","outcome":"updated"}]`
+	if err := os.WriteFile(filepath.Join(state.Dir(), scheduledUpdateHistoryFile), []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	page, err := state.ScheduledUpdateHistory(ScheduledUpdateHistoryQuery{})
+	if err != nil || len(page.Attempts) != 1 || page.Attempts[0].Trigger != UpdateTriggerAutomatic {
+		t.Fatalf("legacy history: %+v, %v", page, err)
+	}
+	if entry, _, getErr := state.GetScheduledUpdateAttempt("legacy"); getErr != nil || entry.Trigger != UpdateTriggerAutomatic {
+		t.Fatalf("legacy attempt: %+v, %v", entry, getErr)
+	}
+
+	manual := ScheduledUpdateAttempt{
+		ContainerID: "manual-container", Trigger: UpdateTriggerManual,
+		Reference: "example/web:old", AttemptedReference: "example/web:selected",
+	}
+	invalid := manual
+	invalid.Trigger = "unsupported"
+	if id, startErr := state.StartScheduledUpdateAttempt(connection, invalid); startErr == nil || id != "" {
+		t.Fatalf("invalid trigger was accepted: %q, %v", id, startErr)
+	}
+	manualID, err := state.StartScheduledUpdateAttempt(connection, manual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finishErr := state.FinishScheduledUpdateAttempt(manualID, ScheduledUpdateCompletion{Outcome: ScheduledUpdateUpdated}); finishErr != nil {
+		t.Fatal(finishErr)
+	}
+	automaticID, err := state.StartScheduledUpdateAttempt(connection, ScheduledUpdateAttempt{ContainerID: "automatic-container"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(state.Dir(), model.DefaultSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err = reopened.ScheduledUpdateHistory(ScheduledUpdateHistoryQuery{})
+	if err != nil || len(page.Attempts) != 3 {
+		t.Fatalf("mixed history after reopen: %+v, %v", page, err)
+	}
+	expectedTriggers := map[string]UpdateTrigger{
+		"legacy": UpdateTriggerAutomatic, automaticID: UpdateTriggerAutomatic, manualID: UpdateTriggerManual,
+	}
+	for _, entry := range page.Attempts {
+		if entry.Trigger != expectedTriggers[entry.ID] {
+			t.Errorf("attempt %s has trigger %q, want %q", entry.ID, entry.Trigger, expectedTriggers[entry.ID])
+		}
+	}
+	entry, _, err := reopened.GetScheduledUpdateAttempt(manualID)
+	if err != nil || entry.Trigger != UpdateTriggerManual || entry.Reference != manual.Reference || entry.AttemptedReference != manual.AttemptedReference {
+		t.Fatalf("manual attempt after reopen: %+v, %v", entry, err)
+	}
+}
+
 func TestScheduledUpdateHistoryConcurrentAttemptsAndFailedFinish(t *testing.T) {
 	state, first := newHistoryTestStore(t)
 	second := first

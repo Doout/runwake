@@ -34,6 +34,13 @@ const (
 	ScheduledUpdateInterrupted ScheduledUpdateOutcome = "interrupted"
 )
 
+type UpdateTrigger string
+
+const (
+	UpdateTriggerAutomatic UpdateTrigger = "automatic"
+	UpdateTriggerManual    UpdateTrigger = "manual"
+)
+
 var (
 	ErrScheduledUpdatePending      = errors.New("a scheduled update attempt is already outstanding for this container")
 	ErrScheduledUpdateHistoryQuery = errors.New("invalid scheduled update history query")
@@ -42,18 +49,20 @@ var (
 // ScheduledUpdateAttempt holds the target and image identities captured before
 // replacement. The store assigns the attempt ID, timestamp and connection.
 type ScheduledUpdateAttempt struct {
-	ID                  string    `json:"id"`
-	StartedAt           time.Time `json:"started_at"`
-	ConnectionID        string    `json:"connection_id"`
-	ConnectionName      string    `json:"connection_name"`
-	WorkloadName        string    `json:"workload_name,omitempty"`
-	ContainerID         string    `json:"container_id"`
-	ComposeProject      string    `json:"compose_project,omitempty"`
-	Reference           string    `json:"reference"`
-	PreviousDigest      string    `json:"previous_digest"`
-	PreviousDigestType  string    `json:"previous_digest_type"`
-	AttemptedDigest     string    `json:"attempted_digest"`
-	AttemptedDigestType string    `json:"attempted_digest_type"`
+	ID                  string        `json:"id"`
+	StartedAt           time.Time     `json:"started_at"`
+	ConnectionID        string        `json:"connection_id"`
+	ConnectionName      string        `json:"connection_name"`
+	WorkloadName        string        `json:"workload_name,omitempty"`
+	ContainerID         string        `json:"container_id"`
+	ComposeProject      string        `json:"compose_project,omitempty"`
+	Trigger             UpdateTrigger `json:"trigger"`
+	Reference           string        `json:"reference"`
+	AttemptedReference  string        `json:"attempted_reference,omitempty"`
+	PreviousDigest      string        `json:"previous_digest"`
+	PreviousDigestType  string        `json:"previous_digest_type"`
+	AttemptedDigest     string        `json:"attempted_digest"`
+	AttemptedDigestType string        `json:"attempted_digest_type"`
 }
 
 type ScheduledUpdateCompletion struct {
@@ -122,6 +131,14 @@ func (record scheduledUpdateHistoryRecord) view(current bool) ScheduledUpdateHis
 
 // StartScheduledUpdateAttempt journals the attempt before any replacement can run.
 func (s *Store) StartScheduledUpdateAttempt(c model.Connection, attempt ScheduledUpdateAttempt) (string, error) {
+	switch attempt.Trigger {
+	case "":
+		attempt.Trigger = UpdateTriggerAutomatic
+	case UpdateTriggerAutomatic, UpdateTriggerManual:
+	default:
+		return "", fmt.Errorf("invalid update trigger %q", attempt.Trigger)
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	current, ok := s.connections[c.ID]
@@ -332,6 +349,9 @@ func (journal *scheduledUpdateJournal) load(dir string) error {
 		return fmt.Errorf("decode scheduled update history: %w", err)
 	}
 	for i := range records {
+		if records[i].Trigger == "" {
+			records[i].Trigger = UpdateTriggerAutomatic
+		}
 		if records[i].Outcome == ScheduledUpdateRunning {
 			records[i].Outcome = ScheduledUpdateInterrupted
 			records[i].Detail = "Runwake restarted before the outcome was recorded."
