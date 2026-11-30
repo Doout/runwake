@@ -79,6 +79,7 @@ check: format-check test vet lint
 	node webembed/workload_image_checks_test.js
 	node webembed/workload_image_updates_test.js
 	node webembed/workload_auto_updates_test.js
+	node webembed/container_route_links_test.js
 	node webembed/workload_overview_test.js
 	node webembed/docker_resources_test.js
 
