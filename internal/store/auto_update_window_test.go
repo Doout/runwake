@@ -1,8 +1,9 @@
 package store
 
 import (
-	"github.com/Doout/runwake/internal/model"
 	"testing"
+
+	"github.com/Doout/runwake/internal/model"
 )
 
 func TestWindowAndEnrollmentsPersistTogether(t *testing.T) {
@@ -25,15 +26,15 @@ func TestWindowAndEnrollmentsPersistTogether(t *testing.T) {
 	if err != nil || got == nil || *got != *w {
 		t.Fatalf("window: %+v, %v", got, err)
 	}
-	if _, err := reopened.AutoUpdateEnrollments(c, func(m map[string]AutoUpdateEnrollment) error { delete(m, "one"); return nil }); err != nil {
-		t.Fatal(err)
+	if _, editErr := reopened.AutoUpdateEnrollments(c, func(m map[string]AutoUpdateEnrollment) error { delete(m, "one"); return nil }); editErr != nil {
+		t.Fatal(editErr)
 	}
 	got, err = reopened.AutoUpdateWindow(c)
 	if err != nil || got == nil || *got != *w {
 		t.Fatalf("enrollment removal lost window: %+v, %v", got, err)
 	}
-	if err := reopened.SetAutoUpdateWindow(c, nil); err != nil {
-		t.Fatal(err)
+	if clearErr := reopened.SetAutoUpdateWindow(c, nil); clearErr != nil {
+		t.Fatal(clearErr)
 	}
 	got, err = reopened.AutoUpdateWindow(c)
 	if err != nil || got != nil {

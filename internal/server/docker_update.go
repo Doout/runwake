@@ -18,7 +18,9 @@ import (
 	"github.com/Doout/runwake/internal/store"
 )
 
-var errAutoUpdateWindowClosed = errors.New("Maintenance window closed before replacement. The original container was left running.")
+var errAutoUpdateWindowClosed = errors.New("maintenance window closed before replacement")
+
+const windowDeferredDetail = "The maintenance window closed before replacement. The original container was left running."
 
 var imageIDDigest = regexp.MustCompile("^sha256:[0-9a-f]{64}$")
 
@@ -238,20 +240,21 @@ func (s *Server) replaceDockerImage(ctx context.Context, conn model.Connection, 
 		}
 		target.BeforeStop = func() error {
 			if ctx.Err() != nil {
-				return errors.New("Automatic update canceled before replacement.")
+				return errors.New("automatic update canceled before replacement")
 			}
-			policy, err := s.state.AutoUpdateWindow(conn)
-			if err != nil {
-				return errors.New("Could not verify the automatic update window.")
+			policy, windowErr := s.state.AutoUpdateWindow(conn)
+			if windowErr != nil {
+				return errors.New("could not verify the automatic update window")
 			}
 			if policy != nil && !policy.Allows(s.updateNow()) {
 				return errAutoUpdateWindowClosed
 			}
 			return nil
 		}
-		if err := target.BeforeStop(); err != nil {
-			failure := &updateFailure{status: http.StatusConflict, message: err.Error()}
-			if errors.Is(err, errAutoUpdateWindowClosed) {
+		if gateErr := target.BeforeStop(); gateErr != nil {
+			failure := &updateFailure{status: http.StatusConflict, message: gateErr.Error()}
+			if errors.Is(gateErr, errAutoUpdateWindowClosed) {
+				failure.historyDetail = windowDeferredDetail
 				failure.historyOutcome = store.ScheduledUpdateDeferred
 			}
 			return imageUpdateResponse{}, failure
@@ -291,7 +294,7 @@ func (s *Server) replaceDockerImage(ctx context.Context, conn model.Connection, 
 				failure.historyDetail = "Docker could not confirm recovery. Inspect the original and staging containers."
 			}
 		} else if errors.Is(err, errAutoUpdateWindowClosed) {
-			failure.historyDetail = errAutoUpdateWindowClosed.Error()
+			failure.historyDetail = windowDeferredDetail
 			failure.historyOutcome = store.ScheduledUpdateDeferred
 		} else if errors.Is(err, dockerapi.ErrImageUpdateStale) {
 			failure.historyDetail = "The container or candidate image changed during staging."

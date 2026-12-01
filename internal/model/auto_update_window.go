@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"time"
-	_ "time/tzdata"
+	_ "time/tzdata" // Keep IANA time zones available in minimal deployments.
 )
 
 // AutoUpdateWindow restricts automatic replacements to a daily local-time interval.

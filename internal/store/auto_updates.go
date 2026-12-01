@@ -85,8 +85,8 @@ func (s *Store) SetAutoUpdateWindow(connection model.Connection, window *model.A
 		if err := window.Validate(); err != nil {
 			return err
 		}
-		copy := *window
-		window = &copy
+		windowCopy := *window
+		window = &windowCopy
 	}
 	return s.editAutoUpdatePolicy(connection, true, func(policy *autoUpdatePolicy) error {
 		policy.Window = window

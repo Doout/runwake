@@ -124,7 +124,7 @@ func TestWindowClosureDuringStagingIsDeferred(t *testing.T) {
 		t.Fatal(err)
 	}
 	finding := imageregistry.Result{Reference: engine.live.Reference, ObservedID: old, RegistryID: "sha256:" + strings.Repeat("2", 64)}
-	if err := s.applyScheduledImageUpdate(context.Background(), c, engine, id, finding); err != nil {
+	if err = s.applyScheduledImageUpdate(context.Background(), c, engine, id, finding); err != nil {
 		t.Fatal(err)
 	}
 	page, err := state.ScheduledUpdateHistory(store.ScheduledUpdateHistoryQuery{ConnectionID: c.ID})
