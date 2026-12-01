@@ -17,7 +17,7 @@ func TestSingleContainerImageUpdate(t *testing.T) {
 	id, replacement, peer := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
 	original, image, oldManifest, newManifest := "sha256:"+strings.Repeat("1", 64), "sha256:"+strings.Repeat("2", 64), "sha256:"+strings.Repeat("3", 64), "sha256:"+strings.Repeat("4", 64)
 	platform := imageregistry.Platform{OS: "linux", Architecture: "amd64"}
-	for _, scenario := range []string{"success", "unhealthy", "rollback removal failure", "unconfirmed restart", "rejected stop", "stop response lost", "rename responses lost", "moved tag", "dependent", "config drift", "cleanup failure", "stale evidence", "self"} {
+	for _, scenario := range []string{"success", "window closed during staging", "unhealthy", "rollback removal failure", "unconfirmed restart", "rejected stop", "stop response lost", "rename responses lost", "moved tag", "dependent", "config drift", "cleanup failure", "stale evidence", "self"} {
 		t.Run(scenario, func(t *testing.T) {
 			var operations []string
 			name, stage, oldRunning, newRunning := "app", "", true, false
@@ -146,6 +146,11 @@ func TestSingleContainerImageUpdate(t *testing.T) {
 				t.Fatal(err)
 			}
 			target := ImageUpdateTarget{Reference: "app:stable", ObservedID: original, ConfigID: image, ManifestID: newManifest, Platform: platform, Source: "registry"}
+			windowClosed := errors.New("window closed")
+			if scenario == "window closed during staging" {
+				target.Automatic = true
+				target.BeforeStop = func() error { return windowClosed }
+			}
 			if scenario == "stale evidence" {
 				target.ObservedID = image
 			}
@@ -159,6 +164,10 @@ func TestSingleContainerImageUpdate(t *testing.T) {
 				t.Fatalf("unexpected recovery classification: %+v", err)
 			}
 			switch scenario {
+			case "window closed during staging":
+				if !errors.Is(err, windowClosed) || !oldRunning || got != "" || ops != "pull, create, remove staged" {
+					t.Fatalf("expected original running and staging removed: %v %s", err, ops)
+				}
 			case "stop response lost":
 				if !oldRunning || strings.Contains(ops, "rename original") {
 					t.Fatal("expected verified restoration after lost stop response")

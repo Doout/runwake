@@ -28,6 +28,8 @@ type ImageUpdateTarget struct {
 	Reference, ObservedID, CandidateReference, ConfigID, ManifestID, Source string
 	Platform                                                                imageregistry.Platform
 	Automatic                                                               bool
+	// BeforeStop rechecks automatic scheduling after staging, before disrupting the original.
+	BeforeStop func() error `json:"-"`
 }
 
 type fields map[string]json.RawMessage
@@ -559,6 +561,11 @@ func (c *Client) updateContainerImage(ctx context.Context, id string, t ImageUpd
 	}
 	if err = c.checkDependents(ctx, live, t.Automatic); err != nil {
 		return "", err
+	}
+	if t.BeforeStop != nil {
+		if err = t.BeforeStop(); err != nil {
+			return "", err
+		}
 	}
 	stopAttempt = true
 	timeout := 10
