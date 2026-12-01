@@ -13,7 +13,9 @@ import (
 	"github.com/Doout/runwake/internal/store"
 )
 
-func (s *Server) applyScheduledImageUpdates(ctx context.Context, c model.Connection, results map[string]imageregistry.Result) {
+// On a window opening, firstRelease reserves the first replacement before its
+// occurrence is persisted. Other replacements take the usual per-container lock.
+func (s *Server) applyScheduledImageUpdates(ctx context.Context, c model.Connection, results map[string]imageregistry.Result, firstRelease func()) {
 	if ctx.Err() != nil || !directDocker(c) || !c.CanManageDocker() || len(results) == 0 {
 		return
 	}
@@ -67,10 +69,15 @@ func (s *Server) applyScheduledImageUpdates(ctx context.Context, c model.Connect
 		if window.Err() != nil {
 			return
 		}
-		release, acquired := s.tryDockerMutation(c, true)
-		if !acquired {
-			// A policy edit or another operation owns this endpoint.
-			continue
+		release := firstRelease
+		firstRelease = nil
+		if release == nil {
+			var acquired bool
+			release, acquired = s.tryDockerMutation(c, true)
+			if !acquired {
+				// A policy edit or another operation owns this endpoint.
+				continue
+			}
 		}
 		err := s.applyScheduledImageUpdate(window, c, engine, id, results[id])
 		release()
@@ -86,6 +93,13 @@ func (s *Server) applyScheduledImageUpdates(ctx context.Context, c model.Connect
 
 // Called with the endpoint mutation lock held through enrollment and history writes.
 func (s *Server) applyScheduledImageUpdate(ctx context.Context, c model.Connection, engine provider.DockerImageUpdater, id string, finding imageregistry.Result) error {
+	window, err := s.state.AutoUpdateWindow(c)
+	if err != nil {
+		return err
+	}
+	if window != nil && !window.Allows(s.updateNow()) {
+		return nil
+	}
 	enrollments, err := s.autoUpdateEnrollments(c)
 	if err != nil {
 		return err
@@ -129,6 +143,9 @@ func (s *Server) applyScheduledImageUpdate(ctx context.Context, c model.Connecti
 	policyStatus := "updated"
 	if failure != nil {
 		policyStatus = "failed"
+		if completion.Outcome == store.ScheduledUpdateDeferred {
+			policyStatus = "deferred"
+		}
 	}
 	policyErr := s.recordAutoUpdate(c, currentID, finding.Reference, policyStatus, completion.Detail)
 	s.logger.Info("automatic container update", "connection", c.ID, "container", id, "replacement", response.ContainerID, "status", completion.Outcome, "detail", completion.Detail)

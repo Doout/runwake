@@ -14,14 +14,15 @@ import (
 
 // A connection's hourly inventory is replaced atomically after each pass.
 type ImageCheckSchedule struct {
-	TargetFingerprint   string                          `json:"target_fingerprint"`
-	ConnectionCreatedAt time.Time                       `json:"connection_created_at"`
-	ConnectionUpdatedAt time.Time                       `json:"connection_updated_at"`
-	Enabled             bool                            `json:"enabled"`
-	LastCheckedAt       *time.Time                      `json:"last_checked_at,omitempty"`
-	NextCheckAt         *time.Time                      `json:"next_check_at,omitempty"`
-	Error               string                          `json:"error,omitempty"`
-	Results             map[string]imageregistry.Result `json:"results"`
+	LastWindowOccurrence string                          `json:"last_window_occurrence,omitempty"`
+	TargetFingerprint    string                          `json:"target_fingerprint"`
+	ConnectionCreatedAt  time.Time                       `json:"connection_created_at"`
+	ConnectionUpdatedAt  time.Time                       `json:"connection_updated_at"`
+	Enabled              bool                            `json:"enabled"`
+	LastCheckedAt        *time.Time                      `json:"last_checked_at,omitempty"`
+	NextCheckAt          *time.Time                      `json:"next_check_at,omitempty"`
+	Error                string                          `json:"error,omitempty"`
+	Results              map[string]imageregistry.Result `json:"results"`
 }
 
 func (s *Store) imageCheckSchedulePath(id string) string {

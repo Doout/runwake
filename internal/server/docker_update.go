@@ -18,6 +18,8 @@ import (
 	"github.com/Doout/runwake/internal/store"
 )
 
+var errAutoUpdateWindowClosed = errors.New("Maintenance window closed before replacement. The original container was left running.")
+
 var imageIDDigest = regexp.MustCompile("^sha256:[0-9a-f]{64}$")
 
 type imageUpdateResolver interface {
@@ -234,6 +236,26 @@ func (s *Server) replaceDockerImage(ctx context.Context, conn model.Connection, 
 		if readErr != nil || !enrolled {
 			return imageUpdateResponse{}, &updateFailure{status: http.StatusConflict, message: "Container enrollment could not be verified."}
 		}
+		target.BeforeStop = func() error {
+			if ctx.Err() != nil {
+				return errors.New("Automatic update canceled before replacement.")
+			}
+			policy, err := s.state.AutoUpdateWindow(conn)
+			if err != nil {
+				return errors.New("Could not verify the automatic update window.")
+			}
+			if policy != nil && !policy.Allows(s.updateNow()) {
+				return errAutoUpdateWindowClosed
+			}
+			return nil
+		}
+		if err := target.BeforeStop(); err != nil {
+			failure := &updateFailure{status: http.StatusConflict, message: err.Error()}
+			if errors.Is(err, errAutoUpdateWindowClosed) {
+				failure.historyOutcome = store.ScheduledUpdateDeferred
+			}
+			return imageUpdateResponse{}, failure
+		}
 		if saveErr := s.recordAutoUpdate(conn, id, live.Reference, "updating", "Applying verified build of the configured tag."); saveErr != nil {
 			return imageUpdateResponse{}, &updateFailure{status: http.StatusInternalServerError, message: "Could not persist the automatic update attempt."}
 		}
@@ -268,6 +290,9 @@ func (s *Server) replaceDockerImage(ctx context.Context, conn model.Connection, 
 				failure.historyOutcome = store.ScheduledUpdateIncomplete
 				failure.historyDetail = "Docker could not confirm recovery. Inspect the original and staging containers."
 			}
+		} else if errors.Is(err, errAutoUpdateWindowClosed) {
+			failure.historyDetail = errAutoUpdateWindowClosed.Error()
+			failure.historyOutcome = store.ScheduledUpdateDeferred
 		} else if errors.Is(err, dockerapi.ErrImageUpdateStale) {
 			failure.historyDetail = "The container or candidate image changed during staging."
 		}

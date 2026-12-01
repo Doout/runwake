@@ -41,6 +41,7 @@ type Config struct {
 
 type Server struct {
 	imageSchedules        imageCheckScheduler
+	updateNow             func() time.Time
 	registry              imageRegistryChecker
 	registryChecks        chan struct{}
 	composeOperations     sync.Map
@@ -73,7 +74,7 @@ func New(config Config) (*Server, error) {
 		config.HTTPClient = &http.Client{Timeout: 8 * time.Second}
 	}
 	return &Server{
-		registry: imageregistry.New(), registryChecks: make(chan struct{}, 4),
+		updateNow: time.Now, registry: imageregistry.New(), registryChecks: make(chan struct{}, 4),
 		state:                 config.State,
 		secrets:               config.Secrets,
 		factory:               config.Factory,
@@ -124,6 +125,8 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("DELETE /api/v1/connections/{id}", s.handleConnectionDelete)
 	api.HandleFunc("GET /api/v1/connections/{id}/docker/image-check-schedule", s.handleImageCheckSchedule)
 	api.HandleFunc("PUT /api/v1/connections/{id}/docker/image-check-schedule", s.handleImageCheckSchedule)
+	api.HandleFunc("GET /api/v1/connections/{id}/docker/auto-update-window", s.handleAutoUpdateWindow)
+	api.HandleFunc("PUT /api/v1/connections/{id}/docker/auto-update-window", s.handleAutoUpdateWindow)
 	api.HandleFunc("GET /api/v1/connections/{id}/docker/auto-updates", s.handleAutoUpdates)
 	api.HandleFunc("PUT /api/v1/connections/{id}/docker/auto-updates", s.handleAutoUpdates)
 	api.HandleFunc("GET /api/v1/docker/update-history", s.handleScheduledUpdateHistory)

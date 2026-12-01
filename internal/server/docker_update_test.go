@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Doout/runwake/internal/dockerapi"
 	"github.com/Doout/runwake/internal/imageregistry"
@@ -109,6 +110,11 @@ func TestManualUpdateEnrollmentFollowsOnlyOriginalTag(t *testing.T) {
 			if err := state.SaveConnection(conn); err != nil {
 				t.Fatal(err)
 			}
+			conn, _ = state.GetConnection(conn.ID)
+			s.updateNow = func() time.Time { return time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC) }
+			if err := state.SetAutoUpdateWindow(conn, &model.AutoUpdateWindow{Start: "01:00", End: "02:00", Timezone: "UTC"}); err != nil {
+				t.Fatal(err)
+			}
 			oldID, newID := strings.Repeat("a", 64), strings.Repeat("b", 64)
 			ref, image := "nginx:stable", "sha256:"+strings.Repeat("1", 64)
 			engine := &autoEnrollmentTestProvider{ids: map[string]string{oldID: "web"}}
@@ -170,7 +176,7 @@ func TestScheduledUpdatesRequireVerifiedSameTagAndFreshIdentity(t *testing.T) {
 	target := "sha256:" + strings.Repeat("2", 64)
 	result := imageregistry.Result{Status: "current", Source: "registry", ObservedID: image, Reference: engine.live.Reference, NewerTag: "v2", NewerTagImageID: target}
 	apply := func() {
-		s.applyScheduledImageUpdates(context.Background(), conn, map[string]imageregistry.Result{oldID: result})
+		s.applyScheduledImageUpdates(context.Background(), conn, map[string]imageregistry.Result{oldID: result}, nil)
 	}
 	apply()
 	policy := autoEnrollmentTestRequest(t, h, http.MethodGet, http.StatusOK, false)

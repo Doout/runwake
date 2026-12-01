@@ -28,6 +28,7 @@ type ScheduledUpdateOutcome string
 const (
 	ScheduledUpdateRunning     ScheduledUpdateOutcome = "running"
 	ScheduledUpdateUpdated     ScheduledUpdateOutcome = "updated"
+	ScheduledUpdateDeferred    ScheduledUpdateOutcome = "deferred"
 	ScheduledUpdateFailed      ScheduledUpdateOutcome = "failed"
 	ScheduledUpdateRolledBack  ScheduledUpdateOutcome = "rolled_back"
 	ScheduledUpdateIncomplete  ScheduledUpdateOutcome = "incomplete"
@@ -193,7 +194,7 @@ func (s *Store) StartScheduledUpdateAttempt(c model.Connection, attempt Schedule
 
 func (s *Store) FinishScheduledUpdateAttempt(id string, completion ScheduledUpdateCompletion) error {
 	switch completion.Outcome {
-	case ScheduledUpdateUpdated, ScheduledUpdateFailed, ScheduledUpdateRolledBack, ScheduledUpdateIncomplete, ScheduledUpdateInterrupted:
+	case ScheduledUpdateUpdated, ScheduledUpdateDeferred, ScheduledUpdateFailed, ScheduledUpdateRolledBack, ScheduledUpdateIncomplete, ScheduledUpdateInterrupted:
 	case ScheduledUpdateRunning:
 		fallthrough
 	default:
@@ -302,7 +303,7 @@ func (s *Store) ScheduledUpdateHistory(query ScheduledUpdateHistoryQuery) (Sched
 	for _, record := range journal.records {
 		if query.ConnectionID != "" && record.ConnectionID != query.ConnectionID ||
 			query.Trigger != "" && record.Trigger != query.Trigger ||
-			query.FailuresOnly && (record.Outcome == ScheduledUpdateUpdated || record.Outcome == ScheduledUpdateRunning) {
+			query.FailuresOnly && (record.Outcome == ScheduledUpdateUpdated || record.Outcome == ScheduledUpdateDeferred || record.Outcome == ScheduledUpdateRunning) {
 			continue
 		}
 		if query.Cursor != "" && compareScheduledUpdateOrder(record.StartedAt, record.ID, cursor.StartedAt, cursor.ID) >= 0 {

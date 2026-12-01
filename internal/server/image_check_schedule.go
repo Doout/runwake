@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"hash/fnv"
+	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -25,9 +27,12 @@ type imageCheckScheduler struct {
 }
 
 type scheduledConnection struct {
-	state      store.ImageCheckSchedule
-	configured bool
-	cancelRun  context.CancelFunc
+	state         store.ImageCheckSchedule
+	configured    bool
+	cancelRun     context.CancelFunc
+	windowRetryAt time.Time
+	windowLoaded  bool
+	window        *model.AutoUpdateWindow
 }
 
 type scheduleResponse struct {
@@ -88,6 +93,7 @@ func (s *Server) scheduleLocked(c model.Connection) (*scheduledConnection, error
 		if entry.cancelRun != nil {
 			entry.cancelRun()
 		}
+		entry.windowLoaded = false
 		sameConnection := entry.state.ConnectionCreatedAt.Equal(c.CreatedAt)
 		if sameConnection && entry.state.TargetFingerprint == dockerTargetFingerprint(c) {
 			entry.state.ConnectionUpdatedAt = c.UpdatedAt
@@ -105,6 +111,38 @@ func (s *Server) scheduleLocked(c model.Connection) (*scheduledConnection, error
 	}
 
 	return entry, nil
+}
+
+func (s *Server) invalidateScheduledWindow(id string) {
+	s.imageSchedules.mu.Lock()
+	defer s.imageSchedules.mu.Unlock()
+	if entry := s.imageSchedules.connections[id]; entry != nil {
+		entry.windowLoaded = false
+		entry.windowRetryAt = time.Time{}
+	}
+}
+
+// Called under the schedule lock. Window writes invalidate the cached policy.
+func (s *Server) scheduledWindowOccurrence(c model.Connection, entry *scheduledConnection, now time.Time) string {
+	if !c.CanManageDocker() {
+		return ""
+	}
+	if !entry.windowLoaded {
+		window, err := s.state.AutoUpdateWindow(c)
+		if err != nil {
+			s.logger.Warn("could not read automatic update window", "connection", c.ID, "error", err)
+			return ""
+		}
+		entry.window, entry.windowLoaded = window, true
+	}
+	if entry.window == nil {
+		return ""
+	}
+	date := entry.window.Occurrence(now)
+	if date == "" {
+		return ""
+	}
+	return date + "/" + entry.window.Timezone + "/" + entry.window.Start + "/" + entry.window.End
 }
 
 func (s *Server) removeImageCheckSchedule(id string) {
@@ -245,16 +283,42 @@ func (s *Server) runDueImageChecks(ctx context.Context, c model.Connection, now 
 		s.logger.Error("could not read hourly image check schedule", "connection", c.ID, "error", err)
 		return
 	}
-	if ctx.Err() != nil || entry.cancelRun != nil || !entry.state.Enabled || entry.state.NextCheckAt == nil || entry.state.NextCheckAt.After(now) {
+	if ctx.Err() != nil || entry.cancelRun != nil || !entry.state.Enabled || entry.state.NextCheckAt == nil {
 		s.imageSchedules.mu.Unlock()
 		return
+	}
+	hourly := !entry.state.NextCheckAt.After(now)
+	occurrence := s.scheduledWindowOccurrence(c, entry, now)
+	opening := occurrence != "" && occurrence != entry.state.LastWindowOccurrence
+	if !hourly && (!opening || now.Before(entry.windowRetryAt)) {
+		s.imageSchedules.mu.Unlock()
+		return
+	}
+	// A busy endpoint can be retried on the next tick without consuming its window.
+	if !hourly {
+		release, acquired := s.tryDockerMutation(c, true)
+		if !acquired {
+			s.imageSchedules.mu.Unlock()
+			return
+		}
+		release()
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	entry.cancelRun = cancel
 	s.imageSchedules.mu.Unlock()
 
-	results, checkErr := s.scanImageChecks(runCtx, c)
+	var selected []string
+	var checkErr error
+	if !hourly {
+		var policies map[string]store.AutoUpdateEnrollment
+		policies, checkErr = s.autoUpdateEnrollments(c)
+		selected = slices.Sorted(maps.Keys(policies))
+	}
+	var results map[string]imageregistry.Result
+	if checkErr == nil && (hourly || len(selected) > 0) {
+		results, checkErr = s.scanImageChecks(runCtx, c, selected)
+	}
 	s.imageSchedules.mu.Lock()
 
 	current, exists := s.state.GetConnection(c.ID)
@@ -263,16 +327,36 @@ func (s *Server) runDueImageChecks(ctx context.Context, c model.Connection, now 
 		s.imageSchedules.mu.Unlock()
 		return
 	}
-	finished := time.Now().UTC()
+	finished := s.updateNow().UTC()
 	data := entry.state
-	next := finished.Add(time.Hour)
-	data.LastCheckedAt, data.NextCheckAt = &finished, &next
-	if results != nil {
-		data.Results = results
+	if hourly {
+		occurrence = s.scheduledWindowOccurrence(c, entry, finished)
+		opening = occurrence != "" && occurrence != data.LastWindowOccurrence
+		next := finished.Add(time.Hour)
+		data.LastCheckedAt, data.NextCheckAt = &finished, &next
+		if results != nil {
+			data.Results = results
+		}
+		data.Error = ""
+		if checkErr != nil {
+			data.Error = checkErr.Error()
+		}
+	} else if len(results) > 0 {
+		data.Results = maps.Clone(data.Results)
+		if data.Results == nil {
+			data.Results = make(map[string]imageregistry.Result)
+		}
+		maps.Copy(data.Results, results)
 	}
-	data.Error = ""
-	if checkErr != nil {
-		data.Error = checkErr.Error()
+	var release func()
+	if opening {
+		if checkErr != nil && len(results) == 0 {
+			entry.windowRetryAt = finished.Add(15 * time.Second)
+		} else if unlock, acquired := s.tryDockerMutation(c, true); acquired {
+			release = sync.OnceFunc(unlock)
+			defer release()
+			data.LastWindowOccurrence = occurrence
+		}
 	}
 	saveErr := s.state.SaveImageCheckSchedule(c.ID, data)
 	if saveErr != nil {
@@ -288,18 +372,18 @@ func (s *Server) runDueImageChecks(ctx context.Context, c model.Connection, now 
 			updates++
 		}
 	}
-	s.logger.Info("hourly image checks completed", "connection", c.ID, "checked", len(results), "updates", updates, "last_checked_at", finished, "next_check_at", next, "error", data.Error)
+	s.logger.Info("scheduled image checks completed", "hourly", hourly, "connection", c.ID, "checked", len(results), "updates", updates, "last_checked_at", finished, "next_check_at", data.NextCheckAt, "error", checkErr)
 	// Use only findings from this run. Persist observations before acting, and
 	// keep the run cancelable until all its enrolled updates have finished.
-	if saveErr == nil && c.CanManageDocker() {
-		s.applyScheduledImageUpdates(runCtx, c, results)
+	if saveErr == nil && c.CanManageDocker() && (!opening || release != nil) {
+		s.applyScheduledImageUpdates(runCtx, c, results, release)
 	}
 	s.imageSchedules.mu.Lock()
 	entry.cancelRun = nil
 	s.imageSchedules.mu.Unlock()
 }
 
-func (s *Server) scanImageChecks(ctx context.Context, c model.Connection) (map[string]imageregistry.Result, error) {
+func (s *Server) scanImageChecks(ctx context.Context, c model.Connection, ids []string) (map[string]imageregistry.Result, error) {
 	runtime, err := s.factory.ProviderFor(c)
 	if err != nil {
 		return nil, errors.New("could not open the Docker connection")
@@ -312,11 +396,13 @@ func (s *Server) scanImageChecks(ctx context.Context, c model.Connection) (map[s
 	if !ok || !canInspect {
 		return nil, errors.New("image checks are unavailable for this connection")
 	}
-	discovery, cancel := context.WithTimeout(ctx, 30*time.Second)
-	ids, err := inventory.RunningDockerContainerIDs(discovery)
-	cancel()
-	if err != nil {
-		return nil, errors.New("could not read the Docker container inventory")
+	if ids == nil {
+		discovery, cancel := context.WithTimeout(ctx, 30*time.Second)
+		ids, err = inventory.RunningDockerContainerIDs(discovery)
+		cancel()
+		if err != nil {
+			return nil, errors.New("could not read the Docker container inventory")
+		}
 	}
 	results := make(map[string]imageregistry.Result, len(ids))
 	cache := make(map[string]imageregistry.Result)
