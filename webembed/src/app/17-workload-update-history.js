@@ -3,6 +3,7 @@
   const updateHistoryOutcomes = {
     running: ["In progress", "info"],
     updated: ["Updated", "good"],
+    deferred: ["Deferred", "other"],
     failed: ["Failed", "bad"],
     rolled_back: ["Rolled back", "warn"],
     incomplete: ["Recovery incomplete", "bad"],

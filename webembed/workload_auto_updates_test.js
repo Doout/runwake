@@ -77,6 +77,123 @@ const click = async selector => {
   await new Promise(resolve => setImmediate(resolve));
 };
 
+async function testMaintenanceWindow() {
+  const host = { ...connection, id: "lab/edge" };
+  state.connections.push(host);
+  const element = (textContent = "") => ({
+    textContent,
+    attributes: new Map(),
+    setAttribute(key, value) { this.attributes.set(key, value); },
+    hasAttribute(key) { return this.attributes.has(key); },
+    removeAttribute(key) { this.attributes.delete(key); },
+    addEventListener(event, listener) { this[event] = listener; },
+    focus() { this.focused = true; },
+  });
+  const action = { ...element(), querySelector() { return this.innerHTML ? this.button : null; }, button: element() };
+  const start = { ...element(), value: "23:00" };
+  const end = { ...element(), value: "23:00" };
+  const input = { ...element(), value: "America/Toronto" };
+  const zone = { ...element(), querySelector: () => input };
+  const formParts = {
+    "#maintenance-window-zone": zone,
+    "[data-maintenance-next-day]": element(),
+    "[data-maintenance-error]": element(),
+    "[data-maintenance-save]": element("Save window"),
+    "[data-maintenance-clear]": element("Use anytime"),
+    "[data-maintenance-cancel]": element("Cancel"),
+    fieldset: element(),
+  };
+  const form = { ...element(), elements: { start, end }, querySelector: selector => formParts[selector] };
+  const editor = { querySelector: () => form };
+  const summary = element("Loading window…");
+  const elements = {
+    "[data-maintenance-summary]": summary,
+    "[data-maintenance-action]": action,
+    "[data-maintenance-editor]": editor,
+  };
+  const root = { isConnected: true, querySelector: selector => elements[selector] };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const submit = () => form.submit({ preventDefault() {} });
+  let window = null;
+  let offline = true;
+  const writes = [];
+  context.api = async (endpoint, options) => {
+    assert.equal(endpoint, "/api/v1/connections/lab%2Fedge/docker/auto-update-window");
+    if (options) {
+      assert.equal(options.method, "PUT");
+      const draft = JSON.parse(options.body);
+      writes.push(draft);
+      if (offline) throw new Error("Network unavailable");
+      window = draft.window;
+    }
+    if (offline) throw new Error("Network unavailable");
+    return { window };
+  };
+  context.resourcePicker = (id, label, _placeholder, options, selected) => {
+    assert.equal(id, "maintenance-window-zone");
+    assert.equal(label, "Time zone");
+    assert(options.some(([value]) => value === "America/Toronto"));
+    assert(options.some(([value]) => value === selected));
+    return "";
+  };
+  context.bindWorkloadMaintenanceWindow(root, host);
+  await settle();
+  assert.match(summary.textContent, /Could not load/);
+  assert.match(action.innerHTML, /Retry/);
+  offline = false;
+  action.button.click();
+  await settle();
+  assert.equal(summary.textContent, "Anytime");
+  assert.match(action.innerHTML, /Set window/);
+
+  action.button.click();
+  assert.equal(action.hidden, true);
+  assert.match(editor.innerHTML, /name="start" type="time" value="02:00"/);
+  assert.doesNotMatch(editor.innerHTML, /Use anytime/);
+  submit();
+  assert.equal(end.hasAttribute("aria-invalid"), true);
+  assert.equal(writes.length, 0);
+  end.value = "02:00";
+  form.input();
+  assert.equal(formParts["[data-maintenance-next-day]"].textContent, "Ends the next day.");
+  zone.valuechange({ detail: { value: "America/Toronto" } });
+  input.value = "America/To";
+  submit();
+  assert.equal(input.hasAttribute("aria-invalid"), true);
+  assert.equal(writes.length, 0);
+
+  input.value = "America/Toronto";
+  offline = true;
+  submit();
+  submit();
+  await settle();
+  assert.equal(writes.length, 1);
+  assert.equal(formParts["[data-maintenance-error]"].hidden, false);
+  assert.equal(end.value, "02:00", "a failed save preserves the draft");
+  offline = false;
+  submit();
+  await settle();
+  assert.deepEqual(writes[1], { window: { start: "23:00", end: "02:00", timezone: "America/Toronto" } });
+  assert.equal(summary.textContent, "23:00–02:00 next day · America/Toronto · Daily");
+  assert.match(action.innerHTML, /Edit window/);
+  assert.equal(action.button.focused, true);
+  action.button.click();
+  assert.match(editor.innerHTML, /Use anytime/);
+  formParts["[data-maintenance-clear]"].click();
+  await settle();
+  assert.deepEqual(writes[2], { window: null });
+  assert.equal(summary.textContent, "Anytime");
+
+  host.access_mode = "read";
+  window = { start: "02:00", end: "04:00", timezone: "UTC" };
+  action.innerHTML = "";
+  context.bindWorkloadMaintenanceWindow(root, host);
+  await settle();
+  assert.equal(summary.textContent, "02:00–04:00 · UTC · Daily");
+  assert.match(action.textContent, /Manage containers access required/);
+  assert.equal(action.querySelector("button"), null);
+}
+
 async function test() {
   assert.match(context.workloadAutoUpdateMarker(app), /Auto-update paused/);
   assert.equal(context.workloadAutoUpdateMarker(database), "");
@@ -143,7 +260,8 @@ async function test() {
   assert.deepEqual(refreshed, ["edge"]);
   assert.match(controls.get("[data-auto-update-error]").textContent, /review current enrollment/);
   assert.match(context.workloadAutoUpdateList(connection), new RegExp(replacement));
-  console.log("Workload auto-update enrollment checks passed");
+  await testMaintenanceWindow();
+  console.log("Workload auto-update enrollment and maintenance window checks passed");
 }
 
 test().catch(error => {

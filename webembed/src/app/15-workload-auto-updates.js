@@ -1,4 +1,5 @@
   const workloadAutoUpdates = new Map();
+  const workloadMaintenanceSaves = new Map();
   const WORKLOAD_AUTO_UPDATE_POLL_MS = 30000;
   let workloadAutoUpdatePoll = null;
 
@@ -90,6 +91,15 @@
         ${resourcePicker("automation-connection", "Automation connection", "Choose a connection", options, connection.id, true)}
       </header>
       <div id="workload-image-schedule-rows" data-connection="${html(connection.id)}"></div>
+      <section class="fleet-maintenance" aria-labelledby="maintenance-window-heading">
+        <h3 id="maintenance-window-heading" class="fleet-schedule-heading">Maintenance window</h3>
+        <p id="maintenance-window-description">Controls when automatic replacements can start. Hourly image checks continue throughout the day.</p>
+        <div class="fleet-maintenance-summary">
+          <p data-maintenance-summary role="status">Loading window…</p>
+          <div data-maintenance-action></div>
+        </div>
+        <div data-maintenance-editor></div>
+      </section>
       <div data-auto-update-rows></div>
     </section>`;
   }
@@ -102,12 +112,166 @@
     });
     updateWorkloadImageScheduleControls();
     updateWorkloadAutoUpdateControls();
+    bindWorkloadMaintenanceWindow(root, dockerConnection(root.dataset.connection));
+  }
+
+  function workloadMaintenanceSummary(window) {
+    return window ? `${window.start}–${window.end}${window.end < window.start ? " next day" : ""} · ${window.timezone} · Daily` : "Anytime";
+  }
+
+  function workloadMaintenanceForm(window) {
+    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const draft = window || { start: "02:00", end: "04:00", timezone: browserZone };
+    const zones = [...new Set(["UTC", browserZone, draft.timezone, ...(Intl.supportedValuesOf?.("timeZone") || [])])].sort();
+    return `<form class="fleet-maintenance-form" aria-labelledby="maintenance-window-heading" aria-describedby="maintenance-window-description">
+      <fieldset>
+        <label for="maintenance-window-start">Start time<input id="maintenance-window-start" class="field" name="start" type="time" value="${html(draft.start)}" required></label>
+        <label for="maintenance-window-end">End time<input id="maintenance-window-end" class="field" name="end" type="time" value="${html(draft.end)}" aria-describedby="maintenance-window-next-day" required></label>
+        ${resourcePicker("maintenance-window-zone", "Time zone", "Choose a time zone", zones.map(zone => [zone, zone]), draft.timezone, true)}
+      </fieldset>
+      <p id="maintenance-window-next-day" data-maintenance-next-day role="status"></p>
+      <p class="notice error" data-maintenance-error role="alert" hidden></p>
+      <div class="fleet-maintenance-actions">
+        <button type="submit" class="btn primary" data-maintenance-save>Save window</button>
+        <button type="button" class="btn" data-maintenance-cancel>Cancel</button>
+        ${window ? '<button type="button" class="btn ghost" data-maintenance-clear>Use anytime</button>' : ""}
+      </div>
+    </form>`;
+  }
+
+  function bindWorkloadMaintenanceWindow(root, connection) {
+    if (!connection) return;
+    const id = connection.id;
+    const path = `/api/v1/connections/${encodeURIComponent(id)}/docker/auto-update-window`;
+    const summary = root.querySelector("[data-maintenance-summary]");
+    const action = root.querySelector("[data-maintenance-action]");
+    const editor = root.querySelector("[data-maintenance-editor]");
+    let window = null;
+
+    function showSummary(focus) {
+      summary.textContent = workloadMaintenanceSummary(window);
+      editor.innerHTML = "";
+      action.hidden = false;
+      if (canManageDockerConnection(id)) {
+        action.innerHTML = `<button type="button" class="btn" aria-describedby="maintenance-window-description">${window ? "Edit window" : "Set window"}</button>`;
+        const button = action.querySelector("button");
+        button.addEventListener("click", edit);
+        if (focus) button.focus({ preventScroll: true });
+      } else {
+        action.textContent = "Manage containers access required to edit.";
+      }
+    }
+
+    async function load(focus = false) {
+      summary.textContent = "Loading window…";
+      action.querySelector("button")?.setAttribute("aria-disabled", "true");
+      try {
+        // A previous view may still be saving this connection.
+        await workloadMaintenanceSaves.get(id);
+      } catch {
+        // Read the persisted window even if the previous write failed.
+      }
+      if (!root.isConnected) return;
+      try {
+        const response = await api(path);
+        if (!root.isConnected) return;
+        window = response.window;
+        showSummary(focus);
+      } catch (error) {
+        if (!root.isConnected || error instanceof AuthenticationRequired) return;
+        summary.textContent = "Could not load the maintenance window.";
+        action.innerHTML = '<button type="button" class="btn">Retry</button>';
+        const button = action.querySelector("button");
+        button.addEventListener("click", () => {
+          if (!button.hasAttribute("aria-disabled")) void load(true);
+        });
+        if (focus) button.focus({ preventScroll: true });
+      }
+    }
+
+    function edit() {
+      action.hidden = true;
+      editor.innerHTML = workloadMaintenanceForm(window);
+      const form = editor.querySelector("form");
+      const { start, end } = form.elements;
+      const zone = form.querySelector("#maintenance-window-zone");
+      const nextDay = form.querySelector("[data-maintenance-next-day]");
+      const notice = form.querySelector("[data-maintenance-error]");
+      const save = form.querySelector("[data-maintenance-save]");
+      const clear = form.querySelector("[data-maintenance-clear]");
+      const cancel = form.querySelector("[data-maintenance-cancel]");
+      let timezone = window?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+      function updateNextDay() {
+        start.removeAttribute("aria-invalid");
+        end.removeAttribute("aria-invalid");
+        zone.querySelector("input").removeAttribute("aria-invalid");
+        notice.hidden = true;
+        nextDay.textContent = start.value && end.value && end.value < start.value ? "Ends the next day." : "";
+      }
+
+      async function saveWindow(value, button) {
+        if (workloadMaintenanceSaves.has(id) || !canManageDockerConnection(id)) return;
+        const label = button.textContent;
+        const fieldset = form.querySelector("fieldset");
+        fieldset.disabled = true;
+        for (const control of [save, clear, cancel].filter(Boolean)) control.setAttribute("aria-disabled", "true");
+        button.textContent = "Saving…";
+        notice.hidden = true;
+        const pending = api(path, { method: "PUT", body: JSON.stringify({ window: value }) });
+        workloadMaintenanceSaves.set(id, pending);
+        try {
+          const response = await pending;
+          if (!root.isConnected) return;
+          window = response.window;
+          showSummary(true);
+        } catch (error) {
+          if (root.isConnected && !(error instanceof AuthenticationRequired)) {
+            notice.textContent = error.status && error.status < 500 ? error.message : "Could not save the maintenance window. Try again.";
+            notice.hidden = false;
+            button.focus({ preventScroll: true });
+          }
+        } finally {
+          workloadMaintenanceSaves.delete(id);
+          fieldset.disabled = false;
+          for (const control of [save, clear, cancel].filter(Boolean)) control.removeAttribute("aria-disabled");
+          button.textContent = label;
+        }
+      }
+
+      form.addEventListener("input", updateNextDay);
+      zone.addEventListener("valuechange", ({ detail }) => {
+        timezone = detail.value;
+        updateNextDay();
+      });
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        const zoneInput = zone.querySelector("input");
+        if (start.value === end.value || !timezone || zoneInput.value !== timezone) {
+          const invalid = start.value === end.value ? end : zoneInput;
+          invalid.setAttribute("aria-invalid", "true");
+          notice.textContent = invalid === end ? "Choose an end time that differs from the start time." : "Choose a time zone from the list.";
+          notice.hidden = false;
+          invalid.focus();
+          return;
+        }
+        void saveWindow({ start: start.value, end: end.value, timezone }, save);
+      });
+      clear?.addEventListener("click", () => void saveWindow(null, clear));
+      cancel.addEventListener("click", () => {
+        if (!workloadMaintenanceSaves.has(id)) showSummary(true);
+      });
+      updateNextDay();
+      start.focus({ preventScroll: true });
+    }
+
+    void load();
   }
 
   function workloadAutoUpdateResultLabel(enrollment) {
     const labels = {
       updated: "Updated", failed: "Update failed", skipped: "Skipped",
-      blocked: "Blocked", current: "Tag current", pending: "Waiting for a check",
+      blocked: "Blocked", current: "Tag current", pending: "Waiting for a check", deferred: "Deferred until maintenance",
       updating: "Updating…", unavailable: "Unavailable", error: "Update failed",
     };
     return Object.hasOwn(labels, enrollment.status) ? labels[enrollment.status] : "Waiting for a check";
@@ -282,8 +446,8 @@
     const canEnable = unenrolled.length > 0 && !enableBlock;
     const unavailable = !status.available ? status.reason || "Auto-updates are unavailable on this connection." : "";
     const enableCopy = status.schedule_enabled
-      ? "At hourly checks, Runwake will replace the named containers when it finds a new build of their current image tag. Expect a service interruption during each replacement."
-      : "Hourly checks are off. Runwake will save enrollment as paused. Once hourly checks are on, a new build of the current image tag can replace the named containers and interrupt service.";
+      ? "Runwake can replace these containers when it finds a new build of their current image tag. Replacements follow this connection’s maintenance window, if set, and can interrupt service."
+      : "Hourly checks are off. Runwake will save enrollment as paused. Once hourly checks are on, replacements can start during this connection’s maintenance window, if set, and can interrupt service.";
     const list = (targets, text) => targets.length ? `<div><strong>${text}</strong><ul class="docker-auto-update-targets">${targets.map(item => {
       const record = workloadAutoUpdateEnrollment(status, item.uid);
       const reference = record?.reference || workloadImageReference(item).reference;

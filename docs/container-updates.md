@@ -54,6 +54,12 @@ The **Enrolled** list in **Automation** shows saved enrollments, their tracked i
 
 Runwake carries enrollment forward when its replacement keeps the same image reference. Switching to a newer tag in the manual **Update** dialog ends enrollment. Enroll the replacement to follow its new tag. If another tool replaces the container, use **Manage…** in **Automation → Enrolled** to remove the old enrollment, then enroll the replacement if you want it updated automatically.
 
+### Schedule automatic replacements
+
+In **Workloads → Automation**, choose a Direct Docker connection with **Manage containers** access. Under **Maintenance window**, select **Set window**, choose the daily start and end times and an IANA time zone such as `America/Toronto`, then select **Save window**. An end time earlier than the start time falls on the next day. The start is inclusive and the end is exclusive. To remove the restriction, select **Edit window → Use anytime**. **Anytime** is the default.
+
+Hourly image checks stay on their usual schedule when enabled. Runwake also checks enrolled containers when the window opens, so a short window can allow updates between hourly checks. Automatic replacements can start only during the window. A replacement or rollback already underway can finish after the window closes. Manual updates can run at any time.
+
 ### Review update history
 
 Open **Workloads → Update history** to see manual and automatic replacement attempts, grouped by local day with the newest first. Use the **Trigger** picker to show **Manual**, **Automatic**, or **All triggers**. Combine it with a Docker connection and **Failures only** to narrow the list to failed, rolled-back, incomplete, and interrupted attempts. Each row shows the workload, local start time, image change, and outcome. Open **Details** for full digests and any changed image references. **View logs** opens a bounded window around the attempt when the recorded container and its logs are still available. Returning from logs restores the history filters.
