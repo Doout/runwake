@@ -1,11 +1,13 @@
 package server
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/Doout/runwake/internal/model"
 	"github.com/Doout/runwake/internal/store"
@@ -61,7 +63,11 @@ func TestScheduledUpdateHistoryReadAPI(t *testing.T) {
 		if i%2 == 1 {
 			connection = second
 		}
-		id, err := state.StartScheduledUpdateAttempt(connection, store.ScheduledUpdateAttempt{ContainerID: string(outcome)})
+		attempt := store.ScheduledUpdateAttempt{ContainerID: string(outcome)}
+		if outcome == store.ScheduledUpdateFailed || outcome == store.ScheduledUpdateInterrupted {
+			attempt.Trigger = store.UpdateTriggerManual
+		}
+		id, err := state.StartScheduledUpdateAttempt(connection, attempt)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,6 +83,16 @@ func TestScheduledUpdateHistoryReadAPI(t *testing.T) {
 		filtered.Attempts[1].Outcome != store.ScheduledUpdateIncomplete {
 		t.Fatalf("first failures page: %+v", filtered)
 	}
+	last := filtered.Attempts[1]
+	legacyCursor, err := json.Marshal(struct {
+		StartedAt    time.Time `json:"at"`
+		ID           string    `json:"id"`
+		FailuresOnly bool      `json:"failures_only"`
+	}{last.StartedAt, last.ID, true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyNext := "&cursor=" + base64.RawURLEncoding.EncodeToString(legacyCursor)
 	next := "&cursor=" + url.QueryEscape(filtered.NextCursor)
 	filtered = read(h, "?failures_only=true&limit=2"+next, http.StatusOK)
 	if len(filtered.Attempts) != 2 || filtered.NextCursor != "" ||
@@ -90,6 +106,33 @@ func TestScheduledUpdateHistoryReadAPI(t *testing.T) {
 	read(h, "?limit=0", http.StatusBadRequest)
 	read(h, "?failures_only=invalid", http.StatusBadRequest)
 	read(h, "?connection_id=missing", http.StatusNotFound)
+	read(h, "?trigger=all", http.StatusBadRequest)
+
+	if page := read(h, "?trigger=&failures_only=true&limit=2"+legacyNext, http.StatusOK); len(page.Attempts) != 2 {
+		t.Fatalf("empty trigger with legacy cursor: %+v", page)
+	}
+	read(h, "?trigger=manual&failures_only=true&limit=2"+legacyNext, http.StatusBadRequest)
+
+	manual := read(h, "?trigger=manual&limit=1", http.StatusOK)
+	if len(manual.Attempts) != 1 || manual.NextCursor == "" ||
+		manual.Attempts[0].Trigger != store.UpdateTriggerManual || manual.Attempts[0].Outcome != store.ScheduledUpdateInterrupted {
+		t.Fatalf("first manual page: %+v", manual)
+	}
+	manualCursor := "&cursor=" + url.QueryEscape(manual.NextCursor)
+	manual = read(h, "?trigger=manual&limit=1"+manualCursor, http.StatusOK)
+	if len(manual.Attempts) != 1 || manual.NextCursor != "" ||
+		manual.Attempts[0].Trigger != store.UpdateTriggerManual || manual.Attempts[0].Outcome != store.ScheduledUpdateFailed {
+		t.Fatalf("second manual page: %+v", manual)
+	}
+	read(h, "?trigger=automatic"+manualCursor, http.StatusBadRequest)
+	read(h, "?trigger="+manualCursor, http.StatusBadRequest)
+
+	automaticFailures := read(h, "?trigger=automatic&failures_only=true&connection_id=first&limit=1", http.StatusOK)
+	if len(automaticFailures.Attempts) != 1 || automaticFailures.NextCursor != "" ||
+		automaticFailures.Attempts[0].ConnectionID != first.ID || automaticFailures.Attempts[0].Trigger != store.UpdateTriggerAutomatic ||
+		automaticFailures.Attempts[0].Outcome != store.ScheduledUpdateRolledBack {
+		t.Fatalf("automatic failures for first connection: %+v", automaticFailures)
+	}
 
 	oneConnection := read(h, "?connection_id=first", http.StatusOK)
 	if len(oneConnection.Attempts) != 3 {

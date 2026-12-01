@@ -13,7 +13,10 @@ func (s *Server) handleScheduledUpdateHistory(w http.ResponseWriter, r *http.Req
 	w.Header().Set("Cache-Control", "no-store")
 	params := r.URL.Query()
 	var err error
-	query := store.ScheduledUpdateHistoryQuery{ConnectionID: params.Get("connection_id"), Cursor: params.Get("cursor")}
+	query := store.ScheduledUpdateHistoryQuery{
+		ConnectionID: params.Get("connection_id"), Cursor: params.Get("cursor"),
+		Trigger: store.UpdateTrigger(params.Get("trigger")),
+	}
 	if params.Has("limit") {
 		query.Limit, err = strconv.Atoi(params.Get("limit"))
 		if err != nil || query.Limit < 1 || query.Limit > store.ScheduledUpdateHistoryMaxPageSize {
@@ -30,6 +33,8 @@ func (s *Server) handleScheduledUpdateHistory(w http.ResponseWriter, r *http.Req
 	}
 	page, err := s.state.ScheduledUpdateHistory(query)
 	switch {
+	case errors.Is(err, store.ErrScheduledUpdateHistoryTrigger):
+		writeError(w, http.StatusBadRequest, "trigger must be manual or automatic")
 	case errors.Is(err, store.ErrScheduledUpdateHistoryQuery):
 		writeError(w, http.StatusBadRequest, "invalid history cursor for the selected filters")
 	case errors.Is(err, os.ErrNotExist):

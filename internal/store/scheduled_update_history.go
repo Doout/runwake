@@ -42,8 +42,9 @@ const (
 )
 
 var (
-	ErrScheduledUpdatePending      = errors.New("a scheduled update attempt is already outstanding for this container")
-	ErrScheduledUpdateHistoryQuery = errors.New("invalid scheduled update history query")
+	ErrScheduledUpdatePending        = errors.New("a scheduled update attempt is already outstanding for this container")
+	ErrScheduledUpdateHistoryQuery   = errors.New("invalid scheduled update history query")
+	ErrScheduledUpdateHistoryTrigger = errors.New("invalid scheduled update history trigger")
 )
 
 // ScheduledUpdateAttempt holds the target and image identities captured before
@@ -81,6 +82,7 @@ type ScheduledUpdateHistoryEntry struct {
 type ScheduledUpdateHistoryQuery struct {
 	ConnectionID string
 	FailuresOnly bool
+	Trigger      UpdateTrigger
 	Limit        int
 	Cursor       string
 }
@@ -105,10 +107,11 @@ type scheduledUpdateJournal struct {
 }
 
 type scheduledUpdateHistoryCursor struct {
-	StartedAt    time.Time `json:"at"`
-	ID           string    `json:"id"`
-	ConnectionID string    `json:"connection_id,omitempty"`
-	FailuresOnly bool      `json:"failures_only,omitempty"`
+	StartedAt    time.Time     `json:"at"`
+	ID           string        `json:"id"`
+	ConnectionID string        `json:"connection_id,omitempty"`
+	FailuresOnly bool          `json:"failures_only,omitempty"`
+	Trigger      UpdateTrigger `json:"trigger,omitempty"`
 }
 
 func historyTarget(c model.Connection) bool {
@@ -265,6 +268,11 @@ func (s *Store) ScheduledUpdateHistory(query ScheduledUpdateHistoryQuery) (Sched
 	if limit < 1 || limit > ScheduledUpdateHistoryMaxPageSize {
 		return ScheduledUpdateHistoryPage{}, ErrScheduledUpdateHistoryQuery
 	}
+	switch query.Trigger {
+	case "", UpdateTriggerAutomatic, UpdateTriggerManual:
+	default:
+		return ScheduledUpdateHistoryPage{}, ErrScheduledUpdateHistoryTrigger
+	}
 	var cursor scheduledUpdateHistoryCursor
 	if query.Cursor != "" {
 		if len(query.Cursor) > 1024 {
@@ -272,7 +280,7 @@ func (s *Store) ScheduledUpdateHistory(query ScheduledUpdateHistoryQuery) (Sched
 		}
 		data, err := base64.RawURLEncoding.DecodeString(query.Cursor)
 		if err != nil || json.Unmarshal(data, &cursor) != nil || cursor.StartedAt.IsZero() || cursor.ID == "" ||
-			cursor.ConnectionID != query.ConnectionID || cursor.FailuresOnly != query.FailuresOnly {
+			cursor.ConnectionID != query.ConnectionID || cursor.FailuresOnly != query.FailuresOnly || cursor.Trigger != query.Trigger {
 			return ScheduledUpdateHistoryPage{}, ErrScheduledUpdateHistoryQuery
 		}
 	}
@@ -293,6 +301,7 @@ func (s *Store) ScheduledUpdateHistory(query ScheduledUpdateHistoryQuery) (Sched
 	page := ScheduledUpdateHistoryPage{Attempts: make([]ScheduledUpdateHistoryEntry, 0, limit)}
 	for _, record := range journal.records {
 		if query.ConnectionID != "" && record.ConnectionID != query.ConnectionID ||
+			query.Trigger != "" && record.Trigger != query.Trigger ||
 			query.FailuresOnly && (record.Outcome == ScheduledUpdateUpdated || record.Outcome == ScheduledUpdateRunning) {
 			continue
 		}
@@ -305,7 +314,10 @@ func (s *Store) ScheduledUpdateHistory(query ScheduledUpdateHistoryQuery) (Sched
 		}
 		if len(page.Attempts) == limit {
 			last := page.Attempts[len(page.Attempts)-1]
-			next := scheduledUpdateHistoryCursor{last.StartedAt, last.ID, query.ConnectionID, query.FailuresOnly}
+			next := scheduledUpdateHistoryCursor{
+				StartedAt: last.StartedAt, ID: last.ID, ConnectionID: query.ConnectionID,
+				FailuresOnly: query.FailuresOnly, Trigger: query.Trigger,
+			}
 			data, err := json.Marshal(next)
 			if err != nil {
 				return ScheduledUpdateHistoryPage{}, err

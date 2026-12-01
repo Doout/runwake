@@ -130,6 +130,10 @@ func TestScheduledUpdateHistoryTriggers(t *testing.T) {
 	if err != nil || len(page.Attempts) != 1 || page.Attempts[0].Trigger != UpdateTriggerAutomatic {
 		t.Fatalf("legacy history: %+v, %v", page, err)
 	}
+	page, err = state.ScheduledUpdateHistory(ScheduledUpdateHistoryQuery{Trigger: UpdateTriggerAutomatic})
+	if err != nil || len(page.Attempts) != 1 || page.Attempts[0].ID != "legacy" {
+		t.Fatalf("legacy history filtered by automatic trigger: %+v, %v", page, err)
+	}
 	if entry, _, getErr := state.GetScheduledUpdateAttempt("legacy"); getErr != nil || entry.Trigger != UpdateTriggerAutomatic {
 		t.Fatalf("legacy attempt: %+v, %v", entry, getErr)
 	}
