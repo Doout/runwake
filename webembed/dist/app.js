@@ -2929,7 +2929,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       <section class="fleet-maintenance" aria-labelledby="maintenance-window-heading">
         <h3 id="maintenance-window-heading" class="fleet-schedule-heading">Maintenance window</h3>
         <p id="maintenance-window-description">Controls when automatic replacements can start. Hourly image checks continue throughout the day.</p>
-        <div class="fleet-maintenance-summary">
+        <div class="fleet-maintenance-summary" data-maintenance-read>
           <p data-maintenance-summary role="status">Loading window…</p>
           <div data-maintenance-action></div>
         </div>
@@ -2978,6 +2978,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     if (!connection) return;
     const id = connection.id;
     const path = `/api/v1/connections/${encodeURIComponent(id)}/docker/auto-update-window`;
+    const readMode = root.querySelector("[data-maintenance-read]");
     const summary = root.querySelector("[data-maintenance-summary]");
     const action = root.querySelector("[data-maintenance-action]");
     const editor = root.querySelector("[data-maintenance-editor]");
@@ -2986,7 +2987,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     function showSummary(focus) {
       summary.textContent = workloadMaintenanceSummary(window);
       editor.innerHTML = "";
-      action.hidden = false;
+      readMode.hidden = false;
       if (canManageDockerConnection(id)) {
         action.innerHTML = `<button type="button" class="btn" aria-describedby="maintenance-window-description">${window ? "Edit window" : "Set window"}</button>`;
         const button = action.querySelector("button");
@@ -3025,7 +3026,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     }
 
     function edit() {
-      action.hidden = true;
+      readMode.hidden = true;
       editor.innerHTML = workloadMaintenanceForm(window);
       const form = editor.querySelector("form");
       const { start, end } = form.elements;

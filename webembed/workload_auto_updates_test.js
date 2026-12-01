@@ -106,7 +106,9 @@ async function testMaintenanceWindow() {
   const form = { ...element(), elements: { start, end }, querySelector: selector => formParts[selector] };
   const editor = { querySelector: () => form };
   const summary = element("Loading window…");
+  const readMode = element();
   const elements = {
+    "[data-maintenance-read]": readMode,
     "[data-maintenance-summary]": summary,
     "[data-maintenance-action]": action,
     "[data-maintenance-editor]": editor,
@@ -144,10 +146,11 @@ async function testMaintenanceWindow() {
   action.button.click();
   await settle();
   assert.equal(summary.textContent, "Anytime");
+  assert.equal(readMode.hidden, false);
   assert.match(action.innerHTML, /Set window/);
 
   action.button.click();
-  assert.equal(action.hidden, true);
+  assert.equal(readMode.hidden, true);
   assert.match(editor.innerHTML, /name="start" type="time" value="02:00"/);
   assert.doesNotMatch(editor.innerHTML, /Use anytime/);
   submit();
@@ -168,6 +171,7 @@ async function testMaintenanceWindow() {
   submit();
   await settle();
   assert.equal(writes.length, 1);
+  assert.equal(readMode.hidden, true);
   assert.equal(formParts["[data-maintenance-error]"].hidden, false);
   assert.equal(end.value, "02:00", "a failed save preserves the draft");
   offline = false;
@@ -175,14 +179,23 @@ async function testMaintenanceWindow() {
   await settle();
   assert.deepEqual(writes[1], { window: { start: "23:00", end: "02:00", timezone: "America/Toronto" } });
   assert.equal(summary.textContent, "23:00–02:00 next day · America/Toronto · Daily");
+  assert.equal(readMode.hidden, false);
   assert.match(action.innerHTML, /Edit window/);
   assert.equal(action.button.focused, true);
   action.button.click();
   assert.match(editor.innerHTML, /Use anytime/);
+  formParts["[data-maintenance-cancel]"].click();
+  assert.equal(readMode.hidden, false);
+  assert.equal(summary.textContent, "23:00–02:00 next day · America/Toronto · Daily");
+  assert.equal(editor.innerHTML, "");
+  assert.equal(action.button.focused, true);
+  assert.equal(writes.length, 2);
+  action.button.click();
   formParts["[data-maintenance-clear]"].click();
   await settle();
   assert.deepEqual(writes[2], { window: null });
   assert.equal(summary.textContent, "Anytime");
+  assert.equal(readMode.hidden, false);
 
   host.access_mode = "read";
   window = { start: "02:00", end: "04:00", timezone: "UTC" };
