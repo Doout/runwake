@@ -473,6 +473,7 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .enrollment-table .action-col { width: 6rem; }
 .schedule-table { min-width: 38rem; table-layout: auto; }
 .update-history-controls { justify-content: flex-start; padding-bottom: 14px; }
+#update-history-trigger { width: min(10rem, 100%); }
 .update-history-failure-filter { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: var(--text-soft); cursor: pointer; }
 .update-history-failure-filter input { margin: 0; accent-color: var(--accent); }
 .update-history-footer p { margin: 0; }

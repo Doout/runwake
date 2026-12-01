@@ -8,6 +8,7 @@
     incomplete: ["Recovery incomplete", "bad"],
     interrupted: ["Interrupted", "warn"],
   };
+  const updateHistoryTriggers = { manual: "Manual", automatic: "Automatic" };
 
   function updateHistoryConnections() {
     return state.connections.filter(directDockerConnection).sort((a, b) => a.name.localeCompare(b.name));
@@ -15,16 +16,19 @@
 
   function updateHistoryFilters(params) {
     const requested = params?.get("history_connection") || "";
+    const trigger = params?.get("history_trigger");
     return {
       connection: updateHistoryConnections().some(connection => connection.id === requested) ? requested : "",
       failures: params?.get("history_failures") === "1",
+      trigger: Object.hasOwn(updateHistoryTriggers, trigger) ? trigger : "",
     };
   }
 
-  function updateHistoryReturnPath({ connection, failures }) {
+  function updateHistoryReturnPath({ connection, failures, trigger }) {
     const params = new URLSearchParams({ update_history: "1" });
     if (connection) params.set("history_connection", connection);
     if (failures) params.set("history_failures", "1");
+    if (trigger) params.set("history_trigger", trigger);
     return `/workloads?${params}`;
   }
 
@@ -35,16 +39,19 @@
   }
 
   function workloadUpdateHistoryView() {
-    const { connection, failures } = updateHistoryFilters(state.route?.params);
+    const { connection, failures, trigger } = updateHistoryFilters(state.route?.params);
     const options = [["all", "All connections"], ...updateHistoryConnections().map(item => [`connection:${item.id}`, item.name])];
-    const picker = resourcePicker("update-history-connection", "History connection", "All connections", options,
+    const connectionPicker = resourcePicker("update-history-connection", "History connection", "All connections", options,
       connection ? `connection:${connection}` : "all");
+    const triggerPicker = resourcePicker("update-history-trigger", "Trigger", "All triggers",
+      [["all", "All triggers"], ...Object.entries(updateHistoryTriggers)], trigger || "all");
     return `<section id="workload-update-history" class="fleet-surface" aria-labelledby="update-history-heading">
       <header class="fleet-heading"><h2 id="update-history-heading">Update history</h2>
         <button type="button" class="btn small" data-update-history-refresh>Refresh history</button>
       </header>
       <div class="update-history-controls">
-        ${picker}
+        ${connectionPicker}
+        ${triggerPicker}
         <label class="update-history-failure-filter"><input type="checkbox" data-update-history-failures ${failures ? "checked" : ""}>Failures only</label>
       </div>
       <div class="update-history-results fleet-table-scroll" tabindex="0" role="region" aria-label="Update attempts" hidden>
@@ -167,12 +174,20 @@
     return { path: updateHistoryReturnPath(filters), attempts: [], cursor: "", loaded: false, error: "", request: null };
   }
 
-  function updateHistoryNotice(section, page, failures) {
+  function updateHistoryEmptyMessage({ connection, failures, trigger }) {
+    if (!connection && !failures && !trigger) return "No update attempts recorded yet. The next manual or automatic update will appear here.";
+    const failed = failures ? "failed " : "";
+    const triggerType = trigger ? `${trigger} ` : "";
+    const scope = connection ? " for this connection" : "";
+    return `No ${failed}${triggerType}update attempts${scope}.`;
+  }
+
+  function updateHistoryNotice(section, page, filters) {
     const notice = section.querySelector("[data-update-history-notice]");
     const more = section.querySelector("[data-update-history-more]");
     const refresh = section.querySelector("[data-update-history-refresh]");
     notice.textContent = page.error || (page.request ? "Loading update history…" : !page.loaded ? ""
-      : !page.attempts.length ? (failures ? "No failed update attempts." : "No update attempts recorded yet. The next manual or automatic update will appear here.")
+      : !page.attempts.length ? updateHistoryEmptyMessage(filters)
       : `${page.attempts.length.toLocaleString()} ${page.attempts.length === 1 ? "attempt" : "attempts"} shown`);
     notice.classList.toggle("workload-image-schedule-error", Boolean(page.error));
     more.hidden = !page.cursor;
@@ -199,10 +214,11 @@
     const query = new URLSearchParams({ limit: "25" });
     if (filters.connection) query.set("connection_id", filters.connection);
     if (filters.failures) query.set("failures_only", "true");
+    if (filters.trigger) query.set("trigger", filters.trigger);
     if (append) query.set("cursor", page.cursor);
     page.error = "";
     page.request = controller;
-    updateHistoryNotice(section, page, filters.failures);
+    updateHistoryNotice(section, page, filters);
     try {
       const result = await api(`/api/v1/docker/update-history?${query}`, { signal: controller.signal });
       if (controller.signal.aborted) return;
@@ -231,7 +247,7 @@
     } finally {
       if (!controller.signal.aborted) {
         page.request = null;
-        updateHistoryNotice(section, page, filters.failures);
+        updateHistoryNotice(section, page, filters);
       }
     }
   }
@@ -262,6 +278,14 @@
       filters.connection = connection;
       applyFilters();
     });
+    document.getElementById("update-history-trigger")?.addEventListener("valuechange", ({ detail }) => {
+      const selected = detail.value;
+      if (selected !== "all" && !Object.hasOwn(updateHistoryTriggers, selected)) return;
+      const trigger = selected === "all" ? "" : selected;
+      if (filters.trigger === trigger) return;
+      filters.trigger = trigger;
+      applyFilters();
+    });
     section.querySelector("[data-update-history-failures]").addEventListener("change", ({ target }) => {
       filters.failures = target.checked;
       applyFilters();
@@ -270,7 +294,7 @@
     section.querySelector("[data-update-history-more]").addEventListener("click", () => void loadWorkloadUpdateHistory(section, filters, true));
     if (state.route.restoreUpdateHistory && workloadUpdateHistory?.loaded && workloadUpdateHistory.path === updateHistoryReturnPath(filters)) {
       showUpdateHistoryRows(section, workloadUpdateHistory);
-      updateHistoryNotice(section, workloadUpdateHistory, filters.failures);
+      updateHistoryNotice(section, workloadUpdateHistory, filters);
     } else {
       void loadWorkloadUpdateHistory(section, filters);
     }

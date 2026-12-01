@@ -56,7 +56,7 @@ Runwake carries enrollment forward when its replacement keeps the same image ref
 
 ### Review update history
 
-Open **Workloads → Update history** to see manual and automatic replacement attempts, grouped by local day with the newest first. Filter by Docker connection or turn on **Failures only** to see failed, rolled-back, incomplete, and interrupted attempts. Each row shows the workload, local start time, image change, and outcome. Expand **Image details** for full digests and any changed image references. **View logs** opens a bounded window around the attempt when the recorded container and its logs are still available.
+Open **Workloads → Update history** to see manual and automatic replacement attempts, grouped by local day with the newest first. Use the **Trigger** picker to show **Manual**, **Automatic**, or **All triggers**. Combine it with a Docker connection and **Failures only** to narrow the list to failed, rolled-back, incomplete, and interrupted attempts. Each row shows the workload, local start time, image change, and outcome. Open **Details** for full digests and any changed image references. **View logs** opens a bounded window around the attempt when the recorded container and its logs are still available. Returning from logs restores the history filters.
 
 Runwake keeps the latest 1,000 attempts across all connections in its data directory. **All connections** includes past attempts for removed or repointed connections. Manual attempts appear from the version that introduced manual update recording. Image checks without a replacement attempt and external Watchtower activity are outside this history.
 

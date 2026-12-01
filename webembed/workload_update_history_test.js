@@ -38,6 +38,7 @@ function fixtures() {
   elements = new Map([
     ["workload-update-history", element({ isConnected: true, querySelector: selector => controls.get(selector) })],
     ["update-history-connection", element()],
+    ["update-history-trigger", element()],
   ]);
   return { list, controls, section: elements.get("workload-update-history") };
 }
@@ -49,7 +50,7 @@ const context = vm.createContext({
   history: { replaceState(_state, _title, hash) { location.hash = hash; } },
   document: { getElementById: id => elements.get(id) },
   directDockerConnection: item => item.kind === "docker",
-  resourcePicker: (id, _label, _placeholder, options) => `<div id="${id}">${options.flat().join(" ")}</div>`,
+  resourcePicker: (id, label, _placeholder, options, selected) => `<div id="${id}" aria-label="${label}" data-selected="${selected}">${options.flat().join(" ")}</div>`,
   resourceRelatedRoute: pathname => pathname,
   activityQuery: values => new URLSearchParams(values).toString(),
   formatTime: (timestamp, includeDate) => includeDate ? "Nov 29, 2026, 11:01:02 PM" : "11:01:02 PM",
@@ -68,7 +69,7 @@ const attempt = { id: "attempt-1", workload_name: "api<primary>", container_id: 
   connection_name: "Edge", connection_current: true, compose_project: "production", reference: "nginx:stable",
   previous_digest: digest, previous_digest_type: "docker_image_id", attempted_digest: "sha256:" + "b".repeat(64),
   attempted_digest_type: "oci_config_digest", started_at: "2026-11-30T04:01:02Z", outcome: "rolled_back",
-  detail: "Readiness check failed <timeout>",
+  detail: "Readiness check failed <timeout>", trigger: "automatic",
 };
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -76,12 +77,14 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 async function test() {
   const markup = context.workloadUpdateHistoryView();
   assert.match(markup, /All connections.*Edge/);
+  assert.match(markup, /id="update-history-trigger" aria-label="Trigger" data-selected="all">.*All triggers.*Manual.*Automatic/);
   assert.doesNotMatch(markup, /Cluster/);
   state.route.params = new URLSearchParams({ update_history: "1" });
   location.hash = "#/workloads?update_history=1";
   const first = fixtures();
   context.bindWorkloadUpdateHistory();
   assert.equal(requests[0].query.has("connection_id"), false);
+  assert.equal(requests[0].query.has("trigger"), false);
   assert.equal(first.controls.get("[data-update-history-notice]").textContent, "Loading update history…");
   requests[0].resolve({ attempts: [attempt], next_cursor: "older-1" });
   await settle();
@@ -130,7 +133,7 @@ async function test() {
   requests[4].resolve({ attempts: [] });
   await settle();
   assert.equal(returning.list.parentElement.hidden, true);
-  assert.equal(returning.controls.get("[data-update-history-notice]").textContent, "No failed update attempts.");
+  assert.equal(returning.controls.get("[data-update-history-notice]").textContent, "No failed update attempts for this connection.");
 
   returning.controls.get("[data-update-history-refresh]").click();
   requests[5].resolve({ attempts: [attempt] });
@@ -150,6 +153,56 @@ async function test() {
   await settle();
   openDetails(reopened, attempt.id);
   assert.match(dialogMarkup, /Manual pull failed/, "opening the tab again sees newly recorded failures");
+
+  const selectTrigger = value => elements.get("update-history-trigger").valuechange({ detail: { value } });
+  selectTrigger("automatic");
+  const automaticPath = "/workloads?update_history=1&history_connection=edge&history_failures=1&history_trigger=automatic";
+  assert.equal(location.hash, `#${automaticPath}`);
+  assert.equal(requests[8].query.toString(), "limit=25&connection_id=edge&failures_only=true&trigger=automatic");
+  requests[8].resolve({ attempts: [] });
+  await settle();
+  assert.equal(reopened.controls.get("[data-update-history-notice]").textContent, "No failed automatic update attempts for this connection.");
+
+  reopened.controls.get("[data-update-history-refresh]").click();
+  assert.equal(requests[9].query.get("trigger"), "automatic");
+  requests[9].resolve({ attempts: [attempt], next_cursor: "older-automatic" });
+  await settle();
+  reopened.controls.get("[data-update-history-more]").click();
+  assert.equal(requests[10].query.toString(), "limit=25&connection_id=edge&failures_only=true&trigger=automatic&cursor=older-automatic");
+  requests[10].resolve({ attempts: [{ ...attempt, id: "older", workload_name: "older" }] });
+  await settle();
+  assert.ok(reopened.list.innerHTML.includes(`history_return=${encodeURIComponent(automaticPath)}`));
+
+  state.route.restoreUpdateHistory = true;
+  const filteredReturn = fixtures();
+  context.bindWorkloadUpdateHistory();
+  assert.equal(requests.length, 11, "returning from filtered logs reuses the loaded pages");
+  assert.match(filteredReturn.list.innerHTML, /older/);
+  selectTrigger("manual");
+  assert.equal(requests[11].query.get("trigger"), "manual");
+  assert.equal(requests[11].query.has("cursor"), false, "changing trigger starts a new result set");
+  selectTrigger("all");
+  assert.equal(requests[11].signal.aborted, true);
+  assert.equal(requests[12].query.toString(), "limit=25&connection_id=edge&failures_only=true");
+  assert.doesNotMatch(location.hash, /history_trigger/);
+  requests[12].resolve({ attempts: [attempt] });
+  await settle();
+
+  state.route = { params: new URLSearchParams({ update_history: "1", history_trigger: "manual" }) };
+  assert.match(context.workloadUpdateHistoryView(), /id="update-history-trigger"[^>]*data-selected="manual"/);
+  fixtures();
+  context.bindWorkloadUpdateHistory();
+  assert.equal(requests[13].query.get("trigger"), "manual", "deep links restore the trigger filter");
+  requests[13].resolve({ attempts: [] });
+  await settle();
+  state.route.params.set("history_trigger", "unknown");
+  assert.match(context.workloadUpdateHistoryView(), /id="update-history-trigger"[^>]*data-selected="all"/);
+  fixtures();
+  context.bindWorkloadUpdateHistory();
+  assert.equal(requests[14].query.has("trigger"), false, "unknown deep-link values fall back to all triggers");
+  requests[14].resolve({ attempts: [] });
+  await settle();
+
   const manual = context.updateHistoryAttemptRow({ ...attempt, trigger: "manual", attempted_reference: "nginx:1.28" }, "/workloads?update_history=1");
   assert.match(manual, /Manual/);
   assert.match(manual, /nginx:[\s\S]*stable → 1.28/);
