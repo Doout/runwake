@@ -131,18 +131,11 @@
       if (stream.request.update_attempt) scheduleActivityRender(true);
     });
     source.addEventListener("error", async () => {
-      if (state.stream !== stream || stream.eventSources.get(key)?.source !== source || status.ended) return;
+      const isCurrent = () => state.stream === stream && stream.eventSources.get(key) === status && !status.ended;
+      if (!isCurrent()) return;
       source.close();
-      try {
-        const authResponse = await fetch("/api/v1/meta", { credentials: "same-origin", cache: "no-store" });
-        if (authResponse.status === 401) {
-          status.state = "authentication-required";
-          state.authenticated = false;
-          renderLogin();
-          return;
-        }
-      } catch { /* A network failure still uses bounded retry below. */ }
-      if (state.stream !== stream || status.ended) return;
+      await refreshAuth({ background: true, isCurrent });
+      if (!isCurrent()) return;
       if (stream.request.update_attempt) {
         status.state = "ended";
         stream.historyLoading = false;

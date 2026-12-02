@@ -416,25 +416,31 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   let authRefresh = null;
-  async function refreshAuth() {
-    if (authRefresh) return authRefresh;
-    authRefresh = (async () => {
-      try {
+  async function refreshAuth({ background = false, isCurrent } = {}) {
+    if (!authRefresh) {
+      authRefresh = (async () => {
         const response = await fetch("/api/v1/auth/status", { credentials: "same-origin", cache: "no-store" });
         if (!response.ok) throw new Error("Could not check authentication status.");
         const status = await response.json();
-        state.authReady = true;
-        state.authenticated = Boolean(status.authenticated && !status.setup_required);
-        if (state.authenticated) void renderRoute();
-        else renderLogin(status);
-      } catch (error) {
-        state.authReady = false;
-        app.className = "login-screen";
-        app.innerHTML = `<div class="login-card"><h1>Unable to connect</h1><p>Could not check authentication status. Check the server connection and try again.</p><button type="button" class="btn primary" id="auth-retry">Try again</button></div>`;
-        document.getElementById("auth-retry").addEventListener("click", () => void refreshAuth());
-      }
-    })().finally(() => { authRefresh = null; });
-    return authRefresh;
+        if (typeof status?.authenticated !== "boolean") throw new Error("Invalid authentication status.");
+        return status;
+      })().finally(() => { authRefresh = null; });
+    }
+    try {
+      const status = await authRefresh;
+      const authenticated = status.authenticated && !status.setup_required;
+      if (background && (authenticated || !state.authenticated || isCurrent?.() === false)) return;
+      state.authReady = true;
+      state.authenticated = authenticated;
+      if (authenticated) void renderRoute();
+      else renderLogin(status);
+    } catch (error) {
+      if (background) return;
+      state.authReady = false;
+      app.className = "login-screen";
+      app.innerHTML = `<div class="login-card"><h1>Unable to connect</h1><p>Could not check authentication status. Check the server connection and try again.</p><button type="button" class="btn primary" id="auth-retry">Try again</button></div>`;
+      document.getElementById("auth-retry").addEventListener("click", () => void refreshAuth());
+    }
   }
 
   async function signOut() {
@@ -6255,18 +6261,11 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       if (stream.request.update_attempt) scheduleActivityRender(true);
     });
     source.addEventListener("error", async () => {
-      if (state.stream !== stream || stream.eventSources.get(key)?.source !== source || status.ended) return;
+      const isCurrent = () => state.stream === stream && stream.eventSources.get(key) === status && !status.ended;
+      if (!isCurrent()) return;
       source.close();
-      try {
-        const authResponse = await fetch("/api/v1/meta", { credentials: "same-origin", cache: "no-store" });
-        if (authResponse.status === 401) {
-          status.state = "authentication-required";
-          state.authenticated = false;
-          renderLogin();
-          return;
-        }
-      } catch { /* A network failure still uses bounded retry below. */ }
-      if (state.stream !== stream || status.ended) return;
+      await refreshAuth({ background: true, isCurrent });
+      if (!isCurrent()) return;
       if (stream.request.update_attempt) {
         status.state = "ended";
         stream.historyLoading = false;
