@@ -105,6 +105,8 @@ func Start(ctx context.Context, config ServerConfig) (*RunningServer, error) {
 	metricStreams := metrics.NewManager(factory)
 	workloads := workloadcache.NewMemory()
 	appServer, err := server.New(server.Config{
+		RoutebellSocket:       os.Getenv("RUNWAKE_ROUTEBELL_SOCKET"),
+		RoutebellConnectionID: os.Getenv("RUNWAKE_ROUTEBELL_CONNECTION_ID"),
 		State:                 state,
 		Secrets:               secrets,
 		Factory:               factory,

@@ -22,6 +22,8 @@ import (
 )
 
 type Config struct {
+	RoutebellSocket       string
+	RoutebellConnectionID string
 	Admin                 *store.AdminStore
 	State                 *store.Store
 	Secrets               *store.SecretStore
@@ -40,6 +42,7 @@ type Config struct {
 }
 
 type Server struct {
+	routebell             *routebellController
 	imageSchedules        imageCheckScheduler
 	updateNow             func() time.Time
 	registry              imageRegistryChecker
@@ -77,7 +80,12 @@ func New(config Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	routebell, err := newRoutebellController(config)
+	if err != nil {
+		return nil, err
+	}
 	return &Server{
+		routebell: routebell,
 		updateNow: time.Now, registry: imageregistry.New(), registryChecks: make(chan struct{}, 4),
 		state:                 config.State,
 		secrets:               config.Secrets,
@@ -140,6 +148,8 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/stop", s.handleDockerContainerStop)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/containers/{container_id}/restart", s.handleDockerContainerRestart)
 	api.HandleFunc("DELETE /api/v1/connections/{id}/docker/containers/{container_id}", s.handleDockerContainerDelete)
+	api.HandleFunc("GET /api/v1/connections/{id}/docker/routebell", s.handleRoutebell)
+	api.HandleFunc("POST /api/v1/connections/{id}/docker/routebell/wake", s.handleRoutebell)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/compose/restart", s.handleDockerComposeRestart)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/compose/preview", s.handleComposeOperation)
 	api.HandleFunc("POST /api/v1/connections/{id}/docker/compose/apply", s.handleComposeOperation)
