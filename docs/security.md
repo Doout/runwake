@@ -6,10 +6,12 @@ Runwake crosses infrastructure trust boundaries. This document states what the M
 
 Create the administrator before publishing a shared or remotely reachable
 server. Runwake stores the administrator's bcrypt password hash in the data
-directory. Browser sign-in issues an HttpOnly, SameSite=Strict cookie backed
-by an in-memory session that lasts up to 30 days. Sign-out or a server
-restart ends the session. An optional `RUNWAKE_AUTH_TOKEN` grants bearer access
-to protected APIs after setup. [Administrator setup and token migration](authentication.md)
+directory. Browser sign-in issues an HttpOnly, SameSite=Strict cookie. Runwake
+stores session token hashes in the data directory. Sessions expire 30 days after
+sign-in and survive restarts when the data directory is preserved. Sign-out
+revokes the current session, and replacing the administrator credentials
+invalidates all existing browser sessions. An optional `RUNWAKE_AUTH_TOKEN`
+grants bearer access to protected APIs after setup. [Administrator setup and token migration](authentication.md)
 
 Terminate HTTPS at a trusted reverse proxy for remote access. Preserve the
 public `Host` and have the proxy set `X-Forwarded-Proto` to `https` for

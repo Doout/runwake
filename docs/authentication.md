@@ -17,6 +17,19 @@ administrator until the account is created. With no administrator and no
 legacy access token configured, the first visitor who completes setup becomes
 the administrator.
 
+### Browser sessions
+
+Browser sessions expire 30 days after sign-in. They survive sleep and server
+restarts when Runwake uses the same persistent data directory and the browser
+retains its session cookie. Sign out to end the current session. Replacing the
+administrator credentials invalidates all existing browser sessions.
+
+Run a single active Runwake process per data directory so session updates,
+including sign-outs, are preserved.
+
+When upgrading from a release that kept sessions in memory, sign in again once
+to create a persistent session.
+
 ### CI/CD provisioning
 
 Set `RUNWAKE_ADMIN_USERNAME` and exactly one of
@@ -60,8 +73,10 @@ empty volume.
 ### Kubernetes deployment
 
 Set the image in the [Kubernetes deployment manifest](../deploy/runwake-server.yaml)
-to your Runwake build. The image runs as UID and GID `10001`. Ensure the
-`runwake-data` persistent volume is writable by that user. Before deploying,
+to your Runwake build. The deployment uses one replica and the `Recreate`
+strategy so the previous pod stops before the replacement starts during an
+update. The image runs as UID and GID `10001`. Ensure the `runwake-data`
+persistent volume is writable by that user. Before deploying,
 create the `runwake-system` namespace and populate the `runwake-server`
 Secret with its required `secret-key` from your deployment secret store.
 Keep the existing encryption key when upgrading. The optional `auth-token`
