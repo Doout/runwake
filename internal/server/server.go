@@ -73,6 +73,10 @@ func New(config Config) (*Server, error) {
 	if config.HTTPClient == nil {
 		config.HTTPClient = &http.Client{Timeout: 8 * time.Second}
 	}
+	auth, err := newAuth(config.Admin, config.AuthToken, config.State.Dir())
+	if err != nil {
+		return nil, err
+	}
 	return &Server{
 		updateNow: time.Now, registry: imageregistry.New(), registryChecks: make(chan struct{}, 4),
 		state:                 config.State,
@@ -82,7 +86,7 @@ func New(config Config) (*Server, error) {
 		metrics:               config.Metrics,
 		workloads:             config.Workloads,
 		agents:                config.Agents,
-		auth:                  newAuth(config.Admin, config.AuthToken),
+		auth:                  auth,
 		assets:                config.Assets,
 		logger:                config.Logger,
 		version:               config.Version,

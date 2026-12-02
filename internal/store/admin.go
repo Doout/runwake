@@ -1,6 +1,7 @@
 package store
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -165,14 +166,32 @@ func (s *AdminStore) Create(username, password string) error {
 	return d.Sync()
 }
 
+// Fingerprint identifies the current credential record without exposing it.
+func (s *AdminStore) Fingerprint() ([sha256.Size]byte, error) {
+	record, err := s.load()
+	if err != nil || record == nil {
+		return [sha256.Size]byte{}, err
+	}
+	return adminFingerprint(record), nil
+}
+
+func adminFingerprint(record *adminRecord) [sha256.Size]byte {
+	return sha256.Sum256([]byte(record.Username + "\x00" + record.PasswordHash))
+}
+
 func (s *AdminStore) Authenticate(username, password string) (bool, error) {
+	ok, _, err := s.AuthenticateWithFingerprint(username, password)
+	return ok, err
+}
+
+func (s *AdminStore) AuthenticateWithFingerprint(username, password string) (bool, [sha256.Size]byte, error) {
 	record, err := s.load()
 	if err != nil || record == nil || !validAdminPassword(password) {
-		return false, err
+		return false, [sha256.Size]byte{}, err
 	}
 	err = bcrypt.CompareHashAndPassword([]byte(record.PasswordHash), []byte(password))
 	if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
-		return false, nil
+		return false, [sha256.Size]byte{}, nil
 	}
-	return username == record.Username && err == nil, err
+	return username == record.Username && err == nil, adminFingerprint(record), err
 }

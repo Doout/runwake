@@ -159,7 +159,12 @@ func (f finiteActivityFactory) ProviderFor(model.Connection) (provider.Provider,
 
 func newTestServer(t *testing.T, authToken string) (*Server, *store.Store, *store.SecretStore, *fakeProvider) {
 	t.Helper()
-	state, err := store.Open(t.TempDir(), model.DefaultSettings())
+	return newTestServerInDataDir(t, t.TempDir(), authToken)
+}
+
+func newTestServerInDataDir(t *testing.T, dataDir, authToken string) (*Server, *store.Store, *store.SecretStore, *fakeProvider) {
+	t.Helper()
+	state, err := store.Open(dataDir, model.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

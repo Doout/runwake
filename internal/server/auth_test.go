@@ -1,13 +1,18 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -42,16 +47,30 @@ func signedInHandler(t *testing.T, s *Server) http.Handler {
 	})
 }
 
+func checkAuthRequest(t *testing.T, h http.Handler, want int, method, path, body string, cookie *http.Cookie, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	res := authRequest(h, method, path, body, cookie, headers)
+	if res.Code != want {
+		t.Fatalf("%s %s status %d, expected %d: %s", method, path, res.Code, want, res.Body.String())
+	}
+	return res
+}
+
+func authResponseCookie(t *testing.T, res *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	cookies := res.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != sessionCookie {
+		t.Fatal("expected one Runwake session cookie")
+	}
+	return cookies[0]
+}
+
 func TestAdminSessionLifecycle(t *testing.T) {
 	s, _, _, _ := newTestServer(t, "")
 	h := s.Handler()
 	check := func(want int, method, path, body string, cookie *http.Cookie, headers map[string]string) *httptest.ResponseRecorder {
 		t.Helper()
-		res := authRequest(h, method, path, body, cookie, headers)
-		if res.Code != want {
-			t.Fatalf("%s %s status %d, expected %d: %s", method, path, res.Code, want, res.Body.String())
-		}
-		return res
+		return checkAuthRequest(t, h, want, method, path, body, cookie, headers)
 	}
 	status := func(cookie *http.Cookie, setup, authenticated bool) {
 		t.Helper()
@@ -106,6 +125,155 @@ func TestAdminSessionLifecycle(t *testing.T) {
 	check(401, "GET", "settings", "", newCookie, nil)
 }
 
+func TestAdminSessionSurvivesRestartAndLogout(t *testing.T) {
+	s, state, _, _ := newTestServer(t, "")
+	h := s.Handler()
+	secure := map[string]string{"X-Forwarded-Proto": "https", "Origin": "https://example.com"}
+	setup := checkAuthRequest(t, h, 204, "POST", "auth/setup", testCredentials, nil, secure)
+	setupCookie := authResponseCookie(t, setup)
+	login := checkAuthRequest(t, h, 204, "POST", "auth/login", testCredentials, setupCookie, secure)
+	cookie := authResponseCookie(t, login)
+	if cookie.Value == setupCookie.Value || !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/" || cookie.MaxAge != int(sessionTTL.Seconds()) {
+		t.Fatal("login did not rotate the session and set secure cookie attributes")
+	}
+	otherCookie := authResponseCookie(t, checkAuthRequest(t, h, 204, "POST", "auth/login", testCredentials, nil, secure))
+
+	restarted, _, _, _ := newTestServerInDataDir(t, state.Dir(), "")
+	h = restarted.Handler()
+	res := checkAuthRequest(t, h, 200, "GET", "auth/status", "", cookie, secure)
+	var status struct {
+		Authenticated bool `json:"authenticated"`
+		SetupRequired bool `json:"setup_required"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &status); err != nil || !status.Authenticated || status.SetupRequired {
+		t.Fatalf("auth status after restart: %s", res.Body)
+	}
+	checkAuthRequest(t, h, 200, "GET", "settings", "", cookie, secure)
+	checkAuthRequest(t, h, 401, "GET", "settings", "", setupCookie, secure)
+	checkAuthRequest(t, h, 403, "POST", "auth/logout", "", cookie, map[string]string{"X-Forwarded-Proto": "https", "Origin": "https://other.example.com"})
+	checkAuthRequest(t, h, 200, "GET", "settings", "", cookie, secure)
+	logout := checkAuthRequest(t, h, 204, "POST", "auth/logout", "", cookie, secure)
+	cleared := authResponseCookie(t, logout)
+	if cleared.MaxAge >= 0 || cleared.Value != "" || !cleared.Secure {
+		t.Fatal("logout did not clear the secure cookie")
+	}
+	checkAuthRequest(t, h, 401, "GET", "settings", "", cookie, secure)
+
+	restarted, _, _, _ = newTestServerInDataDir(t, state.Dir(), "")
+	h = restarted.Handler()
+	checkAuthRequest(t, h, 401, "GET", "settings", "", cookie, secure)
+	checkAuthRequest(t, h, 200, "GET", "settings", "", otherCookie, secure)
+}
+
+func TestPersistedSessionExpiresAtOriginalDeadline(t *testing.T) {
+	s, state, _, _ := newTestServer(t, "")
+	cookie := authResponseCookie(t, checkAuthRequest(t, s.Handler(), 204, "POST", "auth/setup", testCredentials, nil, nil))
+	deadlineOf := func(s *Server) time.Time {
+		t.Helper()
+		var deadline time.Time
+		checkAuthRequest(t, s.auth.middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			deadline, _ = r.Context().Deadline()
+			w.WriteHeader(http.StatusNoContent)
+		})), 204, "GET", "settings", "", cookie, nil)
+		if deadline.IsZero() {
+			t.Fatal("authenticated request has no session deadline")
+		}
+		return deadline
+	}
+	deadline := deadlineOf(s)
+	restarted, _, _, _ := newTestServerInDataDir(t, state.Dir(), "")
+	if !deadlineOf(restarted).Equal(deadline) {
+		t.Fatal("restart changed the original session deadline")
+	}
+
+	path := filepath.Join(state.Dir(), "sessions.json")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		t.Fatal("session file is accessible to other users")
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(body, []byte(cookie.Value)) {
+		t.Fatal("raw session cookie was persisted")
+	}
+	var file sessionFile
+	if decodeErr := json.Unmarshal(body, &file); decodeErr != nil {
+		t.Fatal(decodeErr)
+	}
+	if len(file.Sessions) != 1 || !file.Sessions[0].Expires.Equal(deadline) {
+		t.Fatal("session file did not retain the original deadline")
+	}
+	digest := sha256.Sum256([]byte(cookie.Value))
+	if file.Sessions[0].Key != hex.EncodeToString(digest[:]) {
+		t.Fatal("session file did not store the cookie digest")
+	}
+	checkAuthRequest(t, restarted.Handler(), 401, "GET", "settings", "", &http.Cookie{Name: sessionCookie, Value: file.Sessions[0].Key}, nil)
+	file.Sessions[0].Expires = time.Now().Add(-time.Minute)
+	updated, err := json.Marshal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, updated, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	restarted, _, _, _ = newTestServerInDataDir(t, state.Dir(), "")
+	checkAuthRequest(t, restarted.Handler(), 401, "GET", "settings", "", cookie, nil)
+}
+
+func TestPersistedSessionInvalidAfterAdminReset(t *testing.T) {
+	s, state, _, _ := newTestServer(t, "")
+	cookie := authResponseCookie(t, checkAuthRequest(t, s.Handler(), 204, "POST", "auth/setup", testCredentials, nil, nil))
+	if err := os.Remove(filepath.Join(state.Dir(), "administrator.json")); err != nil {
+		t.Fatal(err)
+	}
+	restarted, _, _, _ := newTestServerInDataDir(t, state.Dir(), "")
+	h := restarted.Handler()
+	checkAuthRequest(t, h, 401, "GET", "settings", "", cookie, nil)
+	replacement := authResponseCookie(t, checkAuthRequest(t, h, 204, "POST", "auth/setup", testCredentials, nil, nil))
+	checkAuthRequest(t, h, 401, "GET", "settings", "", cookie, nil)
+
+	restarted, _, _, _ = newTestServerInDataDir(t, state.Dir(), "")
+	h = restarted.Handler()
+	checkAuthRequest(t, h, 401, "GET", "settings", "", cookie, nil)
+	checkAuthRequest(t, h, 200, "GET", "settings", "", replacement, nil)
+}
+
+func TestSessionWriteFailureCanBeRetried(t *testing.T) {
+	s, state, _, _ := newTestServer(t, "")
+	h := s.Handler()
+	cookie := authResponseCookie(t, checkAuthRequest(t, h, 204, "POST", "auth/setup", testCredentials, nil, nil))
+	path := filepath.Join(state.Dir(), "sessions.json")
+	backup := path + ".backup"
+	if err := os.Rename(path, backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	login := checkAuthRequest(t, h, 500, "POST", "auth/login", testCredentials, cookie, nil)
+	checkAuthRequest(t, h, 200, "GET", "settings", "", cookie, nil)
+	logout := checkAuthRequest(t, h, 500, "POST", "auth/logout", "", cookie, nil)
+	if len(login.Result().Cookies()) != 0 || len(logout.Result().Cookies()) != 0 {
+		t.Fatal("failed session changes sent a cookie")
+	}
+	checkAuthRequest(t, h, 401, "GET", "settings", "", cookie, nil)
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(backup, path); err != nil {
+		t.Fatal(err)
+	}
+	checkAuthRequest(t, h, 204, "POST", "auth/logout", "", cookie, nil)
+	restarted, _, _, _ := newTestServerInDataDir(t, state.Dir(), "")
+	checkAuthRequest(t, restarted.Handler(), 401, "GET", "settings", "", cookie, nil)
+}
+
 func TestLegacyTokenClaimAndMachineAccess(t *testing.T) {
 	const token = "old-configured-token"
 	mac := hmac.New(sha256.New, []byte(token))
@@ -155,13 +323,15 @@ func TestLegacyTokenClaimAndMachineAccess(t *testing.T) {
 }
 
 func TestLogoutCancelsInFlightSession(t *testing.T) {
-	s, _, _, _ := newTestServer(t, "")
+	s, state, _, _ := newTestServer(t, "")
 	h := s.Handler()
 	setup := authRequest(h, "POST", "auth/setup", testCredentials, nil, nil)
 	if setup.Code != http.StatusNoContent || len(setup.Result().Cookies()) != 1 {
 		t.Fatalf("setup failed: %d", setup.Code)
 	}
 	cookie := setup.Result().Cookies()[0]
+	s, _, _, _ = newTestServerInDataDir(t, state.Dir(), "")
+	h = s.Handler()
 	started := make(chan context.Context, 1)
 	handler := s.auth.middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { started <- r.Context(); <-r.Context().Done() }))
 	go authRequest(handler, "GET", "workloads/stream", "", cookie, nil)
