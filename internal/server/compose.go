@@ -75,7 +75,7 @@ func (s *Server) handleComposeOperation(w http.ResponseWriter, r *http.Request) 
 	if apply {
 		applyCtx, end := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer end()
-		runComposeOperation(applyCtx, compose, &plan, func() bool {
+		runComposeOperation(applyCtx, composeStopRecorder{DockerComposeController: compose, server: s, connection: connection}, &plan, func() bool {
 			current, found := s.state.GetConnection(connection.ID)
 			return found && current.CanManageDocker()
 		})

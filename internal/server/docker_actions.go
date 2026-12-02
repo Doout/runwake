@@ -11,6 +11,7 @@ import (
 
 	"github.com/Doout/runwake/internal/model"
 	"github.com/Doout/runwake/internal/provider"
+	"github.com/Doout/runwake/internal/store"
 )
 
 var dockerContainerIDPattern = regexp.MustCompile(`^[a-f0-9]{12,64}$`)
@@ -65,7 +66,19 @@ func (s *Server) handleDockerContainerLifecycle(w http.ResponseWriter, r *http.R
 	if action == "start" {
 		err = lifecycle.StartContainer(ctx, containerID)
 	} else {
-		err = lifecycle.StopContainer(ctx, containerID, timeoutSeconds)
+		if evidence, ok := lifecycle.(provider.DockerStopEvidence); ok {
+			var details *model.DockerWorkload
+			details, err = evidence.StopContainerWithEvidence(ctx, containerID, timeoutSeconds)
+			if err == nil && details != nil {
+				if _, saveErr := s.state.DockerStops(connection, func(stops map[string]store.DockerStop) {
+					stops[containerID] = store.DockerStop{StartedAt: *details.StartedAt, FinishedAt: *details.FinishedAt}
+				}); saveErr != nil {
+					s.logger.Warn("could not record Docker stop", "error", saveErr)
+				}
+			}
+		} else {
+			err = lifecycle.StopContainer(ctx, containerID, timeoutSeconds)
+		}
 		status = "stopped"
 	}
 	if err != nil {

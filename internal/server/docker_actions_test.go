@@ -81,3 +81,59 @@ func TestDockerContainerLifecycle(t *testing.T) {
 		t.Fatalf("engine actions = %v", actions)
 	}
 }
+
+func TestDockerStopRecordsOnlyChangedLifecycle(t *testing.T) {
+	const id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	running := true
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			_, _ = fmt.Fprint(w, `{"ApiVersion":"1.55"}`)
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/json"):
+			state := "running"
+			finished := "0001-01-01T00:00:00Z"
+			if !running {
+				state = "exited"
+				finished = "2026-01-01T00:01:00Z"
+			}
+			_, _ = fmt.Fprintf(w, `{"Id":%q,"State":{"Status":%q,"Running":%t,"StartedAt":"2026-01-01T00:00:00Z","FinishedAt":%q}}`, id, state, running, finished)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/stop"):
+			if !running {
+				w.WriteHeader(http.StatusNotModified)
+			} else {
+				running = false
+				w.WriteHeader(http.StatusNoContent)
+			}
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer engine.Close()
+	s, state, _, _ := newTestServer(t, "")
+	s.factory = &provider.DirectFactory{}
+	c := model.Connection{ID: "docker", Kind: model.ConnectionDocker, Mode: model.ModeDirect, AccessMode: model.AccessManage, Docker: &model.DockerConnection{Endpoint: engine.URL}}
+	if err := state.SaveConnection(c); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = state.GetConnection(c.ID)
+	handler := signedInHandler(t, s)
+	stop := func() {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/connections/docker/docker/containers/"+id+"/stop", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("stop: %d %s", w.Code, w.Body.String())
+		}
+	}
+	stop()
+	records, err := state.DockerStops(c, nil)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records=%v err=%v", records, err)
+	}
+	stop()
+	records, err = state.DockerStops(c, nil)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("no-op stop records=%v err=%v", records, err)
+	}
+}

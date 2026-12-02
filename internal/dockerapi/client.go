@@ -229,22 +229,27 @@ func (c *Client) change(ctx context.Context, method, resource string, query url.
 }
 
 func (c *Client) changeWithClient(ctx context.Context, client *http.Client, method, resource string, query url.Values, acceptedStatuses ...int) error {
+	_, err := c.changeWithStatus(ctx, client, method, resource, query, acceptedStatuses...)
+	return err
+}
+
+func (c *Client) changeWithStatus(ctx context.Context, client *http.Client, method, resource string, query url.Values, acceptedStatuses ...int) (int, error) {
 	u := *c.baseURL
 	u.Path = path.Join(u.Path, c.apiPath(resource))
 	u.RawQuery = query.Encode()
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	req.Header.Set("User-Agent", "runwake/0.1")
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	if (resp.StatusCode >= 200 && resp.StatusCode < 300) || slices.Contains(acceptedStatuses, resp.StatusCode) {
-		return nil
+		return resp.StatusCode, nil
 	}
 	var payload struct {
 		Message string `json:"message"`
@@ -253,7 +258,7 @@ func (c *Client) changeWithClient(ctx context.Context, client *http.Client, meth
 	if payload.Message == "" {
 		payload.Message = strings.TrimSpace(string(data))
 	}
-	return fmt.Errorf("docker API %s %s returned %s: %s", method, resource, resp.Status, payload.Message)
+	return resp.StatusCode, fmt.Errorf("docker API %s %s returned %s: %s", method, resource, resp.Status, payload.Message)
 }
 
 type Version struct {
@@ -293,7 +298,10 @@ type ContainerInspect struct {
 		ExposedPorts map[string]struct{} `json:"ExposedPorts"`
 	} `json:"Config"`
 	HostConfig struct {
-		NetworkMode string `json:"NetworkMode"`
+		NetworkMode   string `json:"NetworkMode"`
+		RestartPolicy struct {
+			Name string `json:"Name"`
+		} `json:"RestartPolicy"`
 	} `json:"HostConfig"`
 	NetworkSettings struct {
 		Ports map[string][]struct {
@@ -423,11 +431,51 @@ func (c *Client) StartContainer(ctx context.Context, id string) error {
 	return c.setContainerRunning(ctx, c.httpClient, id, "start", nil)
 }
 
+// StopContainerWithEvidence records the exact Docker lifecycle stopped by this call.
+func (c *Client) StopContainerWithEvidence(ctx context.Context, id string, timeoutSeconds int) (*model.DockerWorkload, error) {
+	if _, err := hex.DecodeString(id); len(id) != 64 || err != nil {
+		return nil, errors.New("a full Docker container ID is required")
+	}
+	before, err := c.Inspect(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if before.ID != id {
+		return nil, errors.New("docker did not return the requested full container ID")
+	}
+	query := url.Values{"t": {strconv.Itoa(timeoutSeconds)}}
+	client := c.httpClient
+	if transport, ok := client.Transport.(*http.Transport); ok && time.Duration(timeoutSeconds+15)*time.Second > transport.ResponseHeaderTimeout {
+		mutationTransport := transport.Clone()
+		mutationTransport.ResponseHeaderTimeout = time.Duration(timeoutSeconds+15) * time.Second
+		client = &http.Client{Transport: mutationTransport}
+		defer client.CloseIdleConnections()
+	}
+	status, err := c.changeWithStatus(ctx, client, http.MethodPost, "/containers/"+url.PathEscape(id)+"/stop", query, http.StatusNotModified)
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusNotModified || !before.State.Running {
+		return nil, nil
+	}
+	after, err := c.Inspect(ctx, id)
+	if err != nil {
+		return nil, nil
+	} // Stop succeeded; missing evidence must not change the action result.
+	if after.ID != id || after.State.Status != "exited" || after.State.OOMKilled || after.State.Dead || after.State.Error != "" || before.State.StartedAt != after.State.StartedAt {
+		return nil, nil
+	}
+	details := dockerWorkloadDetails(after, nil, after.State.Status)
+	if details.StartedAt == nil || details.FinishedAt == nil || details.FinishedAt.Before(*details.StartedAt) {
+		return nil, nil
+	}
+	return details, nil
+}
+
 func (c *Client) StopContainer(ctx context.Context, id string, timeoutSeconds int) error {
 	query := url.Values{"t": {strconv.Itoa(timeoutSeconds)}}
 	client := c.httpClient
 	if transport, ok := client.Transport.(*http.Transport); ok && time.Duration(timeoutSeconds+15)*time.Second > transport.ResponseHeaderTimeout {
-		// The Engine answers after the grace period when it needs to force a stop.
 		mutationTransport := transport.Clone()
 		mutationTransport.ResponseHeaderTimeout = time.Duration(timeoutSeconds+15) * time.Second
 		client = &http.Client{Transport: mutationTransport}
@@ -643,6 +691,9 @@ func dockerWorkload(summary ContainerSummary, inspect ContainerInspect, connecti
 func dockerWorkloadDetails(inspect ContainerInspect, labels map[string]string, state string) *model.DockerWorkload {
 	details := &model.DockerWorkload{
 		ImageID:                inspect.Image,
+		RestartPolicy:          inspect.HostConfig.RestartPolicy.Name,
+		StateError:             inspect.State.Error != "",
+		Dead:                   inspect.State.Dead,
 		State:                  state,
 		OOMKilled:              inspect.State.OOMKilled,
 		ComposeProject:         labels["com.docker.compose.project"],
@@ -654,6 +705,10 @@ func dockerWorkloadDetails(inspect ContainerInspect, labels map[string]string, s
 		DependsOn:              composeDependencies(labels["com.docker.compose.depends_on"]),
 		Hostname:               inspect.Config.Hostname,
 		NetworkMode:            inspect.HostConfig.NetworkMode,
+	}
+	// These labels establish configuration only, not why the container stopped.
+	if strings.TrimSpace(labels["io.routebell.lifecycle.group"]) != "" || labels["io.routebell.lifecycle.member-idle-action"] == "stop" || labels["io.routebell.lifecycle.member-idle-action"] == "pause" {
+		details.WakeManager = "routebell"
 	}
 	if descriptor := inspect.ImageManifestDescriptor; descriptor != nil {
 		details.ImageManifestID = descriptor.Digest

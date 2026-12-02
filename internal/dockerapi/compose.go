@@ -12,6 +12,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/Doout/runwake/internal/model"
 )
 
 type ComposeTarget struct {
@@ -193,22 +195,27 @@ func buildComposePlan(containers []ContainerSummary, connection, project, servic
 // ApplyComposeTarget checks the previewed identity and state again immediately
 // before the Engine call, including targets later in a dependency chain.
 func (c *Client) ApplyComposeTarget(ctx context.Context, project, action string, target ComposeTarget) error {
+	_, err := c.ApplyComposeTargetWithEvidence(ctx, project, action, target)
+	return err
+}
+
+func (c *Client) ApplyComposeTargetWithEvidence(ctx context.Context, project, action string, target ComposeTarget) (*model.DockerWorkload, error) {
 	inspect, err := c.Inspect(ctx, target.ID)
 	if err != nil {
-		return errors.New("container is unavailable; refresh the preview")
+		return nil, errors.New("container is unavailable; refresh the preview")
 	}
 	labels := inspect.Config.Labels
 	if inspect.ID != target.ID || labels["com.docker.compose.project"] != project || labels["com.docker.compose.service"] != target.Service || isComposeOneOff(labels) || inspect.State.Status != target.State {
-		return errors.New("container changed since preview; refresh the preview")
+		return nil, errors.New("container changed since preview; refresh the preview")
 	}
 	switch action {
 	case "start":
-		return c.StartContainer(ctx, target.ID)
+		return nil, c.StartContainer(ctx, target.ID)
 	case "stop":
-		return c.StopContainer(ctx, target.ID, 10)
+		return c.StopContainerWithEvidence(ctx, target.ID, 10)
 	case "restart":
-		return c.RestartContainer(ctx, target.ID, 10)
+		return nil, c.RestartContainer(ctx, target.ID, 10)
 	default:
-		return errors.New("unknown Compose operation")
+		return nil, errors.New("unknown Compose operation")
 	}
 }

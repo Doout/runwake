@@ -613,6 +613,12 @@ func (s *Server) handleWorkloads(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			items, err := p.ListWorkloads(ctx)
+			stops, _ := s.state.DockerStops(connection, nil)
+			if err == nil {
+				for i := range items {
+					annotateDockerStop(stops, &items[i])
+				}
+			}
 			results <- result{id: connection.ID, items: items, err: err}
 		}(ctx, connection)
 	}
@@ -715,6 +721,7 @@ func (s *Server) handleWorkloadsStream(w http.ResponseWriter, r *http.Request) {
 
 			p, err := s.factory.ProviderFor(connection)
 			collected := []model.Workload{}
+			stops, _ := s.state.DockerStops(connection, nil)
 			if err == nil {
 				if streamer, streamOK := p.(provider.WorkloadStreamer); streamOK {
 					streamItems := make(chan model.Workload, 64)
@@ -724,6 +731,7 @@ func (s *Server) handleWorkloadsStream(w http.ResponseWriter, r *http.Request) {
 						close(streamItems)
 					}(ctx, streamer)
 					for item := range streamItems {
+						annotateDockerStop(stops, &item)
 						collected = append(collected, item)
 						select {
 						case items <- item:
@@ -736,6 +744,9 @@ func (s *Server) handleWorkloadsStream(w http.ResponseWriter, r *http.Request) {
 					var snapshot []model.Workload
 					snapshot, err = p.ListWorkloads(ctx)
 					if err == nil {
+						for i := range snapshot {
+							annotateDockerStop(stops, &snapshot[i])
+						}
 						collected = append(collected, snapshot...)
 						for _, item := range snapshot {
 							select {

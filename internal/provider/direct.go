@@ -205,3 +205,7 @@ func NewDockerRuntimeProvider(connectionID, name, endpoint string, material dock
 		client:     client,
 	}, nil
 }
+
+func (p *dockerProvider) StopContainerWithEvidence(ctx context.Context, id string, timeoutSeconds int) (*model.DockerWorkload, error) {
+	return p.client.StopContainerWithEvidence(ctx, id, timeoutSeconds)
+}

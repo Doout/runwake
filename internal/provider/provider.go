@@ -48,3 +48,8 @@ var ErrUnsupported = errors.New("unsupported connection")
 func Unsupported(c model.Connection) error {
 	return fmt.Errorf("%w: kind=%s mode=%s", ErrUnsupported, c.Kind, c.Mode)
 }
+
+// DockerStopEvidence identifies a successfully stopped container lifecycle.
+type DockerStopEvidence interface {
+	StopContainerWithEvidence(ctx context.Context, containerID string, timeoutSeconds int) (*model.DockerWorkload, error)
+}

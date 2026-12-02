@@ -230,6 +230,11 @@ type DockerImageUpdate struct {
 }
 
 type DockerWorkload struct {
+	RestartPolicy          string                    `json:"restart_policy,omitempty"`
+	StateError             bool                      `json:"state_error,omitempty"`
+	Dead                   bool                      `json:"dead,omitempty"`
+	WakeManager            string                    `json:"wake_manager,omitempty"`
+	StopReason             string                    `json:"stop_reason,omitempty"`
 	ImageID                string                    `json:"image_id,omitempty"`
 	ImageManifestID        string                    `json:"image_manifest_id,omitempty"`
 	ImageUpdate            *DockerImageUpdate        `json:"image_update,omitempty"`
