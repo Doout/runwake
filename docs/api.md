@@ -191,6 +191,36 @@ Compose deployment.
 Successful runtime actions invalidate that connection's in-memory workload and
 metric snapshots.
 
+## Routebell groups
+
+Runwake uses Routebell's private `workload_socket` for group status and wake.
+See [Routebell setup](../README.md#routebell) for socket sharing and permissions.
+
+### `GET /api/v1/connections/{id}/docker/routebell`
+
+Returns `configured` and a `groups` array. A verified group contains `project`,
+`group`, `state`, and `can_wake`. For an asleep group, `slept_at` gives the time of
+the last confirmed Routebell sleep if one was recorded. This time can predate a
+later stop performed outside Routebell. A group must cover one complete Compose
+project.
+`state` can be `asleep`, `starting`, `awake`, `stopping`, or `maintenance`.
+Status is available in either connection access mode. `can_wake` requires
+`manage` access and an asleep group that Routebell can wake. Runwake returns
+`502` if it cannot read the configured controller or Docker inventory.
+
+### `POST /api/v1/connections/{id}/docker/routebell/wake`
+
+```json
+{"project":"gallery","group":"gallery"}
+```
+
+Requires `manage` access on the configured direct Docker connection. Runwake
+checks the project and group membership before asking Routebell to wake it.
+Returns the verified group with `state: "awake"` on success, including when
+the group is already awake. Returns `403` when access is denied, `409` when the
+group cannot be verified or woken in its current state, and `502` when
+Routebell cannot confirm wake.
+
 ## Workloads
 
 ### `GET /api/v1/workloads`

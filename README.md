@@ -22,6 +22,8 @@ Open a workload name for its **Overview**, which shows runtime details and the l
 
 Docker containers appear in collapsible Compose project groups or in **Standalone containers** on each connection. Groups with running containers appear first. Paused containers stay in their usual group as **Paused**. Containers stay in their group as **Stopped** when Runwake records a stop or when a service with an `always` or `unless-stopped` restart policy or Routebell lifecycle management exits cleanly. Other exits, including crashes and completed one-off jobs, appear under **Exited**. Group headers count running, stopped, and paused containers separately.
 
+In **Workloads → Inventory**, a Compose project header shows **Asleep** when Routebell confirms its group is asleep. **Last sleep** shows how long ago Routebell recorded a sleep. Hover over it for the exact time, which can predate a later stop performed outside Routebell. If Routebell has no recorded sleep, the header shows **Asleep** by itself. Choose **Wake project** to wake an eligible group through Routebell. The button requires **Manage containers**. [Connect Routebell](#routebell)
+
 On a single Direct Docker connection, choose **Check images** from **More options** to compare each matching running container with its configured image tag and look for newer published numeric version tags. Open **Workloads → Automation** to schedule hourly image checks for a connection. [Check Docker images](docs/container-updates.md#check-images-in-workloads)
 
 On a Direct Docker connection that allows container changes, choose **Update** on an eligible running container to review the target image and confirm its replacement. [Update a container](docs/container-updates.md#update-a-container-in-workloads)
@@ -133,6 +135,22 @@ Runwake supports:
 Kubernetes metrics require Metrics Server or another `metrics.k8s.io` provider. Logs, events, and inventory continue working when metrics are unavailable.
 
 Remote agents are planned for a later release and are disabled in `0.1.x`.
+
+### Routebell
+
+1. Run a Routebell build that supports `workload_socket`. Set that field to a private Unix socket path such as `/run/routebell-workloads/workload.sock`. This socket serves group status and wake. Keep the separate admin socket private to Routebell.
+2. On Linux, put the workload socket in a directory owned by the Routebell user and a shared group, with setgid permissions `2750`. Routebell creates the socket with mode `0660`. Give the Runwake process the shared group. For a container deployment, add the shared numeric GID to the Runwake container and bind-mount the directory read-only so socket replacements remain visible.
+3. Save a **Direct Docker** connection in Runwake for the same Docker Engine. Find its `id` in the signed-in response from [`/api/v1/connections`](docs/api.md#get-apiv1connections).
+4. Set both variables in the Runwake service environment and restart Runwake. For Compose deployments, pass both variables in the Runwake service's `environment` section.
+
+   ```sh
+   RUNWAKE_ROUTEBELL_SOCKET=/run/routebell-workloads/workload.sock
+   RUNWAKE_ROUTEBELL_CONNECTION_ID=saved-connection-id
+   ```
+
+   Replace `saved-connection-id` with the saved connection ID and use the absolute socket path as seen by the Runwake process. Unset both variables to disable the integration.
+
+**View only** connections can display verified sleep status. Enable **Manage containers** on the configured connection to allow wake. Runwake displays the status when a single Routebell group covers the entire Compose project and its members match Docker inventory. Groups already asleep when Routebell begins tracking sleep times may have no timestamp.
 
 ## Security
 
