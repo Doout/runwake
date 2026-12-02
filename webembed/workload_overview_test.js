@@ -49,6 +49,31 @@ async function run() {
   assert.match(detail, /No local image change evidence available/);
   assert.doesNotMatch(context.workloadRow(stopped), /Image differs/);
 
+  const managedStop = {
+    ...stopped, state: "exited · unhealthy", severity: "error",
+    docker: { ...stopped.docker, state: "exited", exit_code: 143, stop_reason: "runwake", wake_manager: "routebell" },
+  };
+  context.relativeTime = value => value;
+  assert.match(context.workloadRow(managedStop), /workload-state-label other"[^>]*>Stopped<\/span>.*Exit code 143/);
+  assert.match(context.workloadRow(managedStop), /Open logs for job/);
+  assert.match(context.workloadRow(managedStop), /data-workload-metric-inactive="true"/);
+  assert.doesNotMatch(context.workloadRow(managedStop), /0\.00%|1\.00 MiB/);
+  assert.match(context.activityMetaHTML(managedStop, null, managedStop), /class="status other">Stopped<\/span>/);
+  assert.match(context.workloadOverview(managedStop, managedStop), /Stopped by Runwake/);
+  assert.match(context.workloadOverview(managedStop, managedStop), /Wake manager<\/dt><dd><span>Routebell/);
+
+  const serviceStop = {
+    ...managedStop, docker: { ...managedStop.docker, stop_reason: undefined, restart_policy: "always" },
+  };
+  assert.match(context.workloadRow(serviceStop), /workload-state-label other"[^>]*>Stopped<\/span>/);
+  assert.match(context.workloadOverview(serviceStop, serviceStop), /Restart policy<\/dt><dd><span>always/);
+  assert.doesNotMatch(context.workloadOverview(serviceStop, serviceStop), /Stopped by Runwake|Sleeping/);
+
+  const paused = { ...stopped, state: "paused · unhealthy", ready: 1, desired: 1, docker: { state: "paused" } };
+  const pausedMeta = context.activityMetaHTML(paused, null, paused);
+  assert.match(pausedMeta, /class="status other">Paused<\/span>/);
+  assert.doesNotMatch(pausedMeta, /1\/1 ready/);
+
   const running = {
     ...stopped, name: "queue", connection: "Production", state: "running",
     docker: { state: "running", image_update: {

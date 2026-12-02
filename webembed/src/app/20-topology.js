@@ -334,7 +334,7 @@
       topology_project: composeProjectName(workload),
     }));
     return `<article id="topology-focus" class="topology-node topology-focus-node" tabindex="0" data-topology-node data-topology-role="focus" data-topology-label="${html(workload.name)}" data-topology-connection="${html(workload.connection_id)}" data-topology-project="${html(composeProjectName(workload))}" data-topology-container="${html(workload.uid || "")}" data-topology-lifecycle-action="${html(lifecycleAction)}" data-topology-request="${activityRequest}" data-topology-openable="true" data-topology-targets="${html(targetIDs.join(" "))}" data-topology-dependencies="${html(dependencyIDs.join(" "))}" aria-label="${html(workload.name)} container. Double-click to open logs. Shift+F10 for actions.">
-      <div class="topology-node-heading"><span class="topology-node-mark">C</span><div><strong>${html(workload.name)}</strong><small>${html(service.name)}</small></div><span class="status ${statusBucket(workload)}">${html(workload.state || "Unknown")}</span>${topologyNodeToggle(workload.name, true)}</div>
+      <div class="topology-node-heading"><span class="topology-node-mark">C</span><div><strong>${html(workload.name)}</strong><small>${html(service.name)}</small></div><span class="status ${statusBucket(workload)}">${html(workloadStateText(workload))}</span>${topologyNodeToggle(workload.name, true)}</div>
       ${topologyNodeDetails(`${image ? `<div class="topology-image" title="${html(image)}">${html(image)}</div>` : ""}${runtimeDetail ? `<div class="topology-inline-facts"><span>${html(runtimeDetail)}</span></div>` : ""}${ports.length ? `<div class="topology-inline-facts"><strong>Ports</strong>${ports.map(port => `<code>${html(port)}</code>`).join("")}</div>` : ""}`, true)}
     </article>`;
   }
@@ -370,7 +370,7 @@
       ${topologyNodeDetails(`<div class="compose-service-actions">${composeScopeButtons(workloads[0].connection_id, composeProjectName(workloads[0]), service.name)}</div>${images.length ? `<div class="topology-image" title="${html(images.join(", "))}">${html(images.join(", "))}</div>` : ""}
       <div class="table-scroll" role="region" aria-label="${html(service.name)} containers" tabindex="0"><div class="topology-container-list">${workloads.map(workload => {
         const encoded = encodeURIComponent(JSON.stringify({ connection_id: workload.connection_id, kind: workload.kind, namespace: workload.namespace || "", name: workload.name, topology_project: composeProjectName(workload) }));
-        return `<button type="button" class="topology-container-link" data-workload="${encoded}"><span class="topology-container-state ${statusBucket(workload)}" aria-hidden="true"></span><span>${html(workload.name)}</span><span>${html(workload.state || "Unknown")}</span><span aria-hidden="true">→</span></button>`;
+        return `<button type="button" class="topology-container-link" data-workload="${encoded}"><span class="topology-container-state ${statusBucket(workload)}" aria-hidden="true"></span><span>${html(workload.name)}</span><span>${html(workloadStateText(workload))}</span><span aria-hidden="true">→</span></button>`;
       }).join("")}</div></div>
       ${ports.length ? `<div class="topology-inline-facts"><strong>Ports</strong>${ports.map(port => `<code>${html(port)}</code>`).join("")}</div>` : ""}
       ${dependencies.length ? `<div class="topology-dependencies"><strong>Depends on</strong><span>${dependencies.map(html).join(" · ")}</span></div>` : ""}`)}

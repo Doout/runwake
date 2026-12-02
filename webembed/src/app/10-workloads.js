@@ -481,17 +481,22 @@
       const lifecycle = workloadLifecycleBucket(item);
       if (item.platform === "docker" && lifecycle === "terminal") {
         exited.push(item);
-      } else if (item.platform === "docker" && lifecycle === "running") {
+      } else if (item.platform === "docker" && (lifecycle === "running" || lifecycle === "dormant")) {
         const project = composeProjectName(item);
         const key = workloadRunningGroupKey(item, project);
         if (!groups.has(key)) {
-          const group = { key, project, connectionID: item.connection_id, connection: item.connection || item.connection_id, items: [], metricKeys: [], updates: 0 };
+          const group = { key, project, connectionID: item.connection_id, connection: item.connection || item.connection_id, items: [], metricKeys: [], running: 0, stopped: 0, paused: 0, updates: 0 };
           groups.set(key, group);
           main.push({ group });
         }
         const group = groups.get(key);
         group.items.push(item);
-        if (hasRegistryImageUpdate(workloadRegistryImageResult(item))) group.updates++;
+        if (lifecycle === "running") {
+          group.running++;
+          if (hasRegistryImageUpdate(workloadRegistryImageResult(item))) group.updates++;
+        } else {
+          group[dockerDormantState(item)]++;
+        }
       } else {
         main.push({ item });
       }
@@ -645,7 +650,7 @@
   function filteredWorkloads() {
     const filters = state.filters;
     const needle = filters.search.toLowerCase();
-    const workloads = { running: [], other: [], terminal: [] };
+    const workloads = { running: [], dormant: [], other: [], terminal: [] };
     for (const item of state.workloads) {
       const registry = needle ? workloadRegistryImageResult(item) : null;
       const haystack = [
@@ -655,6 +660,7 @@
         item.namespace,
         composeProjectName(item),
         composeServiceName(item),
+        dockerDormantState(item),
         ...(item.images || []),
         registry?.newer_tag,
         hasRegistryImageUpdate(registry) ? "image update" : "",
@@ -666,13 +672,36 @@
         workloads[workloadLifecycleBucket(item)].push(item);
       }
     }
-    return workloads.running.concat(workloads.other, workloads.terminal);
+    return workloads.running.concat(workloads.dormant, workloads.other, workloads.terminal);
+  }
+
+  function dockerRuntimeState(item) {
+    return String(item.docker?.state || item.state || "").split(" · ", 1)[0].trim().toLowerCase();
+  }
+
+  function dockerDormantState(item) {
+    if (item.platform !== "docker") return "";
+    const runtimeState = dockerRuntimeState(item);
+    if (runtimeState === "paused") return "paused";
+    const runtime = item.docker;
+    if (runtimeState !== "exited" || !runtime || runtime.oom_killed || runtime.dead || runtime.state_error) return "";
+    if (runtime.stop_reason === "runwake") return "stopped";
+    const oneOff = String(item.labels?.["com.docker.compose.oneoff"] || "").toLowerCase();
+    const service = runtime.wake_manager === "routebell" || ["always", "unless-stopped"].includes(runtime.restart_policy);
+    const normalExit = runtime.exit_code === 0 || runtime.exit_code === 143;
+    return service && normalExit && oneOff !== "true" && oneOff !== "1" ? "stopped" : "";
+  }
+
+  function workloadStateText(item, fallback = "Unknown") {
+    const dormant = dockerDormantState(item);
+    return dormant ? dormant.charAt(0).toUpperCase() + dormant.slice(1) : item.state || fallback;
   }
 
   function workloadLifecycleBucket(item) {
     if (item.platform === "docker") {
-      const runtimeState = String(item.docker?.state || item.state || "").split(" · ", 1)[0].trim().toLowerCase();
+      const runtimeState = dockerRuntimeState(item);
       if (runtimeState === "running") return "running";
+      if (dockerDormantState(item)) return "dormant";
       if (runtimeState === "exited" || runtimeState === "dead") return "terminal";
     } else if (item.kind === "Pod") {
       if (item.state === "Running") return "running";
@@ -764,9 +793,13 @@
     return `<details class="metrics-availability"><summary>Metrics unavailable on ${count} connection${count === 1 ? "" : "s"}</summary><div>${Object.entries(state.metricErrors).map(([id, value]) => `${html(connectionName(id))}: ${html(value)}`).join(" · ")}</div></details>`;
   }
 
+  function workloadInventoryMetric(key, inactive) {
+    return inactive ? { error: "Live metrics require a running container" } : state.metrics.get(key);
+  }
+
   function refreshWorkloadMetrics() {
     document.querySelectorAll("[data-metric-key]").forEach(row => {
-      const metric = state.metrics.get(row.dataset.metricKey);
+      const metric = workloadInventoryMetric(row.dataset.metricKey, row.dataset.workloadMetricInactive === "true");
       const cpu = row.querySelector("[data-metric-cell=cpu]");
       const memory = row.querySelector("[data-metric-cell=memory]");
       if (cpu) cpu.innerHTML = metricCPUCell(metric);
@@ -869,19 +902,27 @@
           search: byConnection || !docker || !project ? "" : project,
           level: byConnection ? "connection" : "scope",
           count: 0,
+          running: 0,
           good: 0,
           warn: 0,
           bad: 0,
           other: 0,
+          stopped: 0,
+          paused: 0,
         };
         groups.set(key, group);
       }
       group.count += 1;
       group[statusBucket(item)] += 1;
+      if (docker && dockerRuntimeState(item) === "running") group.running += 1;
+      const dormant = dockerDormantState(item);
+      if (dormant) group[dormant] += 1;
     }
-    const values = [...groups.values()].sort((a, b) => a.label.localeCompare(b.label));
-    if (byConnection) return { groups: values, singular: "connection", plural: "connections", heading: "Connection" };
     const onlyDocker = items.every(item => item.platform === "docker");
+    const activeFirst = onlyDocker && !byConnection;
+    const values = [...groups.values()].sort((a, b) =>
+      (activeFirst ? Number(b.running > 0) - Number(a.running > 0) : 0) || a.label.localeCompare(b.label));
+    if (byConnection) return { groups: values, singular: "connection", plural: "connections", heading: "Connection" };
     const onlyKubernetes = items.every(item => item.platform !== "docker");
     if (onlyDocker) return { groups: values, singular: "project", plural: "projects", heading: "Project" };
     if (onlyKubernetes) return { groups: values, singular: "namespace", plural: "namespaces", heading: "Namespace" };
@@ -890,10 +931,12 @@
 
   function workloadOverviewRow(group) {
     const stateClass = group.bad ? "bad" : group.warn ? "warn" : group.good ? "good" : "other";
-    const stateText = group.bad
+    const attention = group.bad
       ? `${group.bad.toLocaleString()} failed${group.warn ? ` · ${group.warn.toLocaleString()} attention` : ""}`
-      : group.warn ? `${group.warn.toLocaleString()} ${group.warn === 1 ? "needs" : "need"} attention`
-        : `${group.good.toLocaleString()} ready`;
+      : group.warn ? `${group.warn.toLocaleString()} ${group.warn === 1 ? "needs" : "need"} attention` : "";
+    const dormant = workloadDormantCounts(group);
+    const ready = group.good || !dormant.length ? `${group.good.toLocaleString()} ready` : "";
+    const stateText = [attention || ready, ...dormant].filter(Boolean).join(" · ");
     const label = `Open ${group.label}, ${group.detail}, ${group.count} workloads, ${stateText}`;
     return `<li>
       <button type="button" class="workload-group-row" data-action="open-workload-group" data-level="${html(group.level)}" data-connection="${html(group.connectionID)}" data-namespace="${html(group.namespace)}" data-search="${html(group.search)}" aria-label="${html(label)}">
@@ -927,6 +970,8 @@
     if (!runtime) return "";
     const stopped = ["exited", "dead", "restarting"].includes(runtime.state);
     const detail = [];
+    if (runtime.wake_manager === "routebell") detail.push("Wake managed by Routebell");
+    if (runtime.state_error) detail.push("Docker reported an error");
     if (runtime.oom_killed) detail.push("OOM killed");
     if (stopped && Number.isInteger(runtime.exit_code)) detail.push(`Exit code ${runtime.exit_code}`);
     if (stopped && runtime.finished_at) detail.push(`Finished ${relativeTime(runtime.finished_at)}`);
@@ -1011,10 +1056,12 @@
     const request = { connection_id: item.connection_id, kind: item.kind, namespace: item.namespace || "", name: item.name, topology_project: project };
     const encoded = encodeURIComponent(JSON.stringify(request));
     const selectionKey = metricKey(item);
-    const metric = state.metrics.get(selectionKey);
+    const lifecycle = workloadLifecycleBucket(item);
+    const inactiveMetric = docker && (lifecycle === "dormant" || lifecycle === "terminal");
+    const metric = workloadInventoryMetric(selectionKey, inactiveMetric);
     const overviewHref = `#/activity?${html(activityQuery(request, { view: "overview" }))}`;
     const scope = [];
-    const grouped = docker && workloadLifecycleBucket(item) === "running";
+    const grouped = docker && (lifecycle === "running" || lifecycle === "dormant");
     if (project && !grouped) {
       const target = encodeURIComponent(JSON.stringify({ connection_id: item.connection_id, project }));
       scope.push(`<button type="button" class="workload-project-link" title="Open ${html(project)} topology" aria-label="Open ${html(project)} topology" data-topology="${target}">${html(project)}</button>`);
@@ -1045,11 +1092,11 @@
     const readiness = item.desired ? `${Number(item.ready || 0)}/${item.desired} ready` : "";
     if (!docker && readiness && !(item.state || "").includes(readiness)) evidence.push(readiness);
     if (item.restarts) evidence.push(`${item.restarts} restart${item.restarts === 1 ? "" : "s"}`);
-    const stateText = item.state || "Unknown";
+    const stateText = workloadStateText(item);
     const health = /^running · (healthy|unhealthy|starting)$/i.exec(stateText)?.[1];
     const visibleState = docker ? (health === "starting" ? "Health starting" : health || stateText) : stateText;
     const detail = evidence.join(" · ");
-    return `<tr class="clickable" ${rowIndex >= 0 ? `aria-rowindex="${rowIndex + 2}"` : ""} data-workload="${encoded}" data-metric-key="${html(selectionKey)}">
+    return `<tr class="clickable" ${rowIndex >= 0 ? `aria-rowindex="${rowIndex + 2}"` : ""} data-workload="${encoded}" data-metric-key="${html(selectionKey)}"${inactiveMetric ? ' data-workload-metric-inactive="true"' : ""}>
       <td class="workload-select-cell"><label class="workload-select-control" title="Select ${html(item.name)}"><input type="checkbox" data-select-workload="${html(selectionKey)}" data-request="${encoded}" aria-label="Select ${html(item.name)}" ${state.selectedWorkloads.has(selectionKey) ? "checked" : ""}></label></td>
       <td class="workload-identity${grouped || routes ? " workload-image-identity" : ""}"><a class="workload-name" href="${overviewHref}" aria-label="Open overview for ${html(item.name)}" title="${html(item.name)}">${workloadNameMarkup(workloadDisplayName(item, project))}</a></td>
       <td class="workload-location" title="${html(imageReference ? reference : [project && !grouped ? project : "", !docker ? item.kind : "", !docker ? item.namespace || "Cluster wide" : "", item.connection].filter(Boolean).join(" / "))}">${secondary}</td>
@@ -1098,19 +1145,26 @@
     return JSON.stringify([item.connection_id, project]);
   }
 
+  function workloadDormantCounts({ stopped, paused }) {
+    return [[stopped, "stopped"], [paused, "paused"]]
+      .filter(([count]) => count > 0)
+      .map(([count, label]) => `${count.toLocaleString()} ${label}`);
+  }
+
   function workloadRunningHeader(group, index) {
     const open = !state.workloadCollapsedGroups.has(group.key);
     const title = group.project || "Standalone containers";
-    const visibleCount = group.items.length;
-    const runningCount = group.metricKeys.length;
-    const count = visibleCount < runningCount ? `${visibleCount.toLocaleString()} of ${runningCount.toLocaleString()}` : visibleCount.toLocaleString();
+    const running = group.running;
+    const totalRunning = group.metricKeys.length;
+    const count = running < totalRunning ? `${running.toLocaleString()} of ${totalRunning.toLocaleString()}` : running.toLocaleString();
+    const counts = [running ? `${count} running` : "", ...workloadDormantCounts(group)].filter(Boolean).join(" · ");
     return `<tr class="workload-running-header" data-running-group="${html(group.key)}" aria-rowindex="${index + 2}">
     <td colspan="6" class="workload-running-summary">
       <button type="button" class="workload-exited-toggle workload-running-toggle" data-action="toggle-running-workloads" data-group="${html(group.key)}" aria-expanded="${open}">
         <span class="workload-exited-chevron" aria-hidden="true"></span>
         <span class="workload-running-identity"><span class="workload-running-name" title="${html(title)}">${html(title)}</span>
           <span class="workload-running-connection" title="${html(group.connection)}">${html(group.connection)}</span></span>
-        <span class="workload-exited-count">${count} running</span>
+        <span class="workload-exited-count">${counts}</span>
         ${group.updates ? `<span class="workload-image-update" title="Running containers with a new build or a newer published tag">${group.updates.toLocaleString()} ${group.updates === 1 ? "update" : "updates"}</span>` : ""}
         <span class="workload-exited-selection">${open ? "" : workloadHiddenSelection(group.items)}</span>
       </button>
@@ -1240,7 +1294,7 @@
         if (trigger.bottom <= headerBottom || trigger.top >= bounds.bottom || trigger.right <= bounds.left || trigger.left >= bounds.right) {
           closeConnectionMenus();
         } else {
-          positionWorkloadActionMenu(menu);
+          positionConnectionActionMenu(menu);
         }
       }
       state.workloadWindowScrollTop = viewport.scrollTop;

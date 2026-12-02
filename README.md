@@ -20,7 +20,9 @@ It puts live logs, runtime events, and current CPU and memory usage in one inter
 
 Open a workload name for its **Overview**, which shows runtime details and the latest available resource sample. Choose **Logs** or **Metrics** for live evidence. The **Logs** link on each row goes straight to the log workbench.
 
-Running Docker containers appear in collapsible groups by Compose project, with a **Standalone containers** group for containers outside Compose on each connection. On a single Direct Docker connection, choose **Check images** from **More options** to compare each matching running container with its configured image tag and look for newer published numeric version tags. Open **Workloads → Automation** to schedule hourly image checks for a connection. [Check Docker images](docs/container-updates.md#check-images-in-workloads)
+Docker containers appear in collapsible Compose project groups or in **Standalone containers** on each connection. Groups with running containers appear first. Paused containers stay in their usual group as **Paused**. Containers stay in their group as **Stopped** when Runwake records a stop or when a service with an `always` or `unless-stopped` restart policy or Routebell lifecycle management exits cleanly. Other exits, including crashes and completed one-off jobs, appear under **Exited**. Group headers count running, stopped, and paused containers separately.
+
+On a single Direct Docker connection, choose **Check images** from **More options** to compare each matching running container with its configured image tag and look for newer published numeric version tags. Open **Workloads → Automation** to schedule hourly image checks for a connection. [Check Docker images](docs/container-updates.md#check-images-in-workloads)
 
 On a Direct Docker connection that allows container changes, choose **Update** on an eligible running container to review the target image and confirm its replacement. [Update a container](docs/container-updates.md#update-a-container-in-workloads)
 

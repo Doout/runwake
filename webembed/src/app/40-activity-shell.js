@@ -17,8 +17,8 @@
       const namespaces = new Set(request.targets.map(item => item.namespace).filter(Boolean));
       return `<span>${request.targets.length} workloads</span><span>${connections.size} connection${connections.size === 1 ? "" : "s"}</span>${namespaces.size ? `<span>${namespaces.size} namespace${namespaces.size === 1 ? "" : "s"}</span>` : ""}<span class="status good">Merged live stream</span>`;
     }
-    const stateText = workload?.state || "State unavailable";
-    const ready = workload?.desired ? `${Number(workload.ready || 0)}/${workload.desired} ready` : "";
+    const stateText = workload ? workloadStateText(workload, "State unavailable") : "State unavailable";
+    const ready = workload?.desired && !dockerDormantState(workload) ? `${Number(workload.ready || 0)}/${workload.desired} ready` : "";
     const connectionName = connection?.name || request.connection_id;
     const showReady = ready && normalizedActivityMeta(ready) !== normalizedActivityMeta(stateText);
     return [

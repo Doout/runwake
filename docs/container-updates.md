@@ -14,7 +14,7 @@ Workload rows show these image states.
 - **Check unavailable** means Runwake couldn't verify the configured tag, for example on a private registry.
 - **Local tag differs** means discovery found that the tag pointed to a different image on the Docker host. This can appear alongside a registry result.
 
-The results summary counts checked images, including how many have updates or could not be verified. Running groups count each container with a new build or a newer published tag once. When updates are available, select **Updates available** in the inventory toolbar to see those containers. Select it again to restore the list with your other filters still applied. You can also search for a specific tag.
+The results summary counts checked images, including how many have updates or could not be verified. Each Docker group counts a running container with a new build or newer published tag once. When updates are available, select **Updates available** in the inventory toolbar to see those containers. Select it again to restore the list with your other filters still applied. You can also search for a specific tag.
 
 ### Hourly image checks
 

@@ -52,7 +52,7 @@
     const coverage = `${samples.toLocaleString()} of ${count.toLocaleString()} running containers sampled`;
     const status = samples
       ? `${coverage}${latest ? ` · Latest sample ${formatTime(latest, true)}` : ""}`
-      : state.metricErrors[group.connectionID] || workloadMetricPlaceholder();
+      : count ? state.metricErrors[group.connectionID] || workloadMetricPlaceholder() : "No running containers";
     const detail = `${label} total ${scope} · ${status}`;
     return `<div class="workload-group-measure" title="${html(detail)}">
       <span class="workload-group-measure-label" aria-hidden="true">${label} total</span>
@@ -90,7 +90,8 @@
   }
 
   function statusBucket(item) {
-    if (item.platform === "docker" && item.severity === "error") return "bad";
+    if (dockerDormantState(item)) return "other";
+    if (item.platform === "docker" && (item.severity === "error" || item.docker?.state_error || item.docker?.dead || item.docker?.oom_killed)) return "bad";
     if (item.platform === "docker" && (item.severity === "warning" || /unhealthy/i.test(item.state || ""))) return "warn";
     const value = `${item.severity || ""} ${item.state || ""}`.toLowerCase();
     if (/error|failed|failure|degraded|unhealthy|crash|terminated/.test(value)) return "bad";

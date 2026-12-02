@@ -32,13 +32,14 @@ const context = vm.createContext({
   toast(message) { notices.push(message); },
   navigate(route) { routes.push(route); },
   closeTopologyContextMenu() {},
+  filterValues(values) { return values; },
   filterIncludes(values, value) { return !values.length || values.includes(value); },
   formatTime(value) { return new Date(value).toISOString(); },
   html(value) { return value; },
   modalRoot: { querySelector() { return null; } },
   registerActionHandler(_domain, _actions, handler) { handleAction = handler; },
 });
-for (const file of ["10-workloads.js", "11-workload-image-checks.js", "12-workload-support.js", "14-workload-image-updates.js", "15-workload-auto-updates.js", "20-topology.js", "40-activity-shell.js", "60-personal-workflows.js", "70-runtime-dialogs.js", "73-workload-actions.js"]) {
+for (const file of ["10-workloads.js", "11-workload-image-checks.js", "12-workload-support.js", "14-workload-image-updates.js", "15-workload-auto-updates.js", "20-topology.js", "30-connections-settings.js", "40-activity-shell.js", "60-personal-workflows.js", "70-runtime-dialogs.js", "73-workload-actions.js"]) {
   vm.runInContext(read(file), context);
 }
 context.showModal = markup => { modals.push(markup); };
@@ -75,23 +76,23 @@ async function checkLifecycleOrder() {
     return Array.from(state.workloadViewItems, workload => workload.name).join("");
   };
 
-  assert.equal(showFiltered(), "cfjbdgihk");
+  assert.equal(showFiltered(), "cfdjbgihk");
   assert.equal(state.workloadExitedItems.map(workload => workload.name).join(""), "ae");
   assert.equal(state.workloads.map(workload => workload.name).join(""), "abcdefghijk");
   state.filters.status = "warn";
   assert.equal(showFiltered(), "cbi");
   state.filters.status = "";
   state.filters.connection = ["one"];
-  assert.equal(showFiltered(), "cfbdg");
+  assert.equal(showFiltered(), "cfdbg");
   state.workloadExitedOpen = true;
-  assert.equal(showFiltered(), "cfbdgae");
+  assert.equal(showFiltered(), "cfdbgae");
   select("f", true);
   select("a", true, true);
   assertSelected("abdfg");
 
   stopped.state = "running";
   stopped.docker.state = "running";
-  assert.equal(showFiltered(), "acfbdge");
+  assert.equal(showFiltered(), "acfdbge");
   await handleAction("clear-workload-selection", {});
   state.filters.connection = [];
 }
@@ -288,6 +289,149 @@ function checkGroupMetrics() {
   state.filters.search = "";
 }
 
+function checkDormantProjects() {
+  const container = (name, project, runtime, details = {}, severity = "muted") => ({
+    ...item(name), connection: "Docker host", state: runtime, severity,
+    docker: { state: runtime, compose_project: project, ...details },
+  });
+  const paused = container("a-paused", "archive", "paused", {}, "warning");
+  const stopped = container("b-stopped", "gallery", "exited", { exit_code: 143, stop_reason: "runwake" }, "error");
+  const completed = container("c-completed", "gallery", "exited", { exit_code: 0 });
+  const failed = container("d-failed", "gallery", "exited", { exit_code: 1 }, "error");
+  const running = container("e-running", "gallery", "running", {});
+  const oom = container("f-oom", "gallery", "exited", { exit_code: 137, oom_killed: true, stop_reason: "runwake" }, "error");
+  const staleStop = container("g-started-again", "gallery", "running", { stop_reason: "runwake" });
+  const standalone = container("h-paused-standalone", "", "paused");
+  stopped.state = "exited · unhealthy";
+  state.workloads = [paused, stopped, completed, failed, running, oom, staleStop, standalone];
+  state.workloadImageCheckResults = new Map();
+  state.filters = { search: "", connection: [], namespace: [], status: "" };
+  const refresh = () => context.setWorkloadViewItems(context.filteredWorkloads());
+  const names = items => Array.from(items, workload => workload.name);
+  const project = name => state.workloadRunningGroups.get(JSON.stringify(["one", name]));
+  const header = name => context.workloadRunningHeader(project(name), 0);
+  refresh();
+
+  assert.equal(state.workloadExitedOpen, false);
+  assert.deepEqual(names(state.workloadViewItems), [
+    "e-running", "g-started-again", "b-stopped", "a-paused", "h-paused-standalone",
+  ], "running projects come first and dormant members stay in their groups");
+  assert.deepEqual(names(state.workloadExitedItems), ["c-completed", "d-failed", "f-oom"]);
+  assert.match(header("gallery"), /2 running · 1 stopped/);
+  assert.match(header("gallery"), /Open gallery topology/);
+  assert.match(header("archive"), /1 paused/);
+  assert.match(header("archive"), /No running containers/);
+  assert.doesNotMatch(header("archive") + header(""), /\d running/);
+  assert.equal(project("gallery").metricKeys.length, 2);
+  assert.equal(context.workloadStateText(stopped), "Stopped");
+  assert.equal(context.statusBucket(stopped), "other", "a confirmed stop ignores last-run health and the termination code");
+  assert.equal(context.workloadStateText(paused), "Paused");
+  assert.equal(context.statusBucket(paused), "other");
+  const overview = context.workloadOverviewModel(context.filteredWorkloads());
+  assert.equal(overview.groups[0].label, "gallery");
+  const archive = overview.groups.find(group => group.label === "archive");
+  assert.match(context.workloadOverviewRow(archive), /1 paused/);
+  assert.doesNotMatch(context.workloadOverviewRow(archive), /ready/);
+
+  select(running.name, true);
+  select(paused.name, true, true);
+  assertSelected([running.name, staleStop.name, stopped.name, paused.name]);
+  state.selectedWorkloads.clear();
+  state.workloadSelectionAnchor = "";
+
+  state.filters.search = "stopped";
+  refresh();
+  assert.deepEqual(names(state.workloadViewItems), ["b-stopped"]);
+  assert.match(header("gallery"), /1 stopped/);
+  assert.equal(project("gallery").metricKeys.length, 2, "filtering retains all running members in project totals");
+  state.filters.search = "";
+  state.filters.status = "bad";
+  refresh();
+  assert.deepEqual(names(state.workloadViewItems), ["d-failed", "f-oom"]);
+  state.filters.status = "";
+  refresh();
+  assert.equal(state.workloadExitedOpen, false);
+}
+
+function checkStoppedServices() {
+  const container = (name, runtime, details = {}, labels = {}) => ({
+    ...item(name), state: runtime,
+    severity: details.exit_code ? "error" : "muted", labels,
+    docker: { state: runtime, compose_project: "gallery", ...details },
+  });
+  const normalStop = { exit_code: 143, restart_policy: "always" };
+  const cases = [
+    container("web", "exited", { ...normalStop, wake_manager: "routebell" }),
+    container("worker", "exited", normalStop),
+    container("ml", "exited", normalStop),
+    container("database", "paused", { restart_policy: "always" }),
+    container("redis", "paused", { restart_policy: "always" }),
+    container("receipts", "exited", { exit_code: 0, restart_policy: "unless-stopped", compose_project: "receipts" }),
+    container("routebell-only", "exited", { exit_code: 0, wake_manager: "routebell", compose_project: "standalone" }),
+    container("completed-job", "exited", { exit_code: 0, restart_policy: "no" }),
+    container("old-inventory", "exited", { exit_code: 0 }),
+    container("one-off", "exited", { exit_code: 0, restart_policy: "always" }, { "com.docker.compose.oneoff": "True" }),
+    container("oom", "exited", { exit_code: 137, restart_policy: "always", oom_killed: true }),
+    container("killed", "exited", { exit_code: 137, restart_policy: "always" }),
+    container("failed", "exited", { exit_code: 1, restart_policy: "always", wake_manager: "routebell" }),
+    container("engine-error", "exited", { ...normalStop, state_error: true }),
+    container("dead", "exited", { ...normalStop, dead: true }),
+    container("unknown-exit", "exited", { restart_policy: "always" }),
+  ];
+  state.workloads = cases;
+  state.filters = { search: "", connection: [], namespace: [], status: "" };
+  context.setWorkloadViewItems(context.filteredWorkloads());
+  const names = items => Array.from(items, workload => workload.name);
+  const gallery = state.workloadRunningGroups.get(JSON.stringify(["one", "gallery"]));
+  assert.deepEqual(names(gallery.items), ["web", "worker", "ml", "database", "redis"]);
+  assert.match(context.workloadRunningHeader(gallery, 0), /3 stopped · 2 paused/);
+  assert.deepEqual(names(state.workloadViewItems), [
+    "web", "worker", "ml", "database", "redis", "receipts", "routebell-only",
+  ]);
+  assert.deepEqual(names(state.workloadExitedItems), [
+    "completed-job", "old-inventory", "one-off", "oom", "killed", "failed", "engine-error", "dead", "unknown-exit",
+  ]);
+  assert.equal(state.workloadExitedOpen, false);
+  assert.equal(context.statusBucket(cases[0]), "other");
+  const engineError = cases.find(workload => workload.name === "engine-error");
+  assert.equal(context.workloadStateText(engineError), "exited");
+  assert.equal(context.statusBucket(engineError), "bad");
+}
+
+function checkOpenRuntimeMenuDuringScroll() {
+  let scroll;
+  let visible = true;
+  const trigger = { getBoundingClientRect: () => ({ top: 50, bottom: 82, left: 330, right: 362 }) };
+  const menu = { parentElement: trigger, style: {}, getBoundingClientRect: () => ({ width: 160, height: 120 }) };
+  const viewport = {
+    dataset: {},
+    addEventListener(event, handler) { if (event === "scroll") scroll = handler; },
+    getBoundingClientRect: () => ({ left: 0, right: 400, bottom: 300 }),
+    querySelector: selector => selector === "thead" ? { getBoundingClientRect: () => ({ bottom: visible ? 30 : 90 }) } : menu,
+  };
+  const original = {
+    document: context.document, updateWorkloadWindow: context.updateWorkloadWindow,
+    closeConnectionMenus: context.closeConnectionMenus,
+  };
+  let closed = false;
+  Object.assign(context, {
+    document: { getElementById: () => viewport },
+    window: { innerWidth: 400, innerHeight: 300 },
+    setTimeout() { return 1; },
+    clearTimeout() {},
+    requestAnimationFrame() { return 1; },
+    updateWorkloadWindow() {},
+    closeConnectionMenus() { closed = true; },
+  });
+  context.bindWorkloadViewport();
+  scroll();
+  assert.deepEqual(menu.style, { left: "202px", top: "88px" }, "an open menu follows its trigger on scroll");
+  visible = false;
+  scroll();
+  assert.equal(closed, true, "the menu closes when its trigger passes under the header");
+  Object.assign(context, original);
+}
+
 async function checkSelectionMenu() {
   const managed = { ...item("managed"), kind: "Container" };
   const viewOnly = { ...item("view-only"), connection_id: "two" };
@@ -366,6 +510,9 @@ async function run() {
   checkExitedDisclosure();
   checkGroupedSelectionAndOffsets();
   checkGroupMetrics();
+  checkDormantProjects();
+  checkStoppedServices();
+  checkOpenRuntimeMenuDuringScroll();
   await checkSelectionMenu();
   show("abcde");
   select("e", true);
