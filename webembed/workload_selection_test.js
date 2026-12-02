@@ -13,6 +13,7 @@ const state = {
   selectedWorkloads: new Set(),
   workloadSelectionAnchor: "",
   workloadViewVersion: 0,
+  workloadRoutebell: new Map(),
   metrics: new Map(),
   metricErrors: {},
 };

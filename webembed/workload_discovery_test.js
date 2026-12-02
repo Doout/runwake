@@ -11,6 +11,7 @@ async function run(watchtowerConnectionID, cached = [], params = new URLSearchPa
   const state = {
     route: { path: "/workloads", params }, workloadRenderID: 0, workloadCachedConnections: new Set(cached),
     workloadPendingConnections: new Set(), workloadObservedAt: new Map(),
+    workloadRoutebell: new Map(),
     workloads: [], metrics: new Map(), watchtowerConnectionID,
     connections: [{ id: "a" }, { id: "b" }, { id: "c" }],
   };

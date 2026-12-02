@@ -16,6 +16,7 @@
     "load-workload-metrics",
     "show-workload-list",
     "toggle-running-workloads",
+    "wake-workload-project",
     "toggle-exited-workloads",
     "filter-workload-state",
     "show-workload-overview",
@@ -84,6 +85,9 @@
           break;
         case "toggle-running-workloads":
           toggleRunningWorkloads(target);
+          break;
+        case "wake-workload-project":
+          await wakeWorkloadProject(target.dataset.group);
           break;
         case "toggle-exited-workloads":
           toggleExitedWorkloads(target);

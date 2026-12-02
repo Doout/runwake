@@ -547,6 +547,26 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .workload-running-name, .workload-running-connection { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .workload-running-connection { color: var(--muted); font-size: var(--font-size-data); font-weight: 500; margin-inline-start: auto; }
 .workload-running-toggle :is(.workload-exited-chevron, .workload-exited-count, .workload-exited-selection) { flex: none; }
+.workload-sleep-summary, .workload-sleep-details { display: flex; min-width: 0; align-items: center; gap: 9px; }
+.workload-sleep-summary .workload-running-toggle { width: clamp(177px, 45vw, 225px); flex: none; }
+.workload-sleep-summary .workload-running-identity { flex-direction: column; align-items: stretch; gap: 1px; }
+.workload-asleep { display: flex; align-items: baseline; gap: 6px; color: var(--info-text); font-size: var(--font-size-label); font-weight: 600; }
+.workload-asleep time { color: var(--muted); font-weight: 500; }
+.workload-wake-project {
+  min-width: 96px;
+  min-height: 42px;
+  padding-inline: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: var(--font-size-data);
+  font-weight: 620;
+}
+.workload-wake-project:hover { background: var(--surface-2); }
+.workload-wake-project[aria-disabled="true"] { color: var(--muted); cursor: progress; }
+.workload-table .workload-wake-project:focus-visible { outline-offset: -3px; }
+.workload-sleep-details { flex: 1; justify-content: flex-end; padding-inline: 9px 13px; }
+.workload-sleep-details :is(.workload-exited-count, .workload-exited-selection) { flex: none; }
 .workload-exited-toggle:hover { background: var(--surface-2); }
 .workload-table .workload-exited-toggle:focus-visible { outline-offset: -3px; }
 .workload-exited-chevron {

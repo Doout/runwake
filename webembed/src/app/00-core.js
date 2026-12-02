@@ -50,6 +50,9 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     workloadRows: [],
     workloadRunningGroups: new Map(),
     workloadCollapsedGroups: new Set(),
+    workloadRoutebell: new Map(),
+    workloadRoutebellRequests: new Map(),
+    workloadWakeRequests: new Map(),
     workloadExitedItems: [],
     workloadExitedScope: "",
     workloadExitedOpen: false,
@@ -456,6 +459,9 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   function renderLogin(status) {
     clearResourceInventory();
     clearWorkloadUpdateHistory();
+    state.workloadRoutebell.clear();
+    state.workloadRoutebellRequests.clear();
+    state.workloadWakeRequests.clear();
     stopActivityStream();
     stopMetricStream();
     stopWorkloadStream();

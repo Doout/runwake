@@ -33,6 +33,9 @@
       for (const id of state.workloadObservedAt.keys()) {
         if (!available.has(id)) state.workloadObservedAt.delete(id);
       }
+      for (const id of state.workloadRoutebell.keys()) {
+        if (!available.has(id)) state.workloadRoutebell.delete(id);
+      }
       const discoveryConnections = workloadDiscoveryConnections();
       const uncachedConnections = discoveryConnections
         .map(connection => connection.id)
@@ -55,6 +58,9 @@
     startWorkloadImageSchedulePolling(pollConnections);
     startWorkloadAutoUpdatePolling(pollConnections);
     drawWorkloads();
+    if (workloadArea() === "inventory") {
+      loadWorkloadRoutebell(discoveryConnections.filter(connection => !missingConnections.includes(connection.id)));
+    }
     if (!state.connections.length) {
       state.workloadRefreshing = false;
       updateWorkloadView();
@@ -418,6 +424,7 @@
       state.workloadStream = null;
       updateWorkloadView();
       loadWorkloadMetrics(renderID, connectionIDs);
+      refreshWorkloadRoutebell(connectionIDs);
     });
     source.addEventListener("error", () => {
       if (state.workloadStream !== stream || stream.complete || stream.fallingBack) return;
@@ -431,6 +438,7 @@
         state.workloadStream = null;
         updateWorkloadView();
         loadWorkloadMetrics(renderID, connectionIDs);
+        refreshWorkloadRoutebell(connectionIDs);
       }).catch(error => {
         if (error instanceof AuthenticationRequired) return;
         if (renderID !== state.workloadRenderID) return;
@@ -483,7 +491,7 @@
         exited.push(item);
       } else if (item.platform === "docker" && (lifecycle === "running" || lifecycle === "dormant")) {
         const project = composeProjectName(item);
-        const key = workloadRunningGroupKey(item, project);
+        const key = workloadRunningGroupKey(item.connection_id, project);
         if (!groups.has(key)) {
           const group = { key, project, connectionID: item.connection_id, connection: item.connection || item.connection_id, items: [], metricKeys: [], running: 0, stopped: 0, paused: 0, updates: 0 };
           groups.set(key, group);
@@ -504,7 +512,7 @@
     if (groups.size) {
       for (const item of state.workloads) {
         if (item.platform !== "docker" || workloadLifecycleBucket(item) !== "running") continue;
-        const group = groups.get(workloadRunningGroupKey(item, composeProjectName(item)));
+        const group = groups.get(workloadRunningGroupKey(item.connection_id, composeProjectName(item)));
         if (group) group.metricKeys.push(metricKey(item));
       }
       for (const group of groups.values()) group.metrics = workloadGroupMetrics(group);
@@ -687,9 +695,12 @@
     if (runtimeState !== "exited" || !runtime || runtime.oom_killed || runtime.dead || runtime.state_error) return "";
     if (runtime.stop_reason === "runwake") return "stopped";
     const oneOff = String(item.labels?.["com.docker.compose.oneoff"] || "").toLowerCase();
-    const service = runtime.wake_manager === "routebell" || ["always", "unless-stopped"].includes(runtime.restart_policy);
     const normalExit = runtime.exit_code === 0 || runtime.exit_code === 143;
-    return service && normalExit && oneOff !== "true" && oneOff !== "1" ? "stopped" : "";
+    if (!normalExit || oneOff === "true" || oneOff === "1") return "";
+    const service = runtime.wake_manager === "routebell" || ["always", "unless-stopped"].includes(runtime.restart_policy);
+    const project = composeProjectName(item);
+    const managed = project && state.workloadRoutebell.get(item.connection_id)?.has(project);
+    return service || managed ? "stopped" : "";
   }
 
   function workloadStateText(item, fallback = "Unknown") {
@@ -1141,8 +1152,102 @@
     return count ? `${count.toLocaleString()} selected` : "";
   }
 
-  function workloadRunningGroupKey(item, project) {
-    return JSON.stringify([item.connection_id, project]);
+  function workloadRunningGroupKey(connectionID, project) {
+    return JSON.stringify([connectionID, project]);
+  }
+
+  function workloadRoutebellPath(connectionID) {
+    return `/api/v1/connections/${encodeURIComponent(connectionID)}/docker/routebell`;
+  }
+
+  function refreshWorkloadRoutebell(connectionIDs) {
+    if (workloadArea() !== "inventory") return;
+    loadWorkloadRoutebell(state.connections.filter(connection => filterIncludes(connectionIDs, connection.id)));
+  }
+
+  function loadWorkloadRoutebell(connections) {
+    for (const connection of connections.filter(directDockerConnection)) {
+      void loadWorkloadRoutebellConnection(connection.id);
+    }
+  }
+
+  async function loadWorkloadRoutebellConnection(connectionID) {
+    const request = Symbol();
+    state.workloadRoutebellRequests.set(connectionID, request);
+    let groups = [];
+    try {
+      const status = await api(workloadRoutebellPath(connectionID));
+      groups = status?.groups || [];
+    } catch (error) {
+      if (error instanceof AuthenticationRequired) return;
+    }
+    if (state.workloadRoutebellRequests.get(connectionID) !== request) return;
+    state.workloadRoutebellRequests.delete(connectionID);
+    const prior = state.workloadRoutebell.get(connectionID);
+    const projects = new Map();
+    const seen = new Set();
+    for (const status of groups) {
+      if (seen.has(status.project)) projects.delete(status.project);
+      else projects.set(status.project, status);
+      seen.add(status.project);
+    }
+    for (const [project, status] of prior || []) {
+      if (state.workloadWakeRequests.has(workloadRunningGroupKey(connectionID, project))) projects.set(project, status);
+    }
+    if (projects.size) state.workloadRoutebell.set(connectionID, projects);
+    else state.workloadRoutebell.delete(connectionID);
+    if (prior?.size || projects.size) updateWorkloadView();
+  }
+
+  function workloadRoutebellSleep(group) {
+    const status = group.project && state.workloadRoutebell.get(group.connectionID)?.get(group.project);
+    return status?.state === "asleep" ? status : null;
+  }
+
+  async function wakeWorkloadProject(key) {
+    const group = state.workloadRunningGroups.get(key);
+    const status = group && workloadRoutebellSleep(group);
+    if (!status?.can_wake || !canManageDockerConnection(group.connectionID) || state.workloadWakeRequests.has(key)) return;
+    const request = Symbol();
+    state.workloadWakeRequests.set(key, request);
+    state.workloadRoutebellRequests.delete(group.connectionID);
+    updateWorkloadView();
+    try {
+      const next = await api(`${workloadRoutebellPath(group.connectionID)}/wake`, {
+        method: "POST",
+        body: JSON.stringify({ project: group.project, group: status.group }),
+      });
+      if (state.workloadWakeRequests.get(key) !== request) return;
+      state.workloadRoutebellRequests.delete(group.connectionID);
+      const current = state.workloadRoutebell.get(group.connectionID) || new Map();
+      if (next?.state) current.set(group.project, next);
+      else current.delete(group.project);
+      if (current.size) state.workloadRoutebell.set(group.connectionID, current);
+      else state.workloadRoutebell.delete(group.connectionID);
+      toast(next?.state === "awake" ? `${group.project} is awake.` : `Wake requested for ${group.project}.`);
+      if (state.route?.path === "/workloads" && workloadArea() === "inventory") {
+        refreshWorkloads([group.connectionID], { afterMutation: true });
+      } else {
+        state.workloadPendingConnections.add(group.connectionID);
+      }
+    } catch (error) {
+      if (error instanceof AuthenticationRequired || state.workloadWakeRequests.get(key) !== request) return;
+      toast(`Could not wake ${group.project}. ${error.message}`, "error");
+      void loadWorkloadRoutebellConnection(group.connectionID);
+    } finally {
+      if (state.workloadWakeRequests.get(key) === request) {
+        state.workloadWakeRequests.delete(key);
+        updateWorkloadView();
+      }
+    }
+  }
+
+  function workloadAsleepEvidence(status) {
+    const sleptAt = status.slept_at;
+    const hasTime = sleptAt && Number.isFinite(Date.parse(sleptAt));
+    const evidence = hasTime ? `Last confirmed Routebell sleep at ${formatTime(sleptAt, true)}` : "Routebell reports this project is asleep";
+    return `<span class="workload-asleep" title="${html(evidence)}">
+      <span>Asleep</span>${hasTime ? `<span aria-hidden="true">·</span><time datetime="${html(sleptAt)}" aria-label="${html(evidence)}">last sleep ${html(relativeTime(sleptAt))}</time>` : ""}</span>`;
   }
 
   function workloadDormantCounts({ stopped, paused }) {
@@ -1158,16 +1263,26 @@
     const totalRunning = group.metricKeys.length;
     const count = running < totalRunning ? `${running.toLocaleString()} of ${totalRunning.toLocaleString()}` : running.toLocaleString();
     const counts = [running ? `${count} running` : "", ...workloadDormantCounts(group)].filter(Boolean).join(" · ");
+    const routebell = workloadRoutebellSleep(group);
+    const waking = routebell && state.workloadWakeRequests.has(group.key);
+    const canWake = routebell?.can_wake && canManageDockerConnection(group.connectionID);
+    const connection = `<span class="workload-running-connection" title="${html(group.connection)}">${html(group.connection)}</span>`;
+    const details = `<span class="workload-exited-count">${counts}</span>
+      ${group.updates ? `<span class="workload-image-update" title="Running containers with a new build or a newer published tag">${group.updates.toLocaleString()} ${group.updates === 1 ? "update" : "updates"}</span>` : ""}
+      <span class="workload-exited-selection">${open ? "" : workloadHiddenSelection(group.items)}</span>`;
+    const disclosure = `<button type="button" class="workload-exited-toggle workload-running-toggle" data-action="toggle-running-workloads" data-group="${html(group.key)}" aria-expanded="${open}">
+      <span class="workload-exited-chevron" aria-hidden="true"></span>
+      <span class="workload-running-identity"><span class="workload-running-name" title="${html(title)}">${html(title)}</span>
+        ${routebell ? workloadAsleepEvidence(routebell) : connection}</span>
+      ${routebell ? "" : details}
+    </button>`;
     return `<tr class="workload-running-header" data-running-group="${html(group.key)}" aria-rowindex="${index + 2}">
     <td colspan="6" class="workload-running-summary">
-      <button type="button" class="workload-exited-toggle workload-running-toggle" data-action="toggle-running-workloads" data-group="${html(group.key)}" aria-expanded="${open}">
-        <span class="workload-exited-chevron" aria-hidden="true"></span>
-        <span class="workload-running-identity"><span class="workload-running-name" title="${html(title)}">${html(title)}</span>
-          <span class="workload-running-connection" title="${html(group.connection)}">${html(group.connection)}</span></span>
-        <span class="workload-exited-count">${counts}</span>
-        ${group.updates ? `<span class="workload-image-update" title="Running containers with a new build or a newer published tag">${group.updates.toLocaleString()} ${group.updates === 1 ? "update" : "updates"}</span>` : ""}
-        <span class="workload-exited-selection">${open ? "" : workloadHiddenSelection(group.items)}</span>
-      </button>
+      ${routebell ? `<div class="workload-sleep-summary">
+        ${disclosure}
+        ${canWake ? `<button type="button" class="workload-wake-project" data-action="wake-workload-project" data-group="${html(group.key)}" aria-label="${html(waking ? `Waking ${title}` : `Wake project ${title}`)}" aria-disabled="${Boolean(waking)}">${waking ? "Waking…" : "Wake project"}</button>` : ""}
+        <span class="workload-sleep-details">${connection}${details}</span>
+      </div>` : disclosure}
     </td>
     <td class="workload-group-cpu">${workloadGroupMetricCell(group, "cpu")}</td>
     <td class="workload-group-memory">${workloadGroupMetricCell(group, "memory")}</td>
@@ -1201,7 +1316,7 @@
     const main = document.getElementById("workload-main-rows");
     for (const toggle of main.querySelectorAll('.workload-running-toggle[aria-expanded="false"]')) {
       const group = state.workloadRunningGroups.get(toggle.dataset.group);
-      if (group) toggle.querySelector(".workload-exited-selection").textContent = workloadHiddenSelection(group.items);
+      if (group) toggle.closest("td").querySelector(".workload-exited-selection").textContent = workloadHiddenSelection(group.items);
     }
   }
 
@@ -1368,10 +1483,12 @@
     const controlIndex = focusedRow ? [...focusedRow.querySelectorAll(controls)].indexOf(focused) : -1;
     body.innerHTML = workloadWindowRows(start, end, 0, state.workloadMainRowCount);
     exitedBody.innerHTML = workloadWindowRows(start, end, state.workloadMainRowCount, rowCount);
-    if (focused?.matches(".workload-running-toggle, .workload-group-topology")) {
-      const groupControl = [...body.querySelectorAll(".workload-running-toggle, .workload-group-topology")].find(control =>
-        focused.matches("a") ? control.matches("a") && control.href === focused.href : control.dataset.group === focused.dataset.group);
-      (groupControl || viewport).focus({ preventScroll: true });
+    if (focused?.matches(".workload-running-toggle, .workload-group-topology, .workload-wake-project")) {
+      const previous = focused.closest("[data-running-group]");
+      const groupRow = [...body.querySelectorAll("[data-running-group]")].find(row => row.dataset.runningGroup === previous.dataset.runningGroup);
+      const selector = focused.matches("a") ? ".workload-group-topology" : `[data-action="${focused.dataset.action}"]`;
+      const groupControl = groupRow?.querySelector(selector);
+      (groupControl || groupRow?.querySelector(".workload-running-toggle") || viewport).focus({ preventScroll: true });
     } else if (controlIndex >= 0) {
       const replacement = [...table.querySelectorAll("[data-metric-key]")].find(row => row.dataset.metricKey === focusedRow.dataset.metricKey);
       const actionControl = focused.closest(".workload-row-actions") && (focused.dataset.action || "logs");
