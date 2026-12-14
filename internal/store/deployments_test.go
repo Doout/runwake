@@ -177,3 +177,36 @@ func TestDeploymentStoreReservesCurrentAppNameAcrossConnections(t *testing.T) {
 		})
 	}
 }
+
+func TestRecoveryPreservesPendingHostnameReservation(t *testing.T) {
+	state, secrets := openDeploymentStore(t, t.TempDir())
+	d := model.Deployment{ID: "app_initial", Status: "reserving", Spec: model.DeploymentSpec{Name: "app"}, Route: &model.DeploymentRoute{Hostname: "app.example.test", Intent: "reserve"}}
+	if err := state.SaveDeployment(d, secrets); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.RecoverInterruptedDeployments(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := state.GetDeployment(d.ID, secrets)
+	if err != nil || got.Status != "failed" || got.Route == nil || *got.Route != *d.Route {
+		t.Fatalf("recovery lost the claim: %+v, %v", got, err)
+	}
+	if err := state.SaveDeployment(model.Deployment{ID: "app_other", Spec: d.Spec}, secrets); !errors.Is(err, ErrDeploymentNameInUse) {
+		t.Fatal("failed deployment released its name before route cleanup")
+	}
+}
+
+func TestInterruptedSuspensionRecoversSourceRouting(t *testing.T) {
+	state, secrets := openDeploymentStore(t, t.TempDir())
+	d := model.Deployment{ID: "app", Status: "suspending", Route: &model.DeploymentRoute{Revision: "old", Intent: "suspend"}, Placement: model.DeploymentPlacement{PlacementID: "source"}, Pending: &model.DeploymentPlacement{PlacementID: "staged"}}
+	if err := state.SaveDeployment(d, secrets); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.RecoverInterruptedDeployments(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := state.GetDeployment(d.ID, secrets)
+	if err != nil || got.Status != "route_pending" || got.Placement != d.Placement || got.Pending != nil || len(got.Retained) != 1 || got.Retained[0] != *d.Pending || got.Route == nil || *got.Route != *d.Route {
+		t.Fatalf("lost source or route intent: %+v, %v", got, err)
+	}
+}

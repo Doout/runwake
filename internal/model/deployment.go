@@ -30,7 +30,19 @@ type DeploymentPlacement struct {
 	Instance     DeploymentInstance `json:"instance"`
 }
 
+// DeploymentRoute records the last confirmed claim and the backend approved for publication.
+type DeploymentRoute struct {
+	Hostname   string `json:"hostname"`
+	Intent     string `json:"intent,omitempty"`
+	Revision   string `json:"revision,omitempty"`
+	Node       string `json:"node,omitempty"`
+	Port       int    `json:"port,omitempty"`
+	TargetNode string `json:"target_node"`
+	TargetPort int    `json:"target_port"`
+}
+
 type Deployment struct {
+	Route      *DeploymentRoute      `json:"route,omitempty"`
 	ID         string                `json:"id"`
 	Spec       DeploymentSpec        `json:"spec"`
 	Placement  DeploymentPlacement   `json:"placement"`

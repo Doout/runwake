@@ -22,6 +22,7 @@ var (
 )
 
 type deploymentRequest struct {
+	PublishRoute  bool              `json:"publish_route"`
 	Name          string            `json:"name"`
 	Image         string            `json:"image"`
 	ConnectionID  string            `json:"connection_id"`
@@ -62,6 +63,7 @@ type deploymentPlacementView struct {
 }
 
 type deploymentResponse struct {
+	Route *deploymentRouteView `json:"route,omitempty"`
 	deploymentPlacementView
 	ID            string                    `json:"id"`
 	Name          string                    `json:"name"`
@@ -87,8 +89,8 @@ func placementView(p model.DeploymentPlacement) deploymentPlacementView {
 
 func deploymentView(d model.Deployment) deploymentResponse {
 	result := deploymentResponse{
-		deploymentPlacementView: placementView(d.Placement),
-		ID:                      d.ID, Name: d.Spec.Name, Image: d.Spec.Image, ImageDigest: d.Placement.Instance.ImageDigest,
+		deploymentPlacementView: placementView(d.Placement), Route: recordedRouteView(d),
+		ID: d.ID, Name: d.Spec.Name, Image: d.Spec.Image, ImageDigest: d.Placement.Instance.ImageDigest,
 		Status: d.Status, Message: d.Message, Generation: d.Generation,
 		HostPort: d.Spec.HostPort, ContainerPort: d.Spec.ContainerPort, VolumePath: d.Spec.VolumePath,
 		Retained: make([]deploymentPlacementView, 0, len(d.Retained)),
@@ -103,17 +105,25 @@ func deploymentView(d model.Deployment) deploymentResponse {
 	return result
 }
 
-func (s *Server) handleDeploymentList(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleDeploymentList(w http.ResponseWriter, r *http.Request) {
 	records, err := s.state.ListDeployments()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read managed deployments")
 		return
 	}
 	items := make([]deploymentResponse, 0, len(records))
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
 	for _, d := range records {
-		items = append(items, deploymentView(d))
+		v := deploymentView(d)
+		s.verifyRouteView(ctx, d, &v)
+		items = append(items, v)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deployments": items})
+	response := map[string]any{"deployments": items}
+	if s.managedRoutes != nil {
+		response["routing"] = s.managedRoutes.options(s.state)
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (s *Server) deploymentRecord(w http.ResponseWriter, id string) (model.Deployment, bool) {
@@ -259,8 +269,49 @@ func (s *Server) handleDeploymentCreate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	d := model.Deployment{ID: store.NewID("app"), Spec: spec, Placement: n.placement(), Generation: 1, Status: "preparing"}
+	if req.PublishRoute {
+		if s.managedRoutes == nil {
+			writeError(w, 409, "Managed routing is unavailable")
+			return
+		}
+		backend, scopeErr := s.managedRoutes.backend(n.connection, spec.HostPort)
+		host := s.managedRoutes.hostname(spec.Name)
+		if scopeErr != nil || host == "" {
+			writeError(w, 400, "Choose a configured routing node, hostname and published port")
+			return
+		}
+		if _, err = s.managedRoutes.get(ctx, host); !errors.Is(err, errManagedRouteMissing) {
+			if err == nil || errors.Is(err, errManagedRouteConflict) {
+				writeError(w, 409, "The hostname is already reserved")
+			} else {
+				writeError(w, 502, "Could not check hostname availability")
+			}
+			return
+		}
+		d.Status = "reserving"
+		d.Route = &model.DeploymentRoute{Hostname: host, Intent: "reserve", TargetNode: backend.Node, TargetPort: backend.Port}
+	}
 	if !s.saveDeployment(w, d) {
 		return
+	}
+	if d.Route != nil {
+		if err = s.setDeploymentClaim(ctx, &d, managedRouteBackend{}); err != nil {
+			if errors.Is(err, errManagedRouteConflict) {
+				d.Route = nil
+				d.Status = "failed"
+				d.Message = "The hostname is already reserved."
+				if s.saveDeployment(w, d) {
+					writeError(w, 409, d.Message)
+				}
+				return
+			}
+			s.deploymentFailure(w, d, "failed", "Could not confirm the Routebell reservation. The deployment has not started.")
+			return
+		}
+		d.Status = "preparing"
+		if !s.saveDeployment(w, d) {
+			return
+		}
 	}
 	defer s.invalidateDockerRuntime(n.connection.ID)
 	i, err := n.runtime.PrepareDeployment(ctx, d.ID, d.Placement.PlacementID, spec)
@@ -305,6 +356,9 @@ func (s *Server) handleDeploymentCreate(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		s.deploymentFailure(w, d, "failed", "The app did not become ready. Its container is stopped and retained for inspection.")
+		return
+	}
+	if !s.publishDeploymentRoute(ctx, w, &d, n) {
 		return
 	}
 	d.Status = "running"

@@ -91,7 +91,7 @@ func (s *Store) SaveDeployment(deployment model.Deployment, secrets *SecretStore
 	if _, exists := records[deployment.ID]; !exists {
 		for _, current := range records {
 			if current.Spec.Name == deployment.Spec.Name && current.Status != "retired" &&
-				(current.Status != "failed" || current.Placement.Instance.ContainerID != "") {
+				(current.Status != "failed" || current.Placement.Instance.ContainerID != "" || current.Route != nil) {
 				return ErrDeploymentNameInUse
 			}
 		}
@@ -111,6 +111,21 @@ func (s *Store) RecoverInterruptedDeployments() error {
 	changed := false
 	for id, record := range records {
 		switch record.Status {
+		case "suspending":
+			// The staged target was verified stopped. Source stop begins only after entering "stopping".
+			if record.Pending != nil {
+				record.Retained = append(record.Retained, *record.Pending)
+				record.Pending = nil
+			}
+			record.Status = "route_pending"
+			record.Message = "Runwake restarted while suspending routing. Retry routing on the source before moving again."
+			records[id] = record
+			changed = true
+		case "reserving":
+			record.Status = "failed"
+			record.Message = "Runwake restarted while reserving the hostname, before container preparation. Retire this deployment to release its reservation."
+			records[id] = record
+			changed = true
 		case "preparing", "starting", "staging", "stopping", "copying", "activating", "rolling_back":
 			record.Message = "Runwake restarted during " + record.Status + ". Inspect the recorded placements and verify their restart policies before starting a single instance."
 			if record.Pending != nil && record.Spec.VolumePath != "" {

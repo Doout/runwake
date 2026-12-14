@@ -22,6 +22,7 @@ import (
 )
 
 type Config struct {
+	ManagedRoutesFile     string
 	RoutebellSocket       string
 	RoutebellConnectionID string
 	Admin                 *store.AdminStore
@@ -42,6 +43,7 @@ type Config struct {
 }
 
 type Server struct {
+	managedRoutes         *managedRoutesClient
 	routebell             *routebellController
 	imageSchedules        imageCheckScheduler
 	updateNow             func() time.Time
@@ -86,11 +88,15 @@ func New(config Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	managedRoutes, err := newManagedRoutesClient(config.ManagedRoutesFile, config.State)
+	if err != nil {
+		return nil, err
+	}
 	if err := config.State.RecoverInterruptedDeployments(); err != nil {
 		return nil, err
 	}
 	return &Server{
-		routebell: routebell,
+		routebell: routebell, managedRoutes: managedRoutes,
 		updateNow: time.Now, registry: imageregistry.New(), registryChecks: make(chan struct{}, 4),
 		state:                 config.State,
 		secrets:               config.Secrets,
@@ -126,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/v1/deployments", s.handleDeploymentCreate)
 	api.HandleFunc("POST /api/v1/deployments/{id}/move/preview", s.handleDeploymentPreview)
 	api.HandleFunc("POST /api/v1/deployments/{id}/move", s.handleDeploymentMove)
+	api.HandleFunc("POST /api/v1/deployments/{id}/route/retry", s.handleDeploymentRouteRetry)
 	api.HandleFunc("POST /api/v1/deployments/{id}/retire", s.handleDeploymentRetire)
 	api.HandleFunc("GET /api/v1/meta", s.handleMeta)
 	api.HandleFunc("GET /api/v1/update", s.handleUpdate)

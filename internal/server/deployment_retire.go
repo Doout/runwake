@@ -35,12 +35,12 @@ func (s *Server) handleDeploymentRetire(w http.ResponseWriter, r *http.Request) 
 		writeDeploymentRetired(w, d)
 		return
 	}
-	if d.Pending != nil || (d.Status != "running" && d.Status != "failed" && d.Status != "retiring") {
+	if d.Pending != nil || (d.Status != "running" && d.Status != "failed" && d.Status != "route_pending" && d.Status != "retiring") {
 		writeError(w, 409, "deployment has an unfinished operation; inspect its placements before retiring it")
 		return
 	}
 	placements := deploymentPlacements(d)
-	if (d.Status == "running" && d.Placement.Instance.ContainerID == "") || !distinctRetirementPlacements(placements) {
+	if ((d.Status == "running" || d.Status == "route_pending") && d.Placement.Instance.ContainerID == "") || !distinctRetirementPlacements(placements) {
 		writeError(w, 409, "deployment has incomplete or conflicting placement records; inspect them before retiring it")
 		return
 	}
@@ -120,6 +120,9 @@ func (s *Server) handleDeploymentRetire(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	if !s.holdRetirementRoute(ctx, w, &d, nodes[d.Placement.ConnectionID]) {
+		return
+	}
 	s.deploymentPreviews.Delete(d.ID)
 	for id := range nodes {
 		defer s.invalidateDockerRuntime(id)
@@ -136,6 +139,9 @@ func (s *Server) handleDeploymentRetire(w http.ResponseWriter, r *http.Request) 
 	remaining, err := s.retirementInventory(ctx, d.ID, nodes, placements)
 	if err != nil || len(remaining) != 0 {
 		s.deploymentFailure(w, d, "retiring", "Could not confirm that all managed containers are removed. Inspect the recorded placements before retrying.")
+		return
+	}
+	if !s.releaseRetirementRoute(ctx, w, &d) {
 		return
 	}
 	d.Status, d.Message = "retired", ""

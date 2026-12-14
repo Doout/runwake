@@ -12,6 +12,9 @@ import (
 )
 
 type deploymentPreview struct {
+	Route              *deploymentRouteView `json:"route,omitempty"`
+	routeRevision      string
+	routeTarget        managedRouteBackend
 	Token              string    `json:"token"`
 	ImageDigest        string    `json:"image_digest"`
 	SourceConnectionID string    `json:"source_connection_id"`
@@ -135,6 +138,16 @@ func (s *Server) handleDeploymentPreview(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	preview := deploymentPreview{Token: store.NewID("move"), ExpiresAt: time.Now().UTC().Add(5 * time.Minute), ImageDigest: d.Spec.ImageDigest, SourceConnectionID: src.connection.ID, TargetConnectionID: dst.connection.ID, VolumePath: d.Spec.VolumePath, sourcePlacement: d.Placement.PlacementID, generation: d.Generation, targetKey: deploymentEndpointKey(dst.connection), targetNodeID: dst.id}
+	if d.Route != nil {
+		preview.Route = recordedRouteView(d)
+		preview.routeRevision = d.Route.Revision
+		target, err := s.routeMoveTarget(ctx, d, src, dst)
+		if err != nil {
+			writeError(w, 409, err.Error())
+			return
+		}
+		preview.routeTarget = target
+	}
 	s.deploymentPreviews.Store(d.ID, preview)
 	writeJSON(w, http.StatusOK, preview)
 }
@@ -189,12 +202,19 @@ func (s *Server) handleDeploymentMove(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "source or target changed; preview the move again")
 		return
 	}
+	if d.Route != nil {
+		target, err := s.routeMoveTarget(ctx, d, src, dst)
+		if err != nil || d.Route.Revision != approval.routeRevision || target != approval.routeTarget {
+			writeError(w, 409, "Route changed; preview the move again")
+			return
+		}
+	}
 	defer s.invalidateDockerRuntime(src.connection.ID)
 	defer s.invalidateDockerRuntime(dst.connection.ID)
-	s.moveDeployment(ctx, w, d, src, dst)
+	s.moveDeployment(ctx, w, d, src, dst, approval.routeTarget)
 }
 
-func (s *Server) moveDeployment(ctx context.Context, w http.ResponseWriter, d model.Deployment, src, dst deploymentNode) {
+func (s *Server) moveDeployment(ctx context.Context, w http.ResponseWriter, d model.Deployment, src, dst deploymentNode, target managedRouteBackend) {
 	p := dst.placement()
 	d.Pending = &p
 	d.Status, d.Message = "staging", ""
@@ -222,6 +242,9 @@ func (s *Server) moveDeployment(ctx context.Context, w http.ResponseWriter, d mo
 	}
 	if !s.deploymentNodeCurrent(ctx, src) || !s.deploymentNodeCurrent(ctx, dst) || inspectPlacement(ctx, src, d, d.Placement, true) != nil || inspectPlacement(ctx, dst, d, p, false) != nil {
 		s.failBeforeStop(w, d, "Source or staged target changed before cutover.")
+		return
+	}
+	if d.Route != nil && !s.suspendDeploymentRoute(ctx, w, &d, src) {
 		return
 	}
 	d.Status = "stopping"
@@ -273,6 +296,12 @@ func (s *Server) moveDeployment(ctx context.Context, w http.ResponseWriter, d mo
 	d.Placement = p
 	d.Pending = nil
 	d.Generation++
+	if d.Route != nil {
+		d.Route.TargetNode, d.Route.TargetPort = target.Node, target.Port
+		if !s.publishDeploymentRoute(ctx, w, &d, dst) {
+			return
+		}
+	}
 	d.Status = "running"
 	if s.saveDeployment(w, d) {
 		writeJSON(w, http.StatusOK, deploymentView(d))
@@ -324,5 +353,8 @@ func (s *Server) restoreDeployment(parent context.Context, w http.ResponseWriter
 	}
 	d.Retained = append(d.Retained, *d.Pending)
 	d.Pending = nil
+	if !s.publishDeploymentRoute(ctx, w, &d, src) {
+		return
+	}
 	s.deploymentFailure(w, d, "running", reason+" Source restored and ready. Staged target retained.")
 }
