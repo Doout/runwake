@@ -4,12 +4,13 @@
 
   function drawDeployments() {
     state.deploymentRouting = null;
-    shell(`<section class="page workload-management-page"><header class="page-header workloads-header"><h1 class="page-title">Workloads</h1></header>
-      ${workloadAreaNavigation("deployments")}
-      <section class="fleet-surface" aria-labelledby="deployments-title">
-        <header class="fleet-heading"><div><h2 id="deployments-title">Deployments</h2><p>Place an application on a node and move it when needed.</p></div>
-        <div class="header-actions"><button type="button" class="btn" id="refresh-deployments">Refresh</button>
-        ${deploymentNodes().length ? '<button type="button" class="btn primary" id="create-deployment" disabled>Deploy application</button>' : '<a class="btn" href="#/connections">Manage connections</a>'}</div></header>
+    const actions = `<div class="deployment-page-actions">
+      <button type="button" class="btn" id="refresh-deployments">Refresh</button>
+      ${deploymentNodes().length ? '<button type="button" class="btn primary" id="create-deployment" disabled>Deploy application</button>' : '<a class="btn" href="#/connections">Manage connections</a>'}
+    </div>`;
+    shell(`<section class="page workload-management-page">
+      ${workloadAreaNavigation("deployments", actions)}
+      <section class="fleet-surface" aria-label="Deployments">
         <div id="deployment-results" aria-live="polite">Loading deployments…</div></section></section>`, "workloads");
     document.getElementById("create-deployment")?.addEventListener("click", showDeploymentCreate);
     document.getElementById("refresh-deployments").addEventListener("click", () => refreshDeploymentList());
@@ -66,12 +67,13 @@
   function deploymentTable(items) {
     const routes = items.some(item => item.route);
     return `<div class="fleet-table-scroll" role="region" aria-label="Deployments" tabindex="0"><table class="data-table fleet-table deployment-table">
-      <thead><tr><th>Application</th><th>Last state</th><th>Node</th><th>Image</th>${routes ? '<th class="deployment-route-column">Stable URL</th>' : ""}<th>Actions</th></tr></thead>
-      <tbody>${items.map(item => `<tr><th scope="row"><button type="button" class="table-text-action" data-deployment="${html(item.id)}">${html(item.name)}</button></th>
+      <thead><tr><th scope="col">Application</th><th scope="col">Last state</th><th scope="col">Node</th><th scope="col">Image</th>${routes ? '<th scope="col">Stable URL</th>' : ""}<th scope="col">Actions</th></tr></thead>
+      <tbody>${items.map(item => `<tr><th scope="row"><button type="button" class="table-text-action" data-deployment="${html(item.id)}" title="${html(item.name)}">${html(item.name)}</button></th>
         <td><span class="deployment-status" data-status="${html(item.status)}">${html(deploymentStatus(item))}</span></td>
-        <td>${html(connectionName(item.connection_id))}</td><td><code>${html(item.image)}</code></td>
+        <td><span class="fleet-cell" title="${html(connectionName(item.connection_id))}">${html(connectionName(item.connection_id))}</span></td>
+        <td><code class="fleet-cell" title="${html(item.image)}">${html(item.image)}</code></td>
         ${routes ? `<td>${deploymentRouteLink(item.route) || "—"}</td>` : ""}
-        <td><div class="fleet-row-actions">${item.container_id ? `<a href="#/activity?${html(activityQuery(deploymentWorkload(item), {view:"overview"}))}">Workload</a>` : ""}${deploymentCanMove(item) ? `<button type="button" class="table-text-action" data-move data-deployment="${html(item.id)}" aria-label="Move ${html(item.name)}">Move</button>` : ""}</div></td></tr>`).join("")}</tbody></table></div>`;
+        <td><div class="fleet-row-actions">${item.container_id ? `<a class="table-text-action" href="#/activity?${html(activityQuery(deploymentWorkload(item), {view:"overview"}))}">Workload</a>` : ""}${deploymentCanMove(item) ? `<button type="button" class="table-text-action" data-move data-deployment="${html(item.id)}" aria-label="Move ${html(item.name)}">Move</button>` : ""}</div></td></tr>`).join("")}</tbody></table></div>`;
   }
 
   function deploymentRouteLink(route) {

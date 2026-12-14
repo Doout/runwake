@@ -46,14 +46,12 @@
       connection ? `connection:${connection}` : "all");
     const triggerPicker = resourcePicker("update-history-trigger", "Trigger", "All triggers",
       [["all", "All triggers"], ...Object.entries(updateHistoryTriggers)], trigger || "all");
-    return `<section id="workload-update-history" class="fleet-surface" aria-labelledby="update-history-heading">
-      <header class="fleet-heading"><h2 id="update-history-heading">Update history</h2>
-        <button type="button" class="btn small" data-update-history-refresh>Refresh history</button>
-      </header>
+    return `<section id="workload-update-history" class="fleet-surface" aria-label="Update history">
       <div class="update-history-controls">
         ${connectionPicker}
         ${triggerPicker}
         <label class="update-history-failure-filter"><input type="checkbox" data-update-history-failures ${failures ? "checked" : ""}>Failures only</label>
+        <button type="button" class="btn" data-update-history-refresh>Refresh history</button>
       </div>
       <div class="update-history-results fleet-table-scroll" tabindex="0" role="region" aria-label="Update attempts" hidden>
         <table class="data-table fleet-table history-table" aria-label="Update attempts">
@@ -120,6 +118,7 @@
   function updateHistoryAttemptRow(attempt, returnPath, heading = "") {
     const [label, tone] = historyOutcome(attempt);
     const name = html(historyWorkloadName(attempt));
+    const connection = html(attempt.connection_name || attempt.connection_id || "");
     const logs = updateHistoryLogsLink(attempt, returnPath);
     const date = new Date(attempt.started_at);
     const exactTime = html(formatTime(attempt.started_at, true));
@@ -127,8 +126,8 @@
       <tr class="update-history-attempt" tabindex="-1">
         <td><time datetime="${html(attempt.started_at)}" aria-label="${exactTime}" title="${exactTime}">${Number.isFinite(date.getTime()) ? html(historyClockFormat.format(date)) : "—"}</time></td>
         <td>${attempt.trigger === "manual" ? "Manual" : "Automatic"}</td>
-        <td><strong class="fleet-cell" title="${name}"><bdi>${name}</bdi></strong></td>
-        <td><code class="fleet-cell history-image">${historyImageChange(attempt)}</code></td>
+        <td><span class="fleet-cell" title="${name}${connection ? ` · ${connection}` : ""}"><strong><bdi>${name}</bdi></strong>${connection ? ` <small>· ${connection}</small>` : ""}</span></td>
+        <td><code class="fleet-cell history-image" title="${html([attempt.reference, attempt.attempted_reference !== attempt.reference && attempt.attempted_reference].filter(Boolean).join(" → "))}">${historyImageChange(attempt)}</code></td>
         <td><span class="status ${tone}">${label}</span></td>
         <td><div class="fleet-row-actions"><button type="button" class="table-text-action" data-history-details="${html(attempt.id)}" aria-label="Update details for ${name}">Details</button>
           ${logs ? `<a class="table-text-action" href="${html(logs)}" aria-label="View logs for ${name}">View logs</a>` : '<span>Logs unavailable</span>'}</div></td>

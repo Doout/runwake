@@ -3179,18 +3179,22 @@
     const connection = workloadAutomationConnection();
     if (!connection) return emptyState("No direct Docker connections", "Connect a Docker host to configure hourly image checks and automatic updates.", "Open connections", "open-connections");
     const options = connections.map(item => [item.id, item.name]);
-    return `<section id="workload-auto-updates" class="fleet-surface" data-connection="${html(connection.id)}" aria-labelledby="automation-heading">
-      <header class="fleet-heading"><div><h2 id="automation-heading">Automation</h2>
-        <p>Hourly checks find new builds. Runwake replaces only the containers you enroll.</p></div>
-        ${resourcePicker("automation-connection", "Automation connection", "Choose a connection", options, connection.id, true)}
-      </header>
+    return `<section id="workload-auto-updates" class="fleet-surface" data-connection="${html(connection.id)}" aria-label="Automation">
+      <div class="fleet-automation-controls">
+        ${resourcePicker("automation-connection", "Automation connection", "Choose a connection", options, connection.id)}
+        <p>Hourly checks find new builds. Runwake replaces only the containers you enroll.</p>
+      </div>
       <div id="workload-image-schedule-rows" data-connection="${html(connection.id)}"></div>
       <section class="fleet-maintenance" aria-labelledby="maintenance-window-heading">
-        <h3 id="maintenance-window-heading" class="fleet-schedule-heading">Maintenance window</h3>
-        <p id="maintenance-window-description">Controls when automatic replacements can start. Hourly image checks continue throughout the day.</p>
-        <div class="fleet-maintenance-summary" data-maintenance-read>
-          <p data-maintenance-summary role="status">Loading window…</p>
-          <div data-maintenance-action></div>
+        <div class="fleet-maintenance-bar">
+          <div>
+            <h3 id="maintenance-window-heading" class="fleet-schedule-heading">Maintenance window</h3>
+            <p id="maintenance-window-description">Controls when replacements can start. Image checks continue hourly.</p>
+          </div>
+          <div class="fleet-maintenance-summary" data-maintenance-read>
+            <p data-maintenance-summary role="status">Loading window…</p>
+            <div data-maintenance-action></div>
+          </div>
         </div>
         <div data-maintenance-editor></div>
       </section>
@@ -3211,6 +3215,12 @@
 
   function workloadMaintenanceSummary(window) {
     return window ? `${window.start}–${window.end}${window.end < window.start ? " next day" : ""} · ${window.timezone} · Daily` : "Anytime";
+  }
+
+  function readWorkloadMaintenanceWindow({ window }) {
+    if (window === null) return null;
+    if (!window?.start || !window.end || !window.timezone) throw new Error("Incomplete maintenance window");
+    return window;
   }
 
   function workloadMaintenanceForm(window) {
@@ -3270,7 +3280,7 @@
       try {
         const response = await api(path);
         if (!root.isConnected) return;
-        window = response.window;
+        window = readWorkloadMaintenanceWindow(response);
         showSummary(focus);
       } catch (error) {
         if (!root.isConnected || error instanceof AuthenticationRequired) return;
@@ -3318,7 +3328,7 @@
         try {
           const response = await pending;
           if (!root.isConnected) return;
-          window = response.window;
+          window = readWorkloadMaintenanceWindow(response);
           showSummary(true);
         } catch (error) {
           if (root.isConnected && !(error instanceof AuthenticationRequired)) {
@@ -3372,6 +3382,15 @@
     return Object.hasOwn(labels, enrollment.status) ? labels[enrollment.status] : "Waiting for a check";
   }
 
+  const autoUpdateAttemptTime = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" });
+
+  function workloadAutoUpdateAttemptTime(value) {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return "—";
+    return `<time datetime="${html(value)}" title="${html(formatTime(value, true))}">${html(autoUpdateAttemptTime.format(date))}</time>`;
+  }
+
   function workloadAutoUpdateList(connection, available = false) {
     const entry = workloadAutoUpdates.get(connection.id);
     const status = entry?.status;
@@ -3400,9 +3419,9 @@
         <tbody>${rows.map(({ id, name, item, enrollment }) => {
           const reference = enrollment?.reference || item?.images?.[0] || "Unknown";
           const result = enrollment ? workloadAutoUpdateResultLabel(enrollment) : status.schedule_enabled ? "Hourly" : "Paused";
-          return `<tr><td><span class="fleet-cell" title="${html(name)}"><strong><bdi>${html(name)}</bdi></strong>${item ? "" : " · Outside current inventory"}</span></td>
+          return `<tr><th scope="row"><span class="fleet-cell" title="${html(name)}${item ? "" : " · Outside current inventory"}"><strong><bdi>${html(name)}</bdi></strong>${item ? "" : " · Outside current inventory"}</span></th>
             <td><code class="fleet-cell" title="${html(reference)}">${html(reference)}</code></td>
-            <td>${result}</td>${available ? "" : `<td>${enrollment.last_attempt_at ? workloadImageScheduleTime(enrollment.last_attempt_at) : "—"}</td>`}
+            <td title="${html(result)}">${html(result)}</td>${available ? "" : `<td>${workloadAutoUpdateAttemptTime(enrollment.last_attempt_at)}</td>`}
             <td><button type="button" class="table-text-action" data-action="${enrollment ? "manage-enrolled-auto-update" : "manage-container-auto-updates"}" data-connection="${html(connection.id)}" data-container="${html(id)}" aria-label="${enrollment ? "Manage auto-updates" : "Enroll"} for ${html(name)}">${enrollment ? "Manage…" : "Enroll…"}</button></td>
           </tr>`;
         }).join("")}</tbody></table></div>` : status ? `<p class="fleet-empty">${available ? "No eligible containers on this connection." : "No enrolled containers. Choose Eligible to enroll a workload."}</p>` : ""}`;
@@ -3817,14 +3836,12 @@
       connection ? `connection:${connection}` : "all");
     const triggerPicker = resourcePicker("update-history-trigger", "Trigger", "All triggers",
       [["all", "All triggers"], ...Object.entries(updateHistoryTriggers)], trigger || "all");
-    return `<section id="workload-update-history" class="fleet-surface" aria-labelledby="update-history-heading">
-      <header class="fleet-heading"><h2 id="update-history-heading">Update history</h2>
-        <button type="button" class="btn small" data-update-history-refresh>Refresh history</button>
-      </header>
+    return `<section id="workload-update-history" class="fleet-surface" aria-label="Update history">
       <div class="update-history-controls">
         ${connectionPicker}
         ${triggerPicker}
         <label class="update-history-failure-filter"><input type="checkbox" data-update-history-failures ${failures ? "checked" : ""}>Failures only</label>
+        <button type="button" class="btn" data-update-history-refresh>Refresh history</button>
       </div>
       <div class="update-history-results fleet-table-scroll" tabindex="0" role="region" aria-label="Update attempts" hidden>
         <table class="data-table fleet-table history-table" aria-label="Update attempts">
@@ -3891,6 +3908,7 @@
   function updateHistoryAttemptRow(attempt, returnPath, heading = "") {
     const [label, tone] = historyOutcome(attempt);
     const name = html(historyWorkloadName(attempt));
+    const connection = html(attempt.connection_name || attempt.connection_id || "");
     const logs = updateHistoryLogsLink(attempt, returnPath);
     const date = new Date(attempt.started_at);
     const exactTime = html(formatTime(attempt.started_at, true));
@@ -3898,8 +3916,8 @@
       <tr class="update-history-attempt" tabindex="-1">
         <td><time datetime="${html(attempt.started_at)}" aria-label="${exactTime}" title="${exactTime}">${Number.isFinite(date.getTime()) ? html(historyClockFormat.format(date)) : "—"}</time></td>
         <td>${attempt.trigger === "manual" ? "Manual" : "Automatic"}</td>
-        <td><strong class="fleet-cell" title="${name}"><bdi>${name}</bdi></strong></td>
-        <td><code class="fleet-cell history-image">${historyImageChange(attempt)}</code></td>
+        <td><span class="fleet-cell" title="${name}${connection ? ` · ${connection}` : ""}"><strong><bdi>${name}</bdi></strong>${connection ? ` <small>· ${connection}</small>` : ""}</span></td>
+        <td><code class="fleet-cell history-image" title="${html([attempt.reference, attempt.attempted_reference !== attempt.reference && attempt.attempted_reference].filter(Boolean).join(" → "))}">${historyImageChange(attempt)}</code></td>
         <td><span class="status ${tone}">${label}</span></td>
         <td><div class="fleet-row-actions"><button type="button" class="table-text-action" data-history-details="${html(attempt.id)}" aria-label="Update details for ${name}">Details</button>
           ${logs ? `<a class="table-text-action" href="${html(logs)}" aria-label="View logs for ${name}">View logs</a>` : '<span>Logs unavailable</span>'}</div></td>
@@ -4077,12 +4095,13 @@
 
   function drawDeployments() {
     state.deploymentRouting = null;
-    shell(`<section class="page workload-management-page"><header class="page-header workloads-header"><h1 class="page-title">Workloads</h1></header>
-      ${workloadAreaNavigation("deployments")}
-      <section class="fleet-surface" aria-labelledby="deployments-title">
-        <header class="fleet-heading"><div><h2 id="deployments-title">Deployments</h2><p>Place an application on a node and move it when needed.</p></div>
-        <div class="header-actions"><button type="button" class="btn" id="refresh-deployments">Refresh</button>
-        ${deploymentNodes().length ? '<button type="button" class="btn primary" id="create-deployment" disabled>Deploy application</button>' : '<a class="btn" href="#/connections">Manage connections</a>'}</div></header>
+    const actions = `<div class="deployment-page-actions">
+      <button type="button" class="btn" id="refresh-deployments">Refresh</button>
+      ${deploymentNodes().length ? '<button type="button" class="btn primary" id="create-deployment" disabled>Deploy application</button>' : '<a class="btn" href="#/connections">Manage connections</a>'}
+    </div>`;
+    shell(`<section class="page workload-management-page">
+      ${workloadAreaNavigation("deployments", actions)}
+      <section class="fleet-surface" aria-label="Deployments">
         <div id="deployment-results" aria-live="polite">Loading deployments…</div></section></section>`, "workloads");
     document.getElementById("create-deployment")?.addEventListener("click", showDeploymentCreate);
     document.getElementById("refresh-deployments").addEventListener("click", () => refreshDeploymentList());
@@ -4139,12 +4158,13 @@
   function deploymentTable(items) {
     const routes = items.some(item => item.route);
     return `<div class="fleet-table-scroll" role="region" aria-label="Deployments" tabindex="0"><table class="data-table fleet-table deployment-table">
-      <thead><tr><th>Application</th><th>Last state</th><th>Node</th><th>Image</th>${routes ? '<th class="deployment-route-column">Stable URL</th>' : ""}<th>Actions</th></tr></thead>
-      <tbody>${items.map(item => `<tr><th scope="row"><button type="button" class="table-text-action" data-deployment="${html(item.id)}">${html(item.name)}</button></th>
+      <thead><tr><th scope="col">Application</th><th scope="col">Last state</th><th scope="col">Node</th><th scope="col">Image</th>${routes ? '<th scope="col">Stable URL</th>' : ""}<th scope="col">Actions</th></tr></thead>
+      <tbody>${items.map(item => `<tr><th scope="row"><button type="button" class="table-text-action" data-deployment="${html(item.id)}" title="${html(item.name)}">${html(item.name)}</button></th>
         <td><span class="deployment-status" data-status="${html(item.status)}">${html(deploymentStatus(item))}</span></td>
-        <td>${html(connectionName(item.connection_id))}</td><td><code>${html(item.image)}</code></td>
+        <td><span class="fleet-cell" title="${html(connectionName(item.connection_id))}">${html(connectionName(item.connection_id))}</span></td>
+        <td><code class="fleet-cell" title="${html(item.image)}">${html(item.image)}</code></td>
         ${routes ? `<td>${deploymentRouteLink(item.route) || "—"}</td>` : ""}
-        <td><div class="fleet-row-actions">${item.container_id ? `<a href="#/activity?${html(activityQuery(deploymentWorkload(item), {view:"overview"}))}">Workload</a>` : ""}${deploymentCanMove(item) ? `<button type="button" class="table-text-action" data-move data-deployment="${html(item.id)}" aria-label="Move ${html(item.name)}">Move</button>` : ""}</div></td></tr>`).join("")}</tbody></table></div>`;
+        <td><div class="fleet-row-actions">${item.container_id ? `<a class="table-text-action" href="#/activity?${html(activityQuery(deploymentWorkload(item), {view:"overview"}))}">Workload</a>` : ""}${deploymentCanMove(item) ? `<button type="button" class="table-text-action" data-move data-deployment="${html(item.id)}" aria-label="Move ${html(item.name)}">Move</button>` : ""}</div></td></tr>`).join("")}</tbody></table></div>`;
   }
 
   function deploymentRouteLink(route) {
@@ -4499,12 +4519,12 @@
     const managed = canManageDockerConnection(request.connection_id);
     const activityRequest = topologyActivityRequest(request, model);
     shell(`<section class="page topology-page ${request.focus ? "topology-page-focused" : ""}">
-      <header class="page-header topology-header">
-        <div>
-          ${resourceBackLink() || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}
-          <h1 class="page-title activity-title">${html(request.focus || request.project)}</h1>
-          <div class="activity-meta"><button type="button" class="activity-meta-link" data-action="filter-workloads-from-topology" data-connection="${html(request.connection_id)}" aria-label="Show workloads from ${html(connectionLabel)}">${html(connectionLabel)}</button>${request.focus ? `<span>${html(request.project)}</span>` : ""}<span>Docker Compose</span><span>${managed ? "Manage containers" : "View only"}</span></div>
+      <header class="page-header activity-header topology-header">
+        <div class="activity-identity">
+          ${resourceBackLink() || workloadBackButton()}
+          <h1 class="page-title activity-title" title="${html(request.focus || request.project)}">${html(request.focus || request.project)}</h1>
         </div>
+        ${request.focus ? workloadViewTabs(activityRequest, "topology", model?.workloads.find(item => item.name === request.focus)) : ""}
         <div class="topology-header-actions">
           ${!request.focus && connection?.mode !== "agent" && !resourceReturnParams().resources_return ? `<a class="btn" href="#${html(openResourceScope(request.connection_id, { project: request.project }))}">Resources</a>` : ""}
           ${request.focus ? `<button type="button" class="btn ghost" data-action="show-full-topology" data-connection="${html(request.connection_id)}" data-project="${html(request.project)}">Full project</button>` : ""}
@@ -4512,7 +4532,7 @@
           <button type="button" id="refresh-topology" class="btn" data-action="refresh-topology" data-connection="${html(request.connection_id)}" data-project="${html(request.project)}" data-focus="${html(request.focus)}" ${state.topologyRefreshing ? "disabled" : ""}>${state.topologyRefreshing ? "Refreshing…" : "Refresh"}</button>
         </div>
       </header>
-      ${request.focus ? workloadViewTabs(activityRequest, "topology", model?.workloads.find(item => item.name === request.focus)) : ""}
+      <div class="activity-context"><div class="activity-meta"><button type="button" class="activity-meta-link" data-action="filter-workloads-from-topology" data-connection="${html(request.connection_id)}" aria-label="Show workloads from ${html(connectionLabel)}">${html(connectionLabel)}</button>${request.focus ? `<span>${html(request.project)}</span>` : ""}<span>Docker Compose</span><span>${managed ? "Manage containers" : "View only"}</span></div></div>
       <div id="topology-content" aria-busy="${state.topologyRefreshing}">${topologyContent(model, request, loaded)}</div>
     </section>`, "workloads");
     bindTopologyCanvas();
@@ -4689,12 +4709,12 @@
       : null;
     if (focusedWorkload && focusedService) return focusedTopologyContent(model, focusedWorkload, focusedService);
     const resources = model.networks.length + model.storage.length;
-    return `${topologyControls()}<div class="topology-summary" aria-label="Topology summary">
+    return `<div class="topology-toolbar"><div class="topology-summary" aria-label="Topology summary">
       <span><strong>${model.services.length}</strong> service${model.services.length === 1 ? "" : "s"}</span>
       <span><strong>${model.workloads.length}</strong> container${model.workloads.length === 1 ? "" : "s"}</span>
       <span><strong>${model.networks.length}</strong> network${model.networks.length === 1 ? "" : "s"}</span>
       <span><strong>${model.storage.length}</strong> storage source${model.storage.length === 1 ? "" : "s"}</span>
-    </div>
+    </div>${topologyControls()}</div>
     <div id="topology-viewport" class="topology-viewport" tabindex="0" aria-label="Topology canvas. Use Control or Command with the mouse wheel to zoom.">
     <div id="topology-world" class="topology-world"><div class="topology-map">
       <svg class="topology-edge-layer" aria-hidden="true"></svg>
@@ -4741,12 +4761,12 @@
     }));
     const targetIDs = [...networks, ...storage].map(item => item.nodeID);
     const resources = networks.length + storage.length;
-    return `${topologyControls()}<div class="topology-summary" aria-label="Focused topology summary">
+    return `<div class="topology-toolbar"><div class="topology-summary" aria-label="Focused topology summary">
       <span><strong>1</strong> selected container</span>
       <span><strong>${dependencies.length}</strong> dependenc${dependencies.length === 1 ? "y" : "ies"}</span>
       <span><strong>${networks.length}</strong> network${networks.length === 1 ? "" : "s"}</span>
       <span><strong>${storage.length}</strong> storage source${storage.length === 1 ? "" : "s"}</span>
-    </div>
+    </div>${topologyControls()}</div>
     <div id="topology-viewport" class="topology-viewport" tabindex="0" aria-label="Topology canvas. Use Control or Command with the mouse wheel to zoom.">
     <div id="topology-world" class="topology-world"><div class="topology-map topology-map-focused" data-focus-container="${html(workload.name)}">
       <svg class="topology-edge-layer" aria-hidden="true"></svg>
@@ -5270,7 +5290,7 @@
     dockerResources.focus = null;
   }
 
-  function renderResourcePage(selection, content, connection, actions = "") {
+  function renderResourcePage(selection, content, connection, actions = "", tabs = "") {
     const origin = selection.from ? navigation.parseRoute(selection.from) : null;
     const back = origin ? `<a class="btn ghost small activity-back" href="#${html(selection.from)}">← ${origin.path === "/topology" ? "Compose topology" : "Workload"}</a>` : "";
     if (selection.workload && selection.connection_id) {
@@ -5280,6 +5300,7 @@
       const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
       shell(`<section class="page activity-page resources-page">
         ${workloadViewHeader(request, "resources", workload, connection, request.name, back, actions)}
+        ${tabs}
         ${content}
       </section>`, "workloads");
       if (connection && !workload && !state.workloadCachedConnections.has(connection.id)) {
@@ -5288,10 +5309,12 @@
       return;
     }
     shell(`<section class="page resources-page">
-      <header class="page-header resources-header"><div>${back}
+      ${back}
+      <header class="page-header resources-header">
         <h1 class="page-title">Resources</h1>
-        <p class="page-subtitle">Images, volumes, and networks on a Docker connection.</p>
-      </div>${actions ? `<div class="header-actions">${actions}</div>` : ""}</header>
+        ${tabs}
+        ${actions ? `<div class="header-actions">${actions}</div>` : ""}
+      </header>
       ${content}
     </section>`, "resources");
   }
@@ -5317,17 +5340,19 @@
     }
     const connection = connections.find(item => item.id === selection.connection_id);
     const contextual = Boolean(selection.workload && selection.connection_id);
-    renderResourcePage(selection, `
-      ${!contextual && connections.length ? resourceConnectionControl(connections, selection.connection_id) : ""}
-      ${connection ? `
-        <nav class="view-tabs resource-kind-tabs" aria-label="Resource type">${Object.entries(resourceKinds).map(([kind, item]) => `<a class="view-tab ${kind === selection.kind ? "active" : ""}" ${kind === selection.kind ? 'aria-current="page"' : ""} href="#${html(resourcesRoute({ ...selection, kind, resource: "", page: "" }))}">${item.label}</a>`).join("")}</nav>
+    const connectionPicker = !contextual && connections.length ? resourceConnectionControl(connections, selection.connection_id) : "";
+    const tabs = connection ? `<nav class="view-tabs resource-kind-tabs" aria-label="Resource type">${Object.entries(resourceKinds).map(([kind, item]) => `<a class="view-tab ${kind === selection.kind ? "active" : ""}" ${kind === selection.kind ? 'aria-current="page"' : ""} href="#${html(resourcesRoute({ ...selection, kind, resource: "", page: "" }))}">${item.label}</a>`).join("")}</nav>` : "";
+    renderResourcePage(selection, connection ? `
         <div class="resource-filter-bar">
           <label class="resource-search"><span class="sr-only">Search ${resourceKinds[selection.kind].label.toLowerCase()}</span><input id="resource-search" class="field" type="search" placeholder="Search ${resourceKinds[selection.kind].label.toLowerCase()}…" autocomplete="off" maxlength="200" value="${html(selection.q)}"></label>
+          ${connectionPicker}
           ${resourceUsageControl(selection.usage)}
           ${!contextual && (selection.project || selection.workload) ? `<a class="resource-scope" title="Clear resource scope" href="#${html(resourcesRoute({ ...selection, workload: "", project: "", resource: "", page: "" }))}"><span>${html(selection.workload || selection.project)}</span><span aria-hidden="true">×</span><span class="sr-only">Clear resource scope</span></a>` : ""}
         </div>
-        <div id="resource-results"></div>` : `<div class="resource-empty"><h2>${connections.length ? "Docker connection unavailable" : "No direct Docker connections"}</h2><p>${contextual ? "Resources require an available direct Docker connection." : connections.length ? "Choose a Docker connection to view its resources." : "Add a Docker connection from Connections to view its images, volumes, and networks."}</p>${connections.length ? "" : '<a class="btn" href="#/connections">Open connections</a>'}</div>`}
-      `, connection, connection ? '<button type="button" class="btn" data-action="refresh-docker-resources">Refresh</button>' : "");
+        <div id="resource-results"></div>` : `
+        ${connectionPicker ? `<div class="resource-filter-bar">${connectionPicker}</div>` : ""}
+        <div class="resource-empty"><h2>${connections.length ? "Docker connection unavailable" : "No direct Docker connections"}</h2><p>${contextual ? "Resources require an available direct Docker connection." : connections.length ? "Choose a Docker connection to view its resources." : "Add a Docker connection from Connections to view its images, volumes, and networks."}</p>${connections.length ? "" : '<a class="btn" href="#/connections">Open connections</a>'}</div>`,
+      connection, connection ? '<button type="button" class="btn" data-action="refresh-docker-resources">Refresh</button>' : "", tabs);
     bindResourceFilters(selection);
     if (!connection) return;
     if (dockerResources.connection === selection.connection_id && dockerResources.inventory) {
@@ -5338,7 +5363,7 @@
   }
 
   function resourceConnectionControl(connections, selected) {
-    return resourcePicker("resource-connection", "Docker connection", "Choose a Docker connection", connections.map(item => [item.id, item.name]), selected, true);
+    return resourcePicker("resource-connection", "Docker connection", "Choose a Docker connection", connections.map(item => [item.id, item.name]), selected);
   }
 
   function resourceUsageControl(selected) {
@@ -5412,10 +5437,7 @@
     const retained = dockerResources.connection === selection.connection_id && dockerResources.inventory;
     results?.setAttribute("aria-busy", "true");
     if (!retained && results) results.innerHTML = '<div class="loading" role="status">Reading Docker resources…</div>';
-    if (button) {
-      button.disabled = true;
-      button.textContent = "Refreshing…";
-    }
+    if (button) button.disabled = true;
     try {
       const response = await api(`/api/v1/connections/${encodeURIComponent(selection.connection_id)}/docker/resources`, { signal: controller.signal });
       if (controller.signal.aborted) return;
@@ -5430,10 +5452,7 @@
       else results.innerHTML = `<div class="notice error" role="alert">${html(message)}</div>`;
     } finally {
       if (dockerResources.controller === controller) dockerResources.controller = null;
-      if (button?.isConnected) {
-        button.disabled = false;
-        button.textContent = "Refresh";
-      }
+      if (button?.isConnected) button.disabled = false;
       results?.removeAttribute("aria-busy");
     }
   }
@@ -5494,7 +5513,7 @@
       const cleared = { ...selection, q: "", usage: "", resource: "", page: "", project: selection.workload ? selection.project : "" };
       return `<div class="resource-empty"><h2>${filtered ? `No matching ${type.label.toLowerCase()}` : `No ${type.label.toLowerCase()} returned`}</h2>${clearable ? `<a class="btn" href="#${html(resourcesRoute(cleared))}">Clear filters</a>` : ""}</div>`;
     }
-    return `<div class="table-wrap table-scroll" role="region" aria-label="${type.label} inventory" tabindex="0"><table class="data-table resource-table">
+    return `<div class="table-scroll" role="region" aria-label="${type.label} inventory" tabindex="0"><table class="data-table resource-table">
       <thead><tr><th scope="col" aria-label="${type.item} name">Name</th><th scope="col">Usage</th><th scope="col">${type.metadata}</th></tr></thead>
       <tbody>${items.map((item, index) => {
         const active = item.id === selection.resource;
@@ -5502,7 +5521,7 @@
         const subtitle = selection.kind === "images" || selection.kind === "networks" ? id : item.compose_project;
         const value = selection.kind === "images" ? (item.size_bytes == null ? "—" : resourceSize(item.size_bytes)) : item.driver || "—";
         return `<tr class="${active ? "resource-row-selected" : ""}">
-          <th scope="row"><a id="resource-row-${index}" class="resource-name" data-resource-focus="resource-detail-title" href="#${html(resourcesRoute({ ...selection, resource: item.id }))}" ${active ? 'aria-current="true"' : ""}>${html(item.name)}</a>${subtitle ? ` <small>· ${html(subtitle)}</small>` : ""}</th>
+          <th scope="row" title="${html(item.name)}${subtitle ? ` · ${html(subtitle)}` : ""}"><a id="resource-row-${index}" class="resource-name" data-resource-focus="resource-detail-title" href="#${html(resourcesRoute({ ...selection, resource: item.id }))}" ${active ? 'aria-current="true"' : ""}>${html(item.name)}</a>${subtitle ? ` <small>· ${html(subtitle)}</small>` : ""}</th>
           <td><span class="resource-usage-state ${html(item.usage)}">${html(resourceUsage[item.usage] || "Unknown")}</span>${item.reference_count ? ` <small>· ${partial ? "≥ " : ""}${item.reference_count.toLocaleString()} ${item.reference_count === 1 ? "container" : "containers"}</small>` : ""}</td>
           <td>${html(value)}</td>
         </tr>`;

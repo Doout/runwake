@@ -67,7 +67,7 @@
     dockerResources.focus = null;
   }
 
-  function renderResourcePage(selection, content, connection, actions = "") {
+  function renderResourcePage(selection, content, connection, actions = "", tabs = "") {
     const origin = selection.from ? navigation.parseRoute(selection.from) : null;
     const back = origin ? `<a class="btn ghost small activity-back" href="#${html(selection.from)}">← ${origin.path === "/topology" ? "Compose topology" : "Workload"}</a>` : "";
     if (selection.workload && selection.connection_id) {
@@ -77,6 +77,7 @@
       const workload = state.workloads.find(item => matchesWorkloadRequest(item, request));
       shell(`<section class="page activity-page resources-page">
         ${workloadViewHeader(request, "resources", workload, connection, request.name, back, actions)}
+        ${tabs}
         ${content}
       </section>`, "workloads");
       if (connection && !workload && !state.workloadCachedConnections.has(connection.id)) {
@@ -85,10 +86,12 @@
       return;
     }
     shell(`<section class="page resources-page">
-      <header class="page-header resources-header"><div>${back}
+      ${back}
+      <header class="page-header resources-header">
         <h1 class="page-title">Resources</h1>
-        <p class="page-subtitle">Images, volumes, and networks on a Docker connection.</p>
-      </div>${actions ? `<div class="header-actions">${actions}</div>` : ""}</header>
+        ${tabs}
+        ${actions ? `<div class="header-actions">${actions}</div>` : ""}
+      </header>
       ${content}
     </section>`, "resources");
   }
@@ -114,17 +117,19 @@
     }
     const connection = connections.find(item => item.id === selection.connection_id);
     const contextual = Boolean(selection.workload && selection.connection_id);
-    renderResourcePage(selection, `
-      ${!contextual && connections.length ? resourceConnectionControl(connections, selection.connection_id) : ""}
-      ${connection ? `
-        <nav class="view-tabs resource-kind-tabs" aria-label="Resource type">${Object.entries(resourceKinds).map(([kind, item]) => `<a class="view-tab ${kind === selection.kind ? "active" : ""}" ${kind === selection.kind ? 'aria-current="page"' : ""} href="#${html(resourcesRoute({ ...selection, kind, resource: "", page: "" }))}">${item.label}</a>`).join("")}</nav>
+    const connectionPicker = !contextual && connections.length ? resourceConnectionControl(connections, selection.connection_id) : "";
+    const tabs = connection ? `<nav class="view-tabs resource-kind-tabs" aria-label="Resource type">${Object.entries(resourceKinds).map(([kind, item]) => `<a class="view-tab ${kind === selection.kind ? "active" : ""}" ${kind === selection.kind ? 'aria-current="page"' : ""} href="#${html(resourcesRoute({ ...selection, kind, resource: "", page: "" }))}">${item.label}</a>`).join("")}</nav>` : "";
+    renderResourcePage(selection, connection ? `
         <div class="resource-filter-bar">
           <label class="resource-search"><span class="sr-only">Search ${resourceKinds[selection.kind].label.toLowerCase()}</span><input id="resource-search" class="field" type="search" placeholder="Search ${resourceKinds[selection.kind].label.toLowerCase()}…" autocomplete="off" maxlength="200" value="${html(selection.q)}"></label>
+          ${connectionPicker}
           ${resourceUsageControl(selection.usage)}
           ${!contextual && (selection.project || selection.workload) ? `<a class="resource-scope" title="Clear resource scope" href="#${html(resourcesRoute({ ...selection, workload: "", project: "", resource: "", page: "" }))}"><span>${html(selection.workload || selection.project)}</span><span aria-hidden="true">×</span><span class="sr-only">Clear resource scope</span></a>` : ""}
         </div>
-        <div id="resource-results"></div>` : `<div class="resource-empty"><h2>${connections.length ? "Docker connection unavailable" : "No direct Docker connections"}</h2><p>${contextual ? "Resources require an available direct Docker connection." : connections.length ? "Choose a Docker connection to view its resources." : "Add a Docker connection from Connections to view its images, volumes, and networks."}</p>${connections.length ? "" : '<a class="btn" href="#/connections">Open connections</a>'}</div>`}
-      `, connection, connection ? '<button type="button" class="btn" data-action="refresh-docker-resources">Refresh</button>' : "");
+        <div id="resource-results"></div>` : `
+        ${connectionPicker ? `<div class="resource-filter-bar">${connectionPicker}</div>` : ""}
+        <div class="resource-empty"><h2>${connections.length ? "Docker connection unavailable" : "No direct Docker connections"}</h2><p>${contextual ? "Resources require an available direct Docker connection." : connections.length ? "Choose a Docker connection to view its resources." : "Add a Docker connection from Connections to view its images, volumes, and networks."}</p>${connections.length ? "" : '<a class="btn" href="#/connections">Open connections</a>'}</div>`,
+      connection, connection ? '<button type="button" class="btn" data-action="refresh-docker-resources">Refresh</button>' : "", tabs);
     bindResourceFilters(selection);
     if (!connection) return;
     if (dockerResources.connection === selection.connection_id && dockerResources.inventory) {
@@ -135,7 +140,7 @@
   }
 
   function resourceConnectionControl(connections, selected) {
-    return resourcePicker("resource-connection", "Docker connection", "Choose a Docker connection", connections.map(item => [item.id, item.name]), selected, true);
+    return resourcePicker("resource-connection", "Docker connection", "Choose a Docker connection", connections.map(item => [item.id, item.name]), selected);
   }
 
   function resourceUsageControl(selected) {
@@ -209,10 +214,7 @@
     const retained = dockerResources.connection === selection.connection_id && dockerResources.inventory;
     results?.setAttribute("aria-busy", "true");
     if (!retained && results) results.innerHTML = '<div class="loading" role="status">Reading Docker resources…</div>';
-    if (button) {
-      button.disabled = true;
-      button.textContent = "Refreshing…";
-    }
+    if (button) button.disabled = true;
     try {
       const response = await api(`/api/v1/connections/${encodeURIComponent(selection.connection_id)}/docker/resources`, { signal: controller.signal });
       if (controller.signal.aborted) return;
@@ -227,10 +229,7 @@
       else results.innerHTML = `<div class="notice error" role="alert">${html(message)}</div>`;
     } finally {
       if (dockerResources.controller === controller) dockerResources.controller = null;
-      if (button?.isConnected) {
-        button.disabled = false;
-        button.textContent = "Refresh";
-      }
+      if (button?.isConnected) button.disabled = false;
       results?.removeAttribute("aria-busy");
     }
   }
@@ -291,7 +290,7 @@
       const cleared = { ...selection, q: "", usage: "", resource: "", page: "", project: selection.workload ? selection.project : "" };
       return `<div class="resource-empty"><h2>${filtered ? `No matching ${type.label.toLowerCase()}` : `No ${type.label.toLowerCase()} returned`}</h2>${clearable ? `<a class="btn" href="#${html(resourcesRoute(cleared))}">Clear filters</a>` : ""}</div>`;
     }
-    return `<div class="table-wrap table-scroll" role="region" aria-label="${type.label} inventory" tabindex="0"><table class="data-table resource-table">
+    return `<div class="table-scroll" role="region" aria-label="${type.label} inventory" tabindex="0"><table class="data-table resource-table">
       <thead><tr><th scope="col" aria-label="${type.item} name">Name</th><th scope="col">Usage</th><th scope="col">${type.metadata}</th></tr></thead>
       <tbody>${items.map((item, index) => {
         const active = item.id === selection.resource;
@@ -299,7 +298,7 @@
         const subtitle = selection.kind === "images" || selection.kind === "networks" ? id : item.compose_project;
         const value = selection.kind === "images" ? (item.size_bytes == null ? "—" : resourceSize(item.size_bytes)) : item.driver || "—";
         return `<tr class="${active ? "resource-row-selected" : ""}">
-          <th scope="row"><a id="resource-row-${index}" class="resource-name" data-resource-focus="resource-detail-title" href="#${html(resourcesRoute({ ...selection, resource: item.id }))}" ${active ? 'aria-current="true"' : ""}>${html(item.name)}</a>${subtitle ? ` <small>· ${html(subtitle)}</small>` : ""}</th>
+          <th scope="row" title="${html(item.name)}${subtitle ? ` · ${html(subtitle)}` : ""}"><a id="resource-row-${index}" class="resource-name" data-resource-focus="resource-detail-title" href="#${html(resourcesRoute({ ...selection, resource: item.id }))}" ${active ? 'aria-current="true"' : ""}>${html(item.name)}</a>${subtitle ? ` <small>· ${html(subtitle)}</small>` : ""}</th>
           <td><span class="resource-usage-state ${html(item.usage)}">${html(resourceUsage[item.usage] || "Unknown")}</span>${item.reference_count ? ` <small>· ${partial ? "≥ " : ""}${item.reference_count.toLocaleString()} ${item.reference_count === 1 ? "container" : "containers"}</small>` : ""}</td>
           <td>${html(value)}</td>
         </tr>`;

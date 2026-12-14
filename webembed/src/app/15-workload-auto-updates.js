@@ -87,18 +87,22 @@
     const connection = workloadAutomationConnection();
     if (!connection) return emptyState("No direct Docker connections", "Connect a Docker host to configure hourly image checks and automatic updates.", "Open connections", "open-connections");
     const options = connections.map(item => [item.id, item.name]);
-    return `<section id="workload-auto-updates" class="fleet-surface" data-connection="${html(connection.id)}" aria-labelledby="automation-heading">
-      <header class="fleet-heading"><div><h2 id="automation-heading">Automation</h2>
-        <p>Hourly checks find new builds. Runwake replaces only the containers you enroll.</p></div>
-        ${resourcePicker("automation-connection", "Automation connection", "Choose a connection", options, connection.id, true)}
-      </header>
+    return `<section id="workload-auto-updates" class="fleet-surface" data-connection="${html(connection.id)}" aria-label="Automation">
+      <div class="fleet-automation-controls">
+        ${resourcePicker("automation-connection", "Automation connection", "Choose a connection", options, connection.id)}
+        <p>Hourly checks find new builds. Runwake replaces only the containers you enroll.</p>
+      </div>
       <div id="workload-image-schedule-rows" data-connection="${html(connection.id)}"></div>
       <section class="fleet-maintenance" aria-labelledby="maintenance-window-heading">
-        <h3 id="maintenance-window-heading" class="fleet-schedule-heading">Maintenance window</h3>
-        <p id="maintenance-window-description">Controls when automatic replacements can start. Hourly image checks continue throughout the day.</p>
-        <div class="fleet-maintenance-summary" data-maintenance-read>
-          <p data-maintenance-summary role="status">Loading window…</p>
-          <div data-maintenance-action></div>
+        <div class="fleet-maintenance-bar">
+          <div>
+            <h3 id="maintenance-window-heading" class="fleet-schedule-heading">Maintenance window</h3>
+            <p id="maintenance-window-description">Controls when replacements can start. Image checks continue hourly.</p>
+          </div>
+          <div class="fleet-maintenance-summary" data-maintenance-read>
+            <p data-maintenance-summary role="status">Loading window…</p>
+            <div data-maintenance-action></div>
+          </div>
         </div>
         <div data-maintenance-editor></div>
       </section>
@@ -119,6 +123,12 @@
 
   function workloadMaintenanceSummary(window) {
     return window ? `${window.start}–${window.end}${window.end < window.start ? " next day" : ""} · ${window.timezone} · Daily` : "Anytime";
+  }
+
+  function readWorkloadMaintenanceWindow({ window }) {
+    if (window === null) return null;
+    if (!window?.start || !window.end || !window.timezone) throw new Error("Incomplete maintenance window");
+    return window;
   }
 
   function workloadMaintenanceForm(window) {
@@ -178,7 +188,7 @@
       try {
         const response = await api(path);
         if (!root.isConnected) return;
-        window = response.window;
+        window = readWorkloadMaintenanceWindow(response);
         showSummary(focus);
       } catch (error) {
         if (!root.isConnected || error instanceof AuthenticationRequired) return;
@@ -226,7 +236,7 @@
         try {
           const response = await pending;
           if (!root.isConnected) return;
-          window = response.window;
+          window = readWorkloadMaintenanceWindow(response);
           showSummary(true);
         } catch (error) {
           if (root.isConnected && !(error instanceof AuthenticationRequired)) {
@@ -280,6 +290,15 @@
     return Object.hasOwn(labels, enrollment.status) ? labels[enrollment.status] : "Waiting for a check";
   }
 
+  const autoUpdateAttemptTime = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" });
+
+  function workloadAutoUpdateAttemptTime(value) {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return "—";
+    return `<time datetime="${html(value)}" title="${html(formatTime(value, true))}">${html(autoUpdateAttemptTime.format(date))}</time>`;
+  }
+
   function workloadAutoUpdateList(connection, available = false) {
     const entry = workloadAutoUpdates.get(connection.id);
     const status = entry?.status;
@@ -308,9 +327,9 @@
         <tbody>${rows.map(({ id, name, item, enrollment }) => {
           const reference = enrollment?.reference || item?.images?.[0] || "Unknown";
           const result = enrollment ? workloadAutoUpdateResultLabel(enrollment) : status.schedule_enabled ? "Hourly" : "Paused";
-          return `<tr><td><span class="fleet-cell" title="${html(name)}"><strong><bdi>${html(name)}</bdi></strong>${item ? "" : " · Outside current inventory"}</span></td>
+          return `<tr><th scope="row"><span class="fleet-cell" title="${html(name)}${item ? "" : " · Outside current inventory"}"><strong><bdi>${html(name)}</bdi></strong>${item ? "" : " · Outside current inventory"}</span></th>
             <td><code class="fleet-cell" title="${html(reference)}">${html(reference)}</code></td>
-            <td>${result}</td>${available ? "" : `<td>${enrollment.last_attempt_at ? workloadImageScheduleTime(enrollment.last_attempt_at) : "—"}</td>`}
+            <td title="${html(result)}">${html(result)}</td>${available ? "" : `<td>${workloadAutoUpdateAttemptTime(enrollment.last_attempt_at)}</td>`}
             <td><button type="button" class="table-text-action" data-action="${enrollment ? "manage-enrolled-auto-update" : "manage-container-auto-updates"}" data-connection="${html(connection.id)}" data-container="${html(id)}" aria-label="${enrollment ? "Manage auto-updates" : "Enroll"} for ${html(name)}">${enrollment ? "Manage…" : "Enroll…"}</button></td>
           </tr>`;
         }).join("")}</tbody></table></div>` : status ? `<p class="fleet-empty">${available ? "No eligible containers on this connection." : "No enrolled containers. Choose Eligible to enroll a workload."}</p>` : ""}`;

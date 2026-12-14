@@ -1,8 +1,33 @@
-.deployment-table th, .deployment-table td { max-width: 20rem; overflow: hidden; text-overflow: ellipsis; }
-.deployment-table th button { max-width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.deployment-status { text-transform: capitalize; }
+.deployment-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.deployment-page-actions a { text-decoration: none; }
+@media (max-width: 650px) {
+  .workload-area-header .deployment-page-actions { width: 100%; }
+  .deployment-page-actions .btn { min-height: 44px; }
+}
+.deployment-table { min-width: 48rem; table-layout: auto; }
+.deployment-table :is(th, td) { max-width: 15rem; }
+.deployment-table :is(th, td):nth-child(4) { max-width: 16rem; }
+.workload-management-page .deployment-table tbody th .table-text-action {
+  display: inline-block;
+  max-width: 100%;
+  margin-inline-start: -6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: start;
+  vertical-align: middle;
+  color: var(--text);
+}
+.deployment-table tbody th .table-text-action:hover { color: var(--accent); }
+.deployment-status { display: inline-flex; align-items: center; gap: 6px; text-transform: capitalize; }
+.deployment-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .deployment-status[data-status="running"] { color: var(--success-text); }
-.deployment-status:is([data-status="failed"], [data-status="interrupted"]) { color: var(--warning-text); }
+.deployment-status:is([data-status="interrupted"], [data-status="route_pending"]) { color: var(--warning-text); }
+.deployment-status[data-status="failed"] { color: var(--failure-text); }
 .deployment-modal { max-width: min(34rem, 100%); }
 .deployment-form { display: flex; flex-direction: column; min-height: 0; max-height: inherit; }
 .deployment-fields, .deployment-options { display: grid; gap: 14px; }
@@ -21,21 +46,10 @@
 .deployment-facts { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 16px; margin: 0 0 12px; }
 .deployment-facts dt { color: var(--muted); }
 .deployment-facts dd { margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 600px) {
-  .workload-area-nav { overflow-x: auto; }
-  .workload-area-nav a { flex: none; }
-  .deployment-table :is(th, td) { padding-inline: 8px; }
-  .deployment-table :is(th, td):nth-child(4) { display: none; }
-  .deployment-table .table-text-action { min-height: 44px; }
-}
 .deployment-fields .resource-picker-label { display: block; margin-bottom: 5px; }
 .deployment-digest { display: block; margin-top: 6px; overflow-wrap: anywhere; }
 .deployment-more { margin: 12px 0; }
 .deployment-more summary { cursor: pointer; margin-bottom: 8px; }
-.deployment-table .fleet-row-actions a { display: inline-flex; align-items: center; min-height: 32px; }
-@media (max-width: 600px) {
-  .deployment-table .fleet-row-actions a { display: none; }
-}
 .modal.confirm-modal.deployment-modal { width: min(34rem, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
 .deployment-fields .deployment-route-choice { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .deployment-route-choice input[type="checkbox"] { width: auto; margin: 0; accent-color: var(--accent); }
@@ -43,6 +57,4 @@
 .deployment-url-preview { display: block; overflow-wrap: anywhere; }
 .deployment-url-preview:not(:empty) { margin-top: 4px; }
 .deployment-url { color: var(--accent); overflow-wrap: anywhere; }
-@media (min-width: 900px) {
-  .deployment-table .deployment-route-column { width: 25%; }
-}
+.deployment-table .deployment-url { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }

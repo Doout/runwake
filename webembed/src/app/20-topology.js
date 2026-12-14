@@ -26,12 +26,12 @@
     const managed = canManageDockerConnection(request.connection_id);
     const activityRequest = topologyActivityRequest(request, model);
     shell(`<section class="page topology-page ${request.focus ? "topology-page-focused" : ""}">
-      <header class="page-header topology-header">
-        <div>
-          ${resourceBackLink() || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}
-          <h1 class="page-title activity-title">${html(request.focus || request.project)}</h1>
-          <div class="activity-meta"><button type="button" class="activity-meta-link" data-action="filter-workloads-from-topology" data-connection="${html(request.connection_id)}" aria-label="Show workloads from ${html(connectionLabel)}">${html(connectionLabel)}</button>${request.focus ? `<span>${html(request.project)}</span>` : ""}<span>Docker Compose</span><span>${managed ? "Manage containers" : "View only"}</span></div>
+      <header class="page-header activity-header topology-header">
+        <div class="activity-identity">
+          ${resourceBackLink() || workloadBackButton()}
+          <h1 class="page-title activity-title" title="${html(request.focus || request.project)}">${html(request.focus || request.project)}</h1>
         </div>
+        ${request.focus ? workloadViewTabs(activityRequest, "topology", model?.workloads.find(item => item.name === request.focus)) : ""}
         <div class="topology-header-actions">
           ${!request.focus && connection?.mode !== "agent" && !resourceReturnParams().resources_return ? `<a class="btn" href="#${html(openResourceScope(request.connection_id, { project: request.project }))}">Resources</a>` : ""}
           ${request.focus ? `<button type="button" class="btn ghost" data-action="show-full-topology" data-connection="${html(request.connection_id)}" data-project="${html(request.project)}">Full project</button>` : ""}
@@ -39,7 +39,7 @@
           <button type="button" id="refresh-topology" class="btn" data-action="refresh-topology" data-connection="${html(request.connection_id)}" data-project="${html(request.project)}" data-focus="${html(request.focus)}" ${state.topologyRefreshing ? "disabled" : ""}>${state.topologyRefreshing ? "Refreshing…" : "Refresh"}</button>
         </div>
       </header>
-      ${request.focus ? workloadViewTabs(activityRequest, "topology", model?.workloads.find(item => item.name === request.focus)) : ""}
+      <div class="activity-context"><div class="activity-meta"><button type="button" class="activity-meta-link" data-action="filter-workloads-from-topology" data-connection="${html(request.connection_id)}" aria-label="Show workloads from ${html(connectionLabel)}">${html(connectionLabel)}</button>${request.focus ? `<span>${html(request.project)}</span>` : ""}<span>Docker Compose</span><span>${managed ? "Manage containers" : "View only"}</span></div></div>
       <div id="topology-content" aria-busy="${state.topologyRefreshing}">${topologyContent(model, request, loaded)}</div>
     </section>`, "workloads");
     bindTopologyCanvas();
@@ -216,12 +216,12 @@
       : null;
     if (focusedWorkload && focusedService) return focusedTopologyContent(model, focusedWorkload, focusedService);
     const resources = model.networks.length + model.storage.length;
-    return `${topologyControls()}<div class="topology-summary" aria-label="Topology summary">
+    return `<div class="topology-toolbar"><div class="topology-summary" aria-label="Topology summary">
       <span><strong>${model.services.length}</strong> service${model.services.length === 1 ? "" : "s"}</span>
       <span><strong>${model.workloads.length}</strong> container${model.workloads.length === 1 ? "" : "s"}</span>
       <span><strong>${model.networks.length}</strong> network${model.networks.length === 1 ? "" : "s"}</span>
       <span><strong>${model.storage.length}</strong> storage source${model.storage.length === 1 ? "" : "s"}</span>
-    </div>
+    </div>${topologyControls()}</div>
     <div id="topology-viewport" class="topology-viewport" tabindex="0" aria-label="Topology canvas. Use Control or Command with the mouse wheel to zoom.">
     <div id="topology-world" class="topology-world"><div class="topology-map">
       <svg class="topology-edge-layer" aria-hidden="true"></svg>
@@ -268,12 +268,12 @@
     }));
     const targetIDs = [...networks, ...storage].map(item => item.nodeID);
     const resources = networks.length + storage.length;
-    return `${topologyControls()}<div class="topology-summary" aria-label="Focused topology summary">
+    return `<div class="topology-toolbar"><div class="topology-summary" aria-label="Focused topology summary">
       <span><strong>1</strong> selected container</span>
       <span><strong>${dependencies.length}</strong> dependenc${dependencies.length === 1 ? "y" : "ies"}</span>
       <span><strong>${networks.length}</strong> network${networks.length === 1 ? "" : "s"}</span>
       <span><strong>${storage.length}</strong> storage source${storage.length === 1 ? "" : "s"}</span>
-    </div>
+    </div>${topologyControls()}</div>
     <div id="topology-viewport" class="topology-viewport" tabindex="0" aria-label="Topology canvas. Use Control or Command with the mouse wheel to zoom.">
     <div id="topology-world" class="topology-world"><div class="topology-map topology-map-focused" data-focus-container="${html(workload.name)}">
       <svg class="topology-edge-layer" aria-hidden="true"></svg>

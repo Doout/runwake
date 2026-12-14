@@ -1,13 +1,143 @@
-.watchtower-panel { margin: 0 0 16px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
-.watchtower-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
-.watchtower-panel h2 { margin: 0; font-size: 16px; }
+.watchtower-panel { margin: 0 0 12px; padding: 12px 0; border-block: 1px solid var(--border); }
+.watchtower-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.watchtower-panel h2 { margin: 0; font-size: 14px; }
 .watchtower-panel h3 { margin: 16px 0 8px; font-size: 14px; }
 .watchtower-panel p { color: var(--muted); margin: 8px 0; line-height: 1.5; }
 .watchtower-panel code, .watchtower-panel small { overflow-wrap: anywhere; }
 .watchtower-workers, .watchtower-groups ul { list-style: none; margin: 0; padding: 0; }
-.watchtower-workers li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.watchtower-workers li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 6px 0; border-top: 1px solid var(--border); }
 .watchtower-groups { margin: 12px 0; border-top: 1px solid var(--border); }
 .watchtower-groups details { border-bottom: 1px solid var(--border); }
 .watchtower-groups summary { cursor: pointer; padding: 9px 0; }
 .watchtower-groups summary span { color: var(--muted); margin-left: 6px; }
 .watchtower-groups li { padding: 4px 0 4px 18px; overflow-wrap: anywhere; }
+
+.workload-management-page .fleet-surface,
+.workload-management-page .fleet-table-scroll { min-width: 0; }
+.workload-management-page .fleet-table-scroll {
+  border: 0;
+  border-block: 1px solid var(--border);
+  border-radius: 0;
+}
+.workload-management-page .fleet-table {
+  background: var(--bg);
+  color: var(--text-soft);
+  font-size: 13px;
+}
+.workload-management-page .fleet-table thead th {
+  height: 32px;
+  padding: 0 10px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: var(--font-size-data);
+  font-weight: 550;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.workload-management-page .fleet-table tbody :is(th, td) {
+  height: 40px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: inherit;
+}
+.workload-management-page .fleet-table tbody tr:last-child > * { border-bottom: 0; }
+.workload-management-page .fleet-table tbody th[scope="row"] {
+  background: transparent;
+  color: var(--text);
+  font-weight: 550;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.workload-management-page .fleet-table :is(code, small) { font-size: var(--font-size-data); }
+.workload-management-page .fleet-table small { color: var(--muted); }
+.workload-management-page .fleet-table :is(thead, tbody) tr:not(.history-day) > :last-child { text-align: end; }
+.workload-management-page .fleet-row-actions { justify-content: flex-end; gap: 4px; }
+.workload-management-page .fleet-table .table-text-action {
+  min-height: 32px;
+  padding-inline: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.workload-management-page .fleet-table .table-text-action:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--surface-3);
+}
+.workload-management-page .fleet-empty {
+  margin: 0;
+  padding: 14px 0;
+}
+.workload-management-page .fleet-empty strong { color: var(--text); }
+.workload-management-page .fleet-empty p { margin: 5px 0 0; }
+
+#workload-update-history .update-history-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 12px;
+}
+#workload-update-history .update-history-controls .resource-picker { width: min(15rem, 100%); }
+#workload-update-history #update-history-trigger { width: min(10rem, 100%); }
+[data-update-history-refresh] { margin-inline-start: auto; }
+#workload-update-history .history-table { min-width: 49rem; }
+#workload-update-history .workload-col { width: 23%; }
+#workload-update-history .outcome-col { width: 10.75rem; }
+#workload-update-history .actions-col { width: 11.5rem; }
+#workload-update-history .history-day th {
+  height: 34px;
+  background: var(--surface-2);
+}
+#workload-update-history .update-history-footer {
+  border: 0;
+  padding: 8px 0;
+}
+#workload-update-history .update-history-footer:not(:has(p:not(:empty), button:not([hidden]))) { display: none; }
+#workload-update-history [data-update-history-more] { margin-inline-start: auto; }
+.history-table .status { min-height: 0; padding: 0; border: 0; background: transparent; }
+
+.fleet-automation-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: 12px;
+}
+.fleet-automation-controls .resource-picker { width: min(15rem, 100%); }
+.fleet-automation-controls p { margin: 0; }
+#workload-auto-updates .fleet-schedule-heading { margin: 0 0 5px; font-size: 14px; }
+#workload-auto-updates .fleet-roster-heading { padding: 12px 0 8px; gap: 6px; }
+#workload-auto-updates .fleet-roster-heading h3 { font-size: 14px; }
+#workload-auto-updates .fleet-roster-filter { padding: 0; gap: 12px; border: 0; }
+#workload-auto-updates .fleet-roster-filter a {
+  padding: 0 2px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+#workload-auto-updates .fleet-roster-filter a[aria-current] {
+  background: transparent;
+  border-bottom-color: var(--accent);
+}
+#workload-auto-updates .fleet-maintenance { margin-top: 12px; padding-top: 10px; }
+.fleet-maintenance-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+#workload-auto-updates .fleet-maintenance-summary { margin: 0; }
+#workload-auto-updates .enrollment-table { min-width: 45rem; }
+#workload-auto-updates .enrollment-table .result-col { width: 14.5rem; }
+#workload-auto-updates .enrollment-table .checked-col { width: 12rem; }
+#workload-auto-updates .enrollment-table td:not(:last-child) { overflow: hidden; text-overflow: ellipsis; }
+#workload-auto-updates .schedule-table { min-width: 32rem; }
+
+@media (max-width: 650px) {
+  .workload-management-page .fleet-table .table-text-action { min-height: 44px; }
+  #workload-update-history .update-history-controls .resource-picker { flex: 1 1 135px; width: auto; }
+  #workload-update-history #update-history-trigger { width: auto; }
+  #workload-auto-updates .fleet-roster-filter a { min-height: 44px; }
+}
