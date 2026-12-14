@@ -12,7 +12,13 @@ const state = { connections: [
   { id: "readonly", kind: "docker", mode: "direct", access_mode: "read_only" },
   { id: "agent", kind: "docker", mode: "agent", access_mode: "manage" },
 ] };
+let timer, disconnected;
 const context = vm.createContext({
+  AbortController,
+  setTimeout(fn, ms) { assert.equal(ms, 4000); timer = fn; return 1; },
+  clearTimeout() { timer = null; },
+  MutationObserver: class { constructor(fn) { disconnected = fn; } observe() {} disconnect() {} },
+  window: {addEventListener() {}, removeEventListener() {}}, toast() {},
   state, activityQuery, URLSearchParams, connectionName: id => id,
   html: value => String(value ?? "").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
 });
@@ -43,7 +49,8 @@ assert.match(details, /Open workload/);
 assert.match(details, /Open logs/);
 const requests = [];
 let submit, rendered, updated;
-const form = { isConnected: true, querySelector: () => ({value:"west"}) };
+const moveStatus = {}, moveButton = {}, controls = {'[role="status"]':moveStatus, '[type="submit"]':moveButton};
+const form = { isConnected: true, querySelector: selector => controls[selector] || {value:"west"} };
 context.deploymentForm = (title, body, action, confirm) => { rendered = {title,body,action,confirm}; return form; };
 context.deploymentPicker = () => "Choose a node";
 context.deploymentSubmit = (_form, _busy, handler) => { submit = handler; };
@@ -64,6 +71,35 @@ context.api = async (url, options) => {
   await submit();
   assert.deepEqual(requests[1], {url:"/api/v1/deployments/app-1/move", body:{token:"approval"}});
   assert.equal(updated.connection_id, "west");
+  // The proxy can disconnect while the server continues copying.
+  let phase = {...item, status:"copying", pending:{connection_id:"west"}};
+  let postCount = 0;
+  context.api = async (_url, options) => {
+    if (options.method === "POST") { postCount++; throw Object.assign(new Error("timeout"), {status:504}); }
+    return {deployments:[phase]};
+  };
+  await context.runDeploymentMove(form, item, plan);
+  assert.match(moveStatus.textContent, /Copying volume data/);
+  assert.ok(timer);
+  phase = {...item, generation:item.generation + 1, connection_id:"west"};
+  await timer();
+  assert.equal(updated.generation, phase.generation);
+  assert.equal(timer, null);
+  assert.equal(postCount, 1);
+
+  phase = item;
+  await context.runDeploymentMove(form, item, plan);
+  assert.match(moveStatus.textContent, /outcome unconfirmed/);
+  assert.equal(timer, null);
+  await moveButton.onclick();
+  assert.equal(postCount, 2);
+  phase = {...item, status:"rolling_back", pending:{connection_id:"west"}};
+  await moveButton.onclick();
+  assert.match(moveStatus.textContent, /Restoring the source/);
+  form.isConnected = false;
+  disconnected();
+  assert.equal(timer, null);
+  form.isConnected = true;
   const confirmation = { value:"", addEventListener(type, fn) { this[type] = fn; } };
   const button = {};
   form.querySelector = () => button;

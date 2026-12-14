@@ -120,7 +120,7 @@
       }
       finally {
         submit.disabled = false;
-        dismiss.textContent = "Cancel";
+        if (submit.type === "submit") dismiss.textContent = "Cancel";
       }
     });
   }
@@ -192,21 +192,87 @@
       <p><strong>Downtime</strong> begins when the source stops and lasts until the destination is ready and traffic reaches it.</p>
       <p><strong>Storage</strong> · ${plan.volume_path ? `Runwake copies the named volume mounted at <code>${html(plan.volume_path)}</code> while the source is stopped.` : "No managed data volume to copy."} Changes elsewhere in the container do not move.</p>
       <p><strong>Traffic</strong> · ${item.host_port ? `The destination uses host TCP port ${html(String(item.host_port))}. ` : ""}Update DNS or proxy routes that point to the source and check firewall access on the destination.</p>`, "Approve move", true);
-    deploymentSubmit(form, "Moving application…", async () => {
-      let updated;
-      try { updated = await api(`/api/v1/deployments/${encodeURIComponent(item.id)}/move`, {method:"POST", body:JSON.stringify({token:plan.token})}); }
-      catch (error) {
-        if (form.isConnected) {
-          const retry = form.querySelector('[type="submit"]');
-          retry.type = "button";
-          retry.textContent = "New preview";
-          retry.onclick = () => showDeploymentMove(item);
+    deploymentSubmit(form, "Submitting move…", () => runDeploymentMove(form, item, plan));
+  }
+
+  async function runDeploymentMove(form, item, plan) {
+    const status = form.querySelector('[role="status"]');
+    const button = form.querySelector('[type="submit"]');
+    const dismiss = form.querySelector('[data-action="close-modal"]');
+    const phases = {staging:"Preparing the destination node", stopping:"Stopping the source", copying:"Copying volume data", activating:"Starting and checking the application", rolling_back:"Restoring the source"};
+    const controller = new AbortController();
+    let timer, requestError, checking;
+    button.type = "button";
+    button.textContent = "Refresh status";
+    status.textContent = "Submitting move… You can close this dialog while Runwake moves the application.";
+    const stop = () => {
+      clearTimeout(timer);
+      controller.abort();
+      observer.disconnect();
+      window.removeEventListener("hashchange", leave);
+      window.removeEventListener("pagehide", stop);
+    };
+    const leave = () => { stop(); if (form.isConnected) closeModal(); };
+    const observer = new MutationObserver(() => { if (!form.isConnected) stop(); });
+    observer.observe(modalRoot, {childList:true});
+    window.addEventListener("hashchange", leave);
+    window.addEventListener("pagehide", stop);
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(check, 4000); };
+    function check() {
+      if (controller.signal.aborted || checking) return checking;
+      checking = readState().finally(() => { checking = null; });
+      return checking;
+    }
+    async function readState() {
+      clearTimeout(timer);
+      button.disabled = true;
+      try {
+        const response = await api("/api/v1/deployments", {signal:controller.signal});
+        if (controller.signal.aborted || !form.isConnected) return;
+        const record = response.deployments.find(row => row.id === item.id);
+        if (record?.pending?.connection_id === plan.target_connection_id && phases[record.status]) {
+          status.textContent = phases[record.status] + "…";
+          schedule();
+          return;
         }
-        throw error;
-      } finally { void refreshDeploymentList(); }
-      if (form.isConnected) showDeploymentDetails(updated);
-      else toast(`Moved ${updated.name} to ${connectionName(updated.connection_id)}.`);
-    });
+        if (!requestError) { schedule(); return; }
+        const completed = record?.status === "running" && record.connection_id === plan.target_connection_id && record.generation === item.generation + 1;
+        const retainedTarget = record?.retained?.some(target => target.connection_id === plan.target_connection_id && !(item.retained || []).some(old => old.placement_id === target.placement_id));
+        if (completed || record?.status === "interrupted" || (retainedTarget && record.message)) {
+          stop();
+          showDeploymentDetails(record);
+          toast(completed ? `Move complete on ${connectionName(record.connection_id)}.` : record.status === "interrupted" ? "Move needs review. Check the recorded placements." : record.message);
+          return;
+        }
+        status.textContent = `Move outcome unconfirmed. ${record ? `Last recorded state is ${deploymentStatus(record)} on ${connectionName(record.connection_id)}.` : "Deployment record unavailable."} Refresh status to check again.`;
+      } catch {
+        if (controller.signal.aborted) return;
+        status.textContent = "Move status unavailable. Refresh status to check again.";
+        if (!requestError) schedule();
+      } finally { button.disabled = false; }
+    }
+    button.onclick = check;
+    schedule();
+    try {
+      const updated = await api(`/api/v1/deployments/${encodeURIComponent(item.id)}/move`, {method:"POST", body:JSON.stringify({token:plan.token})});
+      if (!controller.signal.aborted && form.isConnected) showDeploymentDetails(updated);
+      toast(`Move complete on ${connectionName(updated.connection_id)}.`);
+      stop();
+    } catch (error) {
+      if (controller.signal.aborted || !form.isConnected) return;
+      if (error.status >= 400 && error.status < 500) {
+        stop();
+        status.textContent = error.message;
+        button.textContent = "New preview";
+        button.onclick = () => showDeploymentMove(item);
+      } else {
+        requestError = error;
+        await check();
+      }
+    } finally {
+      dismiss.textContent = "Close";
+      void refreshDeploymentList();
+    }
   }
 
   function deploymentCanRetire(item) {
