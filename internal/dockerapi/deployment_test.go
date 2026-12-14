@@ -246,3 +246,37 @@ func TestDeploymentFieldsCanonicalizesNestedObjectKeys(t *testing.T) {
 		t.Fatal("reordered JSON labels changed the fingerprint")
 	}
 }
+
+func TestPodmanDeploymentIdentityUsesRuntimeHostname(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"ApiVersion":"1.41"}`)) })
+	name := "node2"
+	nonce := "one"
+	mux.HandleFunc("GET /v1.41/info", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"Name": name, "ID": nonce, "DockerRootDir": "/home/service/storage", "BuildahVersion": "1.0"})
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	c, _ := New(server.URL, TLSMaterial{})
+	inspect := func() DeploymentEngineIdentity {
+		t.Helper()
+		i, err := c.DeploymentEngineID(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return i
+	}
+	node := inspect()
+	nonce = "two"
+	if node != inspect() {
+		t.Fatal("random Podman ID changed identity")
+	}
+	name = "node3"
+	if node == inspect() {
+		t.Fatal("nodes sharing the storage path must differ by hostname")
+	}
+	name = ""
+	if _, err := c.DeploymentEngineID(context.Background()); err == nil {
+		t.Fatal("accepted incomplete Podman identity")
+	}
+}

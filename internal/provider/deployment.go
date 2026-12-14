@@ -28,9 +28,9 @@ type DeploymentRuntime interface {
 }
 
 func (p *dockerProvider) DeploymentNodeID(ctx context.Context) (string, error) {
-	id, _, err := p.client.DeploymentEngineID(ctx)
-	if err != nil || id != "" {
-		return id, err
+	identity, err := p.client.DeploymentEngineID(ctx)
+	if err != nil || identity.DockerID != "" {
+		return identity.DockerID, err
 	}
 	if p.podmanNode == nil {
 		return "", errors.New("identifying a Podman deployment requires an authenticated SSH connection to its local socket")
@@ -75,11 +75,11 @@ func sshPodmanNodeID(ctx context.Context, config sshx.Config, endpoint string, e
 		return "", err
 	}
 	defer probe.CloseIdleConnections()
-	_, root, err := probe.DeploymentEngineID(ctx)
+	identity, err := probe.DeploymentEngineID(ctx)
 	if err != nil {
 		return "", err
 	}
-	if root == "" {
+	if identity.PodmanRoot == "" {
 		return "", errors.New("expected a Podman storage root")
 	}
 	var key string
@@ -112,6 +112,6 @@ func sshPodmanNodeID(ctx context.Context, config sshx.Config, endpoint string, e
 	if key == "" {
 		return "", errors.New("could not verify Podman SSH host key")
 	}
-	hash := sha256.Sum256([]byte(key + "\x00" + root))
+	hash := sha256.Sum256([]byte(key + "\x00" + identity.PodmanHostname + "\x00" + identity.PodmanRoot))
 	return "podman:" + hex.EncodeToString(hash[:]), nil
 }

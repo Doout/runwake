@@ -488,24 +488,27 @@ func (c *Client) RemoveDeployment(ctx context.Context, appID, placementID, id st
 	return c.change(ctx, http.MethodDelete, "/containers/"+id, url.Values{"v": {"0"}}, http.StatusNotFound)
 }
 
-// DeploymentEngineID reports Docker's persisted daemon ID, or the Podman graph
-// root when the compatibility API generates a new daemon ID for each request.
-func (c *Client) DeploymentEngineID(ctx context.Context) (dockerID, podmanRoot string, err error) {
-	if _, err = c.Negotiate(ctx); err != nil {
-		return
+// DeploymentEngineIdentity identifies Docker directly. Podman's compatibility
+// API supplies a random ID per request, so the caller binds the reported
+// hostname and storage root to the negotiated SSH peer key.
+type DeploymentEngineIdentity struct{ DockerID, PodmanHostname, PodmanRoot string }
+
+func (c *Client) DeploymentEngineID(ctx context.Context) (DeploymentEngineIdentity, error) {
+	if _, err := c.Negotiate(ctx); err != nil {
+		return DeploymentEngineIdentity{}, err
 	}
-	var info struct{ ID, DockerRootDir, BuildahVersion string }
-	if err = c.getJSON(ctx, true, "/info", nil, &info); err != nil {
-		return
+	var info struct{ ID, Name, DockerRootDir, BuildahVersion string }
+	if err := c.getJSON(ctx, true, "/info", nil, &info); err != nil {
+		return DeploymentEngineIdentity{}, err
 	}
 	if info.BuildahVersion != "" {
-		if !path.IsAbs(info.DockerRootDir) {
-			return "", "", errors.New("runtime did not provide a storage root")
+		if !path.IsAbs(info.DockerRootDir) || strings.TrimSpace(info.Name) == "" {
+			return DeploymentEngineIdentity{}, errors.New("runtime did not identify its hostname and storage root")
 		}
-		return "", info.DockerRootDir, nil
+		return DeploymentEngineIdentity{PodmanHostname: info.Name, PodmanRoot: info.DockerRootDir}, nil
 	}
 	if strings.TrimSpace(info.ID) == "" {
-		return "", "", errors.New("runtime did not provide a stable engine ID")
+		return DeploymentEngineIdentity{}, errors.New("runtime did not provide a stable engine ID")
 	}
-	return info.ID, "", nil
+	return DeploymentEngineIdentity{DockerID: info.ID}, nil
 }
