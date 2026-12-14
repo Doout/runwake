@@ -21,6 +21,8 @@ import (
 )
 
 type Config struct {
+	// PeerLog captures the negotiated host key during a dedicated deployment identity probe.
+	PeerLog        string
 	Host           string
 	Port           int
 	User           string
@@ -112,6 +114,9 @@ func (c Config) Command(ctx context.Context, environment map[string]string, remo
 		"-o", "ConnectTimeout=10",
 		"-o", "ServerAliveInterval=15",
 		"-o", "ServerAliveCountMax=2",
+	}
+	if c.PeerLog != "" {
+		args = append(args, "-v", "-E", c.PeerLog, "-S", "none", "-o", "FingerprintHash=sha256")
 	}
 	policy := "accept-new"
 	if c.HostKeyPolicy == "strict" {

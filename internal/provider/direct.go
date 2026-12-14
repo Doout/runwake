@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/Doout/runwake/internal/dockerapi"
 	"github.com/Doout/runwake/internal/kube"
@@ -47,6 +48,7 @@ func (f *DirectFactory) ProviderFor(connection model.Connection) (Provider, erro
 type dockerProvider struct {
 	connection model.Connection
 	client     *dockerapi.Client
+	podmanNode func(context.Context) (string, error)
 }
 
 func NewDockerProvider(connection model.Connection, secrets *store.SecretStore) (Provider, error) {
@@ -87,6 +89,7 @@ func newDockerProvider(connection model.Connection, secrets *store.SecretStore) 
 		}
 	}
 	var client *dockerapi.Client
+	var podmanNode func(context.Context) (string, error)
 	var proxyConfig proxyx.Config
 	var proxyEnvironment map[string]string
 	if connection.HTTPProxy != nil {
@@ -101,6 +104,11 @@ func newDockerProvider(connection model.Connection, secrets *store.SecretStore) 
 		if loadErr != nil {
 			return nil, loadErr
 		}
+		if endpoint := connection.Docker.Endpoint; endpoint == "" || strings.HasPrefix(endpoint, "/") || strings.HasPrefix(endpoint, "unix://") {
+			podmanNode = func(ctx context.Context) (string, error) {
+				return sshPodmanNodeID(ctx, sshConfig, endpoint, proxyEnvironment)
+			}
+		}
 		client, err = dockerapi.NewWithDialer(sshConfig.DisplayURL(), sshConfig.DockerDialerWithEnvironment(connection.Docker.Endpoint, proxyEnvironment))
 	} else if connection.HTTPProxy != nil {
 		client, err = dockerapi.NewWithProxy(connection.Docker.Endpoint, material, proxyConfig.URL)
@@ -110,7 +118,7 @@ func newDockerProvider(connection model.Connection, secrets *store.SecretStore) 
 	if err != nil {
 		return nil, err
 	}
-	return &dockerProvider{connection: connection, client: client}, nil
+	return &dockerProvider{connection: connection, client: client, podmanNode: podmanNode}, nil
 }
 
 func (p *dockerProvider) Test(ctx context.Context) (model.ProviderInfo, error) {
