@@ -4090,10 +4090,14 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
 
   function showDeploymentDetails(item) {
     const request = deploymentWorkload(item);
-    const placement = location => [connectionName(location.connection_id), location.container_id, location.volume_name].filter(Boolean).join(" · ");
+    const placement = location => [
+      connectionName(location.connection_id),
+      location.container_id && `Container ${location.container_id}`,
+      location.volume_name && `Volume ${location.volume_name}`,
+    ].filter(Boolean).join(" · ");
     showModal(`<div class="modal-header"><h2 class="modal-title">${html(item.name)}</h2></div><div class="modal-body">
-      <dl class="deployment-facts">${deploymentFact("Last recorded state", deploymentStatus(item))}${deploymentFact("Current node", connectionName(item.connection_id))}${deploymentFact("Container", item.container_id)}${deploymentFact("Image", item.image)}
-      ${deploymentFact("TCP port", item.host_port ? `${item.host_port} → ${item.container_port}` : "Unpublished")}${deploymentFact("Data mount", item.volume_path || "None")}
+      <dl class="deployment-facts">${deploymentFact("Last recorded state", deploymentStatus(item))}${deploymentFact("Current node", connectionName(item.connection_id))}${item.container_id ? deploymentFact("Container", item.container_id) : ""}${deploymentFact("Image", item.image)}
+      ${deploymentFact("TCP port", item.host_port ? `${item.host_port} → ${item.container_port}` : "Unpublished")}${deploymentFact("Data mount", item.volume_path || "None")}${item.volume_name ? deploymentFact("Volume name", item.volume_name) : ""}
       ${item.pending ? deploymentFact("Pending placement", placement(item.pending)) : ""}${(item.retained || []).map(location => deploymentFact("Retained placement", placement(location))).join("")}</dl>
       ${item.message ? `<p class="notice">${html(item.message)}</p>` : ""}
       ${item.status === "running" && !deploymentCanMove(item) ? '<p class="hint">Moving requires Manage containers access on the current node and another direct Docker or Podman connection.</p>' : ""}
@@ -4223,15 +4227,16 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function deploymentCanRetire(item) {
-    return !item.pending && (["running", "retiring"].includes(item.status) || (item.status === "failed" && item.container_id));
+    return !item.pending && ["running", "retiring", "failed"].includes(item.status);
   }
 
   function showDeploymentRetire(item) {
     const locations = [item, ...(item.retained || [])];
+    const hasContainers = locations.some(location => location.container_id);
     const volumes = locations.filter(location => location.volume_name);
     const form = deploymentForm(`Remove ${item.name}?`, `
-      <p>Runwake stops and removes this application’s containers on ${html([...new Set(locations.map(location => connectionName(location.connection_id)))].join(", "))}.</p>
-      <p>${item.volume_path ? "Named data volumes remain on their nodes." : "Removing containers discards files in their writable layers."}</p>
+      <p>${hasContainers ? `Runwake stops and removes this application’s containers on ${html([...new Set(locations.map(location => connectionName(location.connection_id)))].join(", "))}.` : "Runwake checks the node for containers before removing the failed deployment record."}</p>
+      ${item.volume_path ? "<p>Named data volumes remain on their nodes.</p>" : hasContainers ? "<p>Removing containers discards files in their writable layers.</p>" : ""}
       ${volumes.length ? `<dl class="deployment-facts">${volumes.map(location => deploymentFact(connectionName(location.connection_id), location.volume_name)).join("")}</dl>` : ""}
       <label>Enter the application name to confirm<input class="field" name="confirmation" required autocomplete="off" spellcheck="false"></label>`, "Remove application", true);
     const button = form.querySelector('[type="submit"]');
@@ -4251,7 +4256,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       if (!form.isConnected) { toast(`Removed ${item.name}.`); return; }
       const retained = result.retained_volumes || [];
       showModal(`<div class="modal-header"><h2 class="modal-title">Removed ${html(item.name)}</h2></div><div class="modal-body">
-        ${retained.length ? `<p>Data volumes retained on their nodes</p><dl class="deployment-facts">${retained.map(location => deploymentFact(connectionName(location.connection_id), location.volume_name)).join("")}</dl>` : "<p>The application’s containers have been removed.</p>"}</div>
+        ${retained.length ? `<p>Data volumes retained on their nodes</p><dl class="deployment-facts">${retained.map(location => deploymentFact(connectionName(location.connection_id), location.volume_name)).join("")}</dl>` : "<p>The application has been removed.</p>"}</div>
         <div class="modal-footer"><button type="button" class="btn" data-action="close-modal">Close</button></div>`, "deployment-modal");
     });
   }
