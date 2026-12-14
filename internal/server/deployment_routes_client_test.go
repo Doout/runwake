@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -188,11 +189,13 @@ func TestManagedRouteClientPutRereadsUncertainWrites(t *testing.T) {
 	}{
 		{"read confirms lost reply", 500, 200, "app_gallery", "new", nil},
 		{"read confirms completed drain", 409, 200, "app_gallery", "new", nil},
-		{"drain still in progress", 409, 503, "", "", errManagedRouteUncertain},
+		{"ordinary service unavailable", 409, 503, "", "", errManagedRouteUncertain},
+		{"static hostname collision", 409, 409, "", "", errManagedRouteConflict},
 		{"revision did not change", 409, 200, "app_gallery", "old", errManagedRouteConflict},
 		{"another owner", 409, 200, "app_other", "new", errManagedRouteConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			var reads atomic.Int32
 			client, _, _ := openManagedRoutesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/v1/routes/rw-gallery.apps.example.test" {
 					t.Errorf("path = %q", r.URL.Path)
@@ -211,6 +214,7 @@ func TestManagedRouteClientPutRereadsUncertainWrites(t *testing.T) {
 					}
 					w.WriteHeader(tc.putStatus)
 				case http.MethodGet:
+					reads.Add(1)
 					if tc.getStatus == 200 {
 						writeManagedRouteTestRecord(w, tc.owner, tc.revision, "", 0)
 						return
@@ -221,11 +225,90 @@ func TestManagedRouteClientPutRereadsUncertainWrites(t *testing.T) {
 					w.WriteHeader(http.StatusBadRequest)
 				}
 			})
-			record, err := client.put(context.Background(), client.hostname("gallery"), "app_gallery", "old", managedRouteBackend{})
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			record, err := client.put(ctx, client.hostname("gallery"), "app_gallery", "old", managedRouteBackend{})
 			if !errors.Is(err, tc.want) || (err == nil && record.Revision != "new") {
 				t.Fatalf("suspension = %+v, %v, want %v", record, err, tc.want)
 			}
+			if got := reads.Load(); got != 1 {
+				t.Fatalf("ordinary readback used %d GETs, want 1", got)
+			}
 		})
+	}
+}
+
+func TestManagedRouteClientWaitsForConfirmedDrain(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		cancelOnRead   bool
+		reserve        bool
+		revision, node string
+		port           int
+		want           error
+	}{
+		{name: "settled", revision: "new"},
+		{name: "caller cancels", cancelOnRead: true, revision: "new", want: errManagedRouteUncertain},
+		{name: "stale revision", revision: "old", want: errManagedRouteConflict},
+		{name: "backend still active", revision: "new", node: "source", port: 18100, want: errManagedRouteConflict},
+		{name: "initial reservation never polls", reserve: true, revision: "new", want: errManagedRouteUncertain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			var reads atomic.Int32
+			client, _, _ := openManagedRoutesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPut {
+					http.Error(w, managedRouteDrainingBody, http.StatusConflict)
+					return
+				}
+				if reads.Add(1) == 1 {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = fmt.Fprint(w, managedRouteDrainingBody)
+					return
+				}
+				if tc.cancelOnRead {
+					cancel()
+					<-r.Context().Done()
+					return
+				}
+				writeManagedRouteTestRecord(w, "app_gallery", tc.revision, tc.node, tc.port)
+			})
+			expectedRevision := "old"
+			if tc.reserve {
+				expectedRevision = ""
+			}
+			record, err := client.put(ctx, client.hostname("gallery"), "app_gallery", expectedRevision, managedRouteBackend{})
+			if !errors.Is(err, tc.want) || (err == nil && record.Revision != "new") {
+				t.Fatalf("suspension = %+v, %v, want %v", record, err, tc.want)
+			}
+			wantReads := int32(2)
+			if tc.reserve {
+				wantReads = 1
+			}
+			if got := reads.Load(); got != wantReads {
+				t.Fatalf("readback used %d GETs, want %d", got, wantReads)
+			}
+		})
+	}
+}
+
+func TestManagedRouteClientHonorsDrainDeadline(t *testing.T) {
+	var reads atomic.Int32
+	client, _, _ := openManagedRoutesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		reads.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = fmt.Fprint(w, managedRouteDrainingBody)
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*managedRouteDrainPoll)
+	defer cancel()
+	_, err := client.put(ctx, client.hostname("gallery"), "app_gallery", "old", managedRouteBackend{})
+	if !errors.Is(err, errManagedRouteUncertain) || !errors.Is(ctx.Err(), context.DeadlineExceeded) || reads.Load() < 2 {
+		t.Fatalf("did not wait within the caller deadline: %d reads, %v, %v", reads.Load(), ctx.Err(), err)
 	}
 }
 

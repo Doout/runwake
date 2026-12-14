@@ -24,6 +24,7 @@ var (
 	errManagedRouteMissing   = errors.New("managed hostname is unclaimed")
 	errManagedRouteConflict  = errors.New("managed hostname ownership or revision changed")
 	errManagedRouteUncertain = errors.New("managed route state was not confirmed by Routebell")
+	errManagedRouteDraining  = fmt.Errorf("%w: target is draining", errManagedRouteUncertain)
 
 	managedDNSLabel      = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	managedRoutePrefix   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,61}$`)
@@ -31,7 +32,12 @@ var (
 	managedRouteRevision = regexp.MustCompile(`^[!-~]{1,128}$`)
 )
 
-const managedRouteTimeout = 3 * time.Second
+const (
+	managedRouteTimeout      = 3 * time.Second
+	managedRouteDrainTimeout = 15 * time.Second
+	managedRouteDrainPoll    = 150 * time.Millisecond
+	managedRouteDrainingBody = "target is draining"
+)
 
 type managedRoutesConfig struct {
 	Socket  string            `json:"socket"`
@@ -241,7 +247,8 @@ func (c *managedRoutesClient) call(ctx context.Context, method, hostname string,
 		return 0, nil, errManagedRouteUncertain
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
+	mayBeDraining := method == http.MethodGet && resp.StatusCode == http.StatusServiceUnavailable
+	if resp.StatusCode != http.StatusOK && !mayBeDraining {
 		return resp.StatusCode, nil, nil
 	}
 	const maxSize = 8 << 10
@@ -284,6 +291,11 @@ func (c *managedRoutesClient) get(ctx context.Context, hostname string) (managed
 		return managedRouteRecord{}, errManagedRouteMissing
 	case http.StatusConflict:
 		return managedRouteRecord{}, errManagedRouteConflict
+	case http.StatusServiceUnavailable:
+		if string(raw) == managedRouteDrainingBody {
+			return managedRouteRecord{}, errManagedRouteDraining
+		}
+		return managedRouteRecord{}, errManagedRouteUncertain
 	default:
 		return managedRouteRecord{}, errManagedRouteUncertain
 	}
@@ -324,6 +336,9 @@ func (c *managedRoutesClient) put(ctx context.Context, hostname, owner, expected
 	}
 	// A lost acknowledgement or a 409 during drain may follow the commit.
 	record, readErr := c.get(ctx, hostname)
+	if status == http.StatusConflict && expectedRevision != "" && backend == (managedRouteBackend{}) && errors.Is(readErr, errManagedRouteDraining) {
+		record, readErr = c.awaitDrain(ctx, hostname)
+	}
 	if readErr == nil && matches(record) {
 		return record, nil
 	}
@@ -331,6 +346,26 @@ func (c *managedRoutesClient) put(ctx context.Context, hostname, owner, expected
 		return managedRouteRecord{}, errManagedRouteUncertain
 	}
 	return managedRouteRecord{}, errManagedRouteConflict
+}
+
+// Routebell closes new admissions when it suspends a route. A settled GET
+// confirms the previous backend no longer has a live request using its port.
+func (c *managedRoutesClient) awaitDrain(ctx context.Context, hostname string) (managedRouteRecord, error) {
+	ctx, cancel := context.WithTimeout(ctx, managedRouteDrainTimeout)
+	defer cancel()
+	ticker := time.NewTicker(managedRouteDrainPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return managedRouteRecord{}, errManagedRouteUncertain
+		case <-ticker.C:
+			record, err := c.get(ctx, hostname)
+			if !errors.Is(err, errManagedRouteDraining) {
+				return record, err
+			}
+		}
+	}
 }
 
 func (c *managedRoutesClient) delete(ctx context.Context, hostname, owner, expectedRevision string) error {
