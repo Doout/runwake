@@ -65,6 +65,12 @@ context.modalRoot.querySelector = selector => selector === "#detail-retry-route"
 context.showDeploymentDetails({...routed, status:"route_pending"});
 assert.match(details, /Retry route/);
 assert.match(details, /Remove application/);
+for (const [status, label] of [["reserving", "Reserving URL"], ["suspending", "Draining requests"], ["route_pending", "Route pending"]]) {
+  const record = {...routed, status};
+  assert.ok(context.deploymentTable([record]).includes(label));
+  context.showDeploymentDetails(record);
+  assert.ok(details.includes(label));
+}
 const requests = [];
 let submit, rendered, updated;
 const moveStatus = {}, moveButton = {}, controls = {'[role="status"]':moveStatus, '[type="submit"]':moveButton};
@@ -134,6 +140,26 @@ context.api = async (url, options) => {
   disconnected();
   assert.equal(timer, null);
   form.isConnected = true;
+  // The controller has closed the source to new traffic, but the move POST is still open.
+  let rejectMove;
+  phase = {...routed, status:"suspending", pending:{connection_id:"west"}};
+  context.api = async (_url, options) => {
+    if (options.method === "POST") return new Promise((_resolve, reject) => { rejectMove = reject; });
+    return {deployments:[phase]};
+  };
+  const pendingMove = context.runDeploymentMove(form, routed, plan);
+  await timer();
+  assert.match(moveStatus.textContent, /waiting for existing requests to finish/i);
+  phase = {...routed, generation:3, connection_id:"west", status:"route_pending"};
+  await timer();
+  assert.match(moveStatus.textContent, /Waiting for Routebell to confirm the stable URL on west/);
+  assert.ok(timer);
+  updated = null;
+  rejectMove(Object.assign(new Error("publication timeout"), {status:502}));
+  await pendingMove;
+  assert.equal(updated, phase);
+  assert.equal(timer, null);
+
   const confirmation = { value:"", addEventListener(type, fn) { this[type] = fn; } };
   const button = {};
   form.querySelector = () => button;

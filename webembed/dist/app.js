@@ -4068,7 +4068,12 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   }
 
   function deploymentStatus(item) {
-    return String(item.status || "unknown").replaceAll("_", " ");
+    switch (item.status) {
+      case "reserving": return "Reserving URL";
+      case "suspending": return "Draining requests";
+      case "route_pending": return "Route pending";
+      default: return String(item.status || "unknown").replaceAll("_", " ");
+    }
   }
 
   function deploymentWorkload(item) {
@@ -4285,7 +4290,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const status = form.querySelector('[role="status"]');
     const button = form.querySelector('[type="submit"]');
     const dismiss = form.querySelector('[data-action="close-modal"]');
-    const phases = {staging:"Preparing the destination node", stopping:"Stopping the source", copying:"Copying volume data", activating:"Starting and checking the application", rolling_back:"Restoring the source"};
+    const phases = {staging:"Preparing the destination node", suspending:"Pausing new requests and waiting for existing requests to finish", stopping:"Stopping the source", copying:"Copying volume data", activating:"Starting and checking the application", rolling_back:"Restoring the source"};
     const controller = new AbortController();
     let timer, requestError, checking;
     button.type = "button";
@@ -4321,7 +4326,13 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
           schedule();
           return;
         }
-        if (!requestError) { schedule(); return; }
+        if (!requestError) {
+          if (record?.status === "route_pending") {
+            status.textContent = `Waiting for Routebell to confirm the stable URL on ${connectionName(record.connection_id)}…`;
+          }
+          schedule();
+          return;
+        }
         const completed = record?.status === "running" && record.connection_id === plan.target_connection_id && record.generation === item.generation + 1;
         const retainedTarget = record?.retained?.some(target => target.connection_id === plan.target_connection_id && !(item.retained || []).some(old => old.placement_id === target.placement_id));
         if (completed || record?.status === "route_pending" || record?.status === "interrupted" || (retainedTarget && record.message)) {
