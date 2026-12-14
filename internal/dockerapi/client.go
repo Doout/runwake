@@ -367,8 +367,9 @@ type ContainerStats struct {
 			TotalUsage  uint64   `json:"total_usage"`
 			PercpuUsage []uint64 `json:"percpu_usage"`
 		} `json:"cpu_usage"`
-		SystemCPUUsage uint64 `json:"system_cpu_usage"`
-		OnlineCPUs     uint32 `json:"online_cpus"`
+		SystemCPUUsage uint64   `json:"system_cpu_usage"`
+		OnlineCPUs     uint32   `json:"online_cpus"`
+		CPUPercent     *float64 `json:"cpu"`
 	} `json:"cpu_stats"`
 	PreCPUStats struct {
 		CPUUsage struct {
@@ -904,6 +905,11 @@ func dockerMetric(stats ContainerStats, inspect ContainerInspect, connectionID, 
 }
 
 func dockerCPUPercent(stats ContainerStats) float64 {
+	// Podman reports its own interval-based CPU percentage even when its
+	// Docker-compatible snapshot does not populate the previous counters.
+	if stats.CPUStats.CPUPercent != nil {
+		return *stats.CPUStats.CPUPercent
+	}
 	if stats.CPUStats.CPUUsage.TotalUsage <= stats.PreCPUStats.CPUUsage.TotalUsage || stats.CPUStats.SystemCPUUsage <= stats.PreCPUStats.SystemCPUUsage {
 		return 0
 	}

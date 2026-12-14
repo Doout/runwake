@@ -129,6 +129,28 @@ func TestDockerCPUPercent(t *testing.T) {
 	}
 }
 
+func TestDockerCPUPercentUsesPodmanSample(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+		want  float64
+	}{
+		{name: "busy", value: "12.5", want: 12.5},
+		{name: "idle", value: "0", want: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stats ContainerStats
+			data := `{"cpu_stats":{"cpu_usage":{"total_usage":900000000},"system_cpu_usage":382000000000,"online_cpus":8,"cpu":` + tc.value + `},"precpu_stats":{"cpu_usage":{"total_usage":0}}}`
+			if err := json.Unmarshal([]byte(data), &stats); err != nil {
+				t.Fatal(err)
+			}
+			if got := dockerCPUPercent(stats); got != tc.want {
+				t.Fatalf("CPU percent = %f, want %f", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestStatsWaitsForCPUComparisonSample(t *testing.T) {
 	var statsQuery string
 	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
