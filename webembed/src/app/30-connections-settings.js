@@ -6,6 +6,7 @@
   }
 
   function drawConnections() {
+    const filterWasFocused = document.activeElement?.matches('[data-action="filter-connections"]');
     const remoteAgents = remoteAgentsAvailable();
     const availableConnections = remoteAgents ? state.connections : state.connections.filter(item => item.mode !== "agent");
     const filter = !remoteAgents && state.connectionFilter === "agents" ? "all" : state.connectionFilter || "all";
@@ -18,49 +19,52 @@
     });
     const attention = availableConnections.filter(item => ["bad", "warn"].includes(connectionStatusClass(item.status?.state))).length;
     shell(`<section class="page connections-page">
-      <header class="page-header"><div><h1 class="page-title">Connections</h1></div><div class="header-actions"><button type="button" class="btn primary" data-action="add-connection">Add connection</button></div></header>
+      <header class="page-header">
+        <h1 class="page-title">Connections</h1>
+        ${availableConnections.length ? `<div class="view-tabs connection-filters" role="group" aria-label="Filter connections">
+          ${connectionFilterButton("all", "All")}
+          ${connectionFilterButton("kubernetes", "Kubernetes")}
+          ${connectionFilterButton("docker", "Docker")}
+          ${remoteAgents ? connectionFilterButton("agents", "Agents") : ""}
+        </div>` : ""}
+        <div class="header-actions"><button type="button" class="btn primary" data-action="add-connection">Add connection</button></div>
+      </header>
       ${availableConnections.length ? `
         <div class="connection-status-strip" aria-label="Connection overview">
-          <span><strong>${availableConnections.length}</strong> configured</span>
-          <span class="${attention ? "warn" : ""}"><strong>${attention}</strong> need attention</span>
+          <span>${availableConnections.length} configured</span>
+          ${attention ? `<span class="connection-attention">${attention} need attention</span>` : ""}
         </div>
         <section class="connection-registry">
-          <div class="connection-toolbar">
-            <div class="segmented-control" aria-label="Filter connections">
-              ${connectionFilterButton("all", "All")}
-              ${connectionFilterButton("kubernetes", "Kubernetes")}
-              ${connectionFilterButton("docker", "Docker")}
-              ${connectionFilterButton("agents", "Agents", !remoteAgents)}
-            </div>
-          </div>
           ${filtered.length ? `<div class="connection-registry-scroll" role="region" aria-label="Connection inventory" tabindex="0">
             <div class="connection-registry-table" role="table" aria-label="Connections">
-              <div class="connection-registry-head" role="row"><span role="columnheader">Runtime</span><span role="columnheader">Access</span><span role="columnheader">Route</span><span role="columnheader">State</span><span role="columnheader">Last contact</span><span role="columnheader">Actions</span></div>
+              <div class="connection-registry-head" role="row"><span role="columnheader">Connection</span><span class="connection-route" role="columnheader">Route</span><span class="connection-access" role="columnheader">Access</span><span role="columnheader">State</span><span class="connection-contact" role="columnheader">Last contact</span><span role="columnheader" aria-label="Actions"></span></div>
               <div class="connection-registry-body" role="rowgroup">${filtered.map(connectionRegistryRow).join("")}</div>
             </div>
           </div>` : `<div class="connection-filter-empty">No connections match this view.</div>`}
         </section>` : connectionOnboarding()}
     </section>`, "connections");
+    if (filterWasFocused) document.querySelector('.connection-filters .view-tab.active')?.focus();
   }
 
-  function connectionFilterButton(value, label, disabled = false) {
-    return `<button type="button" class="${state.connectionFilter === value ? "active" : ""}" data-action="filter-connections" data-filter="${value}" ${disabled ? 'disabled title="Coming soon"' : ""}>${label}${disabled ? `<span class="control-note">Coming soon</span>` : ""}</button>`;
+  function connectionFilterButton(value, label) {
+    const active = state.connectionFilter === value;
+    return `<button type="button" class="view-tab${active ? " active" : ""}" data-action="filter-connections" data-filter="${value}" aria-pressed="${active}">${label}</button>`;
   }
 
   function connectionOnboarding() {
     return `<section class="connection-onboarding">
-      <div class="connection-onboarding-copy"><h2>Connect your first runtime</h2></div>
+      <h2>Connect your first runtime</h2>
       <div class="connection-choice-list">
-        ${connectionChoice("K", "Kubernetes", "Kubeconfig, OpenShift, EKS, GKE, or AKS", "kubernetes")}
-        ${connectionChoice("D", "Docker", "Local socket, SSH host, or remote Engine API", "docker")}
-        ${connectionChoice("A", "Remote agent", "Kubernetes and Docker", "agent", true)}
+        ${connectionChoice("Kubernetes", "Kubeconfig, OpenShift, EKS, GKE, or AKS", "kubernetes")}
+        ${connectionChoice("Docker", "Local socket, SSH host, or remote Engine API", "docker")}
+        ${remoteAgentsAvailable() ? connectionChoice("Remote agent", "Kubernetes and Docker", "agent") : ""}
       </div>
     </section>`;
   }
 
-  function connectionChoice(symbol, title, copy, kind, disabled = false) {
-    return `<button type="button" class="connection-choice ${disabled ? "is-disabled" : ""}" data-action="add-connection-kind" data-kind="${kind}" ${disabled ? 'disabled title="Coming soon"' : ""}>
-      <span class="connection-choice-symbol">${symbol}</span><span><strong>${title}</strong><small>${copy}</small></span>${disabled ? `<span class="control-note">Coming soon</span>` : `<span class="connection-choice-arrow">→</span>`}
+  function connectionChoice(title, copy, kind) {
+    return `<button type="button" class="connection-choice" data-action="add-connection-kind" data-kind="${kind}">
+      <span><strong>${title}</strong><small>${copy}</small></span><span class="connection-choice-arrow" aria-hidden="true">→</span>
     </button>`;
   }
 
@@ -69,9 +73,7 @@
     const route = item.mode === "agent"
       ? ((item.deployment?.mode === "temporary" || item.agent?.run_mode === "temporary") ? "Temporary agent" : item.ssh ? "SSH-managed agent" : "Remote agent")
       : item.ssh && item.http_proxy ? "SSH + HTTP proxy" : item.ssh ? "SSH" : item.http_proxy ? "HTTP proxy" : "Direct";
-    const access = item.kind === "docker"
-      ? (item.access_mode === "manage" ? "Manage containers" : "View only")
-      : "View only";
+    const access = item.kind === "docker" && item.mode !== "agent" && item.access_mode === "manage" ? "Manage containers" : "View only";
     return {
       kind: item.kind === "kubernetes" ? "Kubernetes" : "Docker",
       access,
@@ -87,10 +89,10 @@
     const details = connectionRegistryDetails(item);
     const menuID = `connection-actions-${item.id}`;
     return `<div class="connection-registry-row" role="row">
-      <div class="connection-runtime" role="rowheader"><span class="connection-mark" role="img" aria-label="${details.kind}" title="${details.kind}">${details.kind[0]}</span><button type="button" class="registry-record-name" data-action="view-connection-details" data-id="${html(item.id)}" aria-haspopup="dialog" title="${html(item.name)}">${html(item.name)}</button></div>
+      <div class="connection-runtime" role="rowheader"><button type="button" class="registry-record-name" data-action="view-connection-details" data-id="${html(item.id)}" aria-haspopup="dialog" title="${html(`${item.name} · ${details.kind}`)}">${html(item.name)}</button><span class="connection-kind">${details.kind}</span></div>
+      <div class="connection-route" role="cell" title="${html(`${details.route} · ${details.scope}`)}"><span>${details.route}</span><span class="connection-target"> · ${html(details.scope)}</span></div>
       <span class="connection-access" role="cell">${details.access}</span>
-      <div class="connection-route" role="cell" title="${html(`${details.route} · ${details.scope}`)}"><span>${details.route}</span><strong> · ${html(details.scope)}</strong></div>
-      <div role="cell"><span class="status ${connectionStatusClass(details.status)}"${details.message ? ` title="${html(details.message)}"` : ""}>${html(details.status)}</span></div>
+      <div class="connection-state" role="cell"><span class="status ${connectionStatusClass(details.status)}" title="${html(details.message || details.status)}">${html(details.status)}</span></div>
       <span class="connection-contact" role="cell">${html(details.contact)}</span>
       <div class="connection-row-actions" role="cell">
         <div class="connection-action-menu">
@@ -214,9 +216,9 @@
 
   function connectionStatusClass(value) {
     value = String(value || "").toLowerCase();
-    if (/connected|ready/.test(value)) return "good";
     if (/error|failed/.test(value)) return "bad";
     if (/connecting|expir|offline|disconnected/.test(value)) return "warn";
+    if (/connected|ready/.test(value)) return "good";
     return "info";
   }
 
@@ -228,12 +230,13 @@
       return;
     }
     const settings = state.settings;
+    const version = state.meta?.version || "development";
     shell(`<section class="page settings-page">
       <header class="page-header">
-        <div><h1 class="page-title">Settings</h1></div>
+        <h1 class="page-title">Settings</h1>
+        ${settingsTabs("general")}
         <div class="header-actions"><button id="settings-save" class="btn primary" type="submit" form="settings-form" disabled>Saved</button></div>
       </header>
-      ${settingsTabs("general")}
       <form id="settings-form" class="settings-instrument">
         <section class="settings-group">
           <div class="settings-group-heading">
@@ -256,9 +259,9 @@
         </section>
 
         <section class="settings-group">
-          <div class="settings-group-heading"><div><h2>Application</h2><p>Release checks run only when requested.</p></div></div>
+          <div class="settings-group-heading"><h2>Application</h2></div>
           <div class="settings-row-list">
-            <div class="settings-row update-row"><span><strong>Runwake v${html(state.meta?.version || "development")}</strong><small id="update-status">Check GitHub Releases for a newer signed build.</small></span><button type="button" class="btn" data-action="check-for-update">Check for update</button></div>
+            <div class="settings-row update-row"><span><strong title="${html(version)}">Runwake ${html(displayVersion(version))}</strong><small id="update-status" role="status">Check GitHub Releases for a newer signed build.</small></span><button type="button" class="btn" data-action="check-for-update">Check for update</button></div>
             <div class="settings-row"><span><strong>Diagnostics</strong><small>Export connection type, stream retry events, version, and status. Credentials and log content are excluded.</small></span><button type="button" class="btn" data-action="export-diagnostics">Export</button></div>
           </div>
         </section>
@@ -266,7 +269,7 @@
         <details class="settings-group settings-group-disclosure">
           <summary>
             <span><strong>Legacy Kubernetes over SSH</strong><small>External commands are used only for Kubernetes connections routed through an SSH host.</small></span>
-            <span class="settings-group-summary"><span class="settings-policy-label">${settings.exec_plugin_policy === "deny" ? "Never run" : settings.exec_plugin_policy === "allow" ? "Any helper" : "Known helpers"}</span><span class="settings-chevron">›</span></span>
+            <span class="settings-group-summary"><span class="settings-policy-label">${settings.exec_plugin_policy === "deny" ? "Never run" : settings.exec_plugin_policy === "allow" ? "Any helper" : "Known helpers"}</span><span class="settings-chevron" aria-hidden="true">›</span></span>
           </summary>
           <div class="settings-group-body">
             <div class="settings-security-layout">
@@ -299,8 +302,8 @@
 
   function settingsTabs(active) {
     return `<nav class="view-tabs settings-tabs" aria-label="Settings sections">
-      <button type="button" class="view-tab ${active === "general" ? "active" : ""}" data-action="settings-tab" data-tab="general">General</button>
-      <button type="button" class="view-tab ${active === "ssh" ? "active" : ""}" data-action="settings-tab" data-tab="ssh">SSH profiles <span class="tab-count">${state.sshProfiles.length}</span></button>
+      <button type="button" class="view-tab ${active === "general" ? "active" : ""}" data-action="settings-tab" data-tab="general" aria-pressed="${active === "general"}">General</button>
+      <button type="button" class="view-tab ${active === "ssh" ? "active" : ""}" data-action="settings-tab" data-tab="ssh" aria-pressed="${active === "ssh"}">SSH profiles</button>
     </nav>`;
   }
 
@@ -311,8 +314,8 @@
       const result = await api("/api/v1/update");
       const available = personal.compareVersions(result.latest, result.current) > 0;
       if (status) status.innerHTML = available
-        ? `Version ${html(result.latest)} is available. <button type="button" class="table-text-action" data-action="open-release" data-url="${html(result.url)}">View release</button>`
-        : `Version ${html(result.current)} is current. Latest release: ${html(result.latest)}.`;
+        ? `${html(displayVersion(result.latest || ""))} is available. <button type="button" class="table-text-action" data-action="open-release" data-url="${html(result.url)}">View release</button>`
+        : `Latest release ${html(displayVersion(result.latest || result.current || ""))}.`;
     } catch (error) {
       if (status) status.textContent = `Update check failed: ${error.message}`;
     } finally {
@@ -324,25 +327,19 @@
     const profiles = state.sshProfiles;
     shell(`<section class="page settings-page">
       <header class="page-header">
-        <div><h1 class="page-title">Settings</h1></div>
+        <h1 class="page-title">Settings</h1>
+        ${settingsTabs("ssh")}
         <div class="header-actions"><button type="button" class="btn primary" data-action="add-ssh-profile">New profile</button></div>
       </header>
-      ${settingsTabs("ssh")}
       <section class="ssh-profile-registry" aria-label="Saved SSH profiles">
-        <div class="ssh-profile-registry-head">
-          <div><h2>SSH profiles</h2></div>
-          <span>${profiles.length} saved</span>
-        </div>
         ${profiles.length ? `<div class="ssh-profile-list" role="region" aria-label="SSH profile inventory" tabindex="0">
           <div class="ssh-profile-table" role="table" aria-label="SSH profiles">
-            <div class="ssh-profile-columns" role="row"><span role="columnheader">Profile</span><span role="columnheader">Target</span><span role="columnheader">Authentication</span><span role="columnheader">Host verification</span><span role="columnheader">Jump host</span><span role="columnheader">Actions</span></div>
+            <div class="ssh-profile-columns" role="row"><span role="columnheader">Profile</span><span class="ssh-profile-target" role="columnheader">Target</span><span class="ssh-profile-auth" role="columnheader">Authentication</span><span class="ssh-profile-verification" role="columnheader">Host verification</span><span class="ssh-profile-jump" role="columnheader">Jump host</span><span role="columnheader" aria-label="Actions"></span></div>
             <div role="rowgroup">${profiles.map(sshProfileRow).join("")}</div>
           </div>
         </div>` : `
           <div class="ssh-profile-empty">
-            <span class="ssh-profile-empty-mark" aria-hidden="true">SSH</span>
-            <div><strong>No SSH profiles yet</strong><p>Create one here or while adding a connection.</p></div>
-            <button type="button" class="btn" data-action="add-ssh-profile">Create profile</button>
+            <h2>No SSH profiles yet</h2><p>Create a profile here or while adding a connection over SSH.</p>
           </div>`}
       </section>
     </section>`, "settings");
@@ -360,12 +357,12 @@
   function sshProfileRow(profile) {
     const details = sshProfileRegistryDetails(profile);
     return `<div class="ssh-profile-row" role="row">
-      <div class="ssh-profile-identity" role="rowheader"><span class="ssh-profile-mark" aria-hidden="true">S</span><button type="button" class="registry-record-name" data-action="view-ssh-profile-details" data-id="${html(profile.id)}" aria-haspopup="dialog" title="${html(profile.name)}">${html(profile.name)}</button></div>
-      <span class="ssh-profile-value mono" role="cell" title="${html(details.target)}">${html(details.target)}</span>
-      <span class="ssh-profile-value" role="cell">${details.auth}</span>
-      <span class="ssh-profile-value" role="cell">${details.verification}</span>
-      <span class="ssh-profile-value mono" role="cell"${details.jumpHost ? ` title="${html(details.jumpHost)}"` : ""}>${html(details.jumpHost || "—")}</span>
-      <div class="ssh-profile-actions" role="cell"><button type="button" class="btn small" data-action="test-ssh-profile" data-id="${html(profile.id)}">Test</button><button type="button" class="btn small danger" data-action="delete-ssh-profile" data-id="${html(profile.id)}">Remove</button></div>
+      <div class="ssh-profile-identity" role="rowheader"><button type="button" class="registry-record-name" data-action="view-ssh-profile-details" data-id="${html(profile.id)}" aria-haspopup="dialog" title="${html(profile.name)}">${html(profile.name)}</button></div>
+      <span class="ssh-profile-value ssh-profile-target mono" role="cell" title="${html(details.target)}">${html(details.target)}</span>
+      <span class="ssh-profile-value ssh-profile-auth" role="cell">${details.auth}</span>
+      <span class="ssh-profile-value ssh-profile-verification" role="cell">${details.verification}</span>
+      <span class="ssh-profile-value ssh-profile-jump mono" role="cell"${details.jumpHost ? ` title="${html(details.jumpHost)}"` : ""}>${html(details.jumpHost || "—")}</span>
+      <div class="ssh-profile-actions" role="cell"><button type="button" class="btn ghost small" data-action="test-ssh-profile" data-id="${html(profile.id)}" aria-label="Test ${html(profile.name)}">Test</button><button type="button" class="btn ghost small danger" data-action="delete-ssh-profile" data-id="${html(profile.id)}" aria-label="Remove ${html(profile.name)}">Remove</button></div>
     </div>`;
   }
 
@@ -386,8 +383,11 @@
   function showSSHProfileModal() {
     showModal(`<div class="modal-header"><div><h2 class="modal-title">New SSH profile</h2></div><button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close">×</button></div>
       <div class="modal-body"><form id="ssh-profile-form">${sshProfileEditorFields()}</form></div>
-      <div class="modal-footer"><button type="button" class="btn" data-action="close-modal">Cancel</button><button type="button" class="btn primary" data-action="save-ssh-profile">Save</button></div>`);
-    document.querySelector('#ssh-profile-form [name="name"]')?.focus();
+      <div class="modal-footer"><button type="button" class="btn" data-action="close-modal">Cancel</button><button type="submit" form="ssh-profile-form" class="btn primary" id="ssh-profile-save">Save profile</button></div>`, "ssh-profile-modal");
+    document.getElementById("ssh-profile-form").addEventListener("submit", event => {
+      event.preventDefault();
+      saveSSHProfile();
+    });
   }
 
   function sshProfilePayload(data, prefix = "") {
@@ -406,7 +406,8 @@
   async function saveSSHProfile() {
     const form = document.getElementById("ssh-profile-form");
     if (!form?.reportValidity()) return;
-    const button = modalRoot.querySelector('[data-action="save-ssh-profile"]');
+    const button = document.getElementById("ssh-profile-save");
+    if (button.disabled) return;
     button.disabled = true;
     button.textContent = "Saving…";
     try {
@@ -415,11 +416,14 @@
       state.sshProfiles.sort((a, b) => a.name.localeCompare(b.name));
       closeModal();
       toast("SSH profile saved");
-      if (state.route?.path === "/settings") renderSSHProfileSettings();
+      if (state.route?.path === "/settings") {
+        renderSSHProfileSettings();
+        document.querySelector('[data-action="add-ssh-profile"]')?.focus();
+      }
     } catch (error) {
       toast(error.message, "error");
       button.disabled = false;
-      button.textContent = "Save";
+      button.textContent = "Save profile";
     }
   }
 

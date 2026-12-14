@@ -8,14 +8,18 @@
     showModal(`
       <div class="modal-header"><div><h2 class="modal-title">${direct ? "Add connection" : "Create remote agent"}</h2></div><button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close">×</button></div>
       <div class="modal-body">
-        <div class="tabs"><button type="button" class="tab ${kind === "kubernetes" ? "active" : ""}" data-action="switch-add-kind" data-kind="kubernetes">Kubernetes</button><button type="button" class="tab ${kind === "docker" ? "active" : ""}" data-action="switch-add-kind" data-kind="docker">Docker</button><button type="button" class="tab ${kind === "agent" ? "active" : ""}" data-action="switch-add-kind" data-kind="agent" ${remoteAgentsAvailable() ? "" : 'disabled title="Coming soon"'}>Remote agent${remoteAgentsAvailable() ? "" : `<span class="control-note">Coming soon</span>`}</button></div>
+        <div class="tabs connection-kind-tabs" role="group" aria-label="Runtime type">
+          ${connectionKindButton(kind, "kubernetes", "Kubernetes")}
+          ${connectionKindButton(kind, "docker", "Docker")}
+          ${remoteAgentsAvailable() ? connectionKindButton(kind, "agent", "Remote agent") : ""}
+        </div>
         <form id="connection-form">
           <input type="hidden" name="kind" value="${kind}">
           ${kind === "kubernetes" ? kubernetesForm(settings) : kind === "docker" ? dockerForm() : remoteAgentForm(settings)}
         </form>
       </div>
       <div class="modal-footer connection-footer">
-        ${direct ? `<div id="connection-test-state" class="connection-test-state idle"><span></span><strong>Not tested</strong></div>` : `<div id="connection-test-state" class="connection-test-state idle" hidden><span></span><strong></strong></div>`}
+        <div id="connection-test-state" class="connection-test-state idle" role="status" ${direct ? "" : "hidden"}><span></span><strong>${direct ? "Not tested" : ""}</strong></div>
         <div class="connection-footer-actions">
           <button type="button" class="btn" data-action="close-modal">Cancel</button>
           ${direct ? `<button type="button" class="btn" data-action="test-draft-connection">Test</button><span id="add-connection-gate" class="button-gate locked" tabindex="0" data-tooltip="Test the connection successfully before adding it."><button type="button" class="btn primary" data-action="submit-connection" disabled>Add</button></span>` : `<button type="button" class="btn" data-action="test-agent-ssh" hidden>Test</button><span id="add-connection-gate" class="button-gate"><button type="button" class="btn primary" data-action="submit-connection">Create setup</button></span>`}
@@ -68,7 +72,11 @@
     updateHTTPProxyFields();
     updateSSHProfileSelection();
     updateDockerConnectionName();
-    modalRoot.querySelector(`[data-action="switch-add-kind"][data-kind="${kind}"]`)?.focus();
+  }
+
+  function connectionKindButton(selected, kind, label) {
+    const active = selected === kind;
+    return `<button type="button" class="tab${active ? " active" : ""}" data-action="switch-add-kind" data-kind="${kind}" aria-pressed="${active}" ${active ? "autofocus" : ""}>${label}</button>`;
   }
 
   function kubernetesForm(settings) {
@@ -84,7 +92,7 @@
         <div id="kube-upload-field" hidden><label>Kubeconfig content<textarea class="mono" name="kubeconfig" placeholder="apiVersion: v1…"></textarea><span class="hint">Referenced files must exist on the Runwake host. Flatten kubeconfigs that reference local-only files before uploading.</span></label><div class="file-input-row"><input id="kubeconfig-file" type="file" accept=".yaml,.yml,.config,text/yaml,application/yaml"></div></div>
       </div>
       <div class="full" id="openshift-login-fields" hidden>
-        <label>OpenShift login command <span class="optional-label">Optional</span><textarea id="oc-login-command" class="mono compact-textarea" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="oc login --token=sha256~… --server=https://api.cluster.example:6443"></textarea></label>
+        <label><span>OpenShift login command <small class="optional-label">Optional</small></span><textarea id="oc-login-command" class="mono compact-textarea" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="oc login --token=sha256~… --server=https://api.cluster.example:6443"></textarea></label>
         <div class="form-grid provider-fields">
           <label class="full">API server<input id="openshift-server-input" class="field mono" type="url" placeholder="https://api.cluster.example:6443"></label>
           <label>Authentication<select id="openshift-auth-method"><option value="token">Bearer token</option><option value="password">Username and password</option></select></label>
@@ -100,7 +108,7 @@
         </div>
       </div>
       <div class="full" id="cloud-login-fields" hidden>
-        <label><span id="cloud-command-label">Cloud credential command</span> <span class="optional-label">Optional</span><textarea id="cloud-credential-command" class="mono compact-textarea" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+        <label><span><span id="cloud-command-label">Cloud credential command</span> <small class="optional-label">Optional</small></span><textarea id="cloud-credential-command" class="mono compact-textarea" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
         <div id="cloud-provider-fields" class="form-grid provider-fields"></div>
         <div class="cloud-import-row"><button id="cloud-import-button" class="btn small" type="button">Import kubeconfig</button><span id="cloud-cli-requirement" class="hint"></span></div>
         <div id="cloud-import-status" class="notice info cloud-import-status">Paste the provider credential command, then import it.</div>
@@ -194,30 +202,30 @@
       <label>HTTP proxy<select id="http-proxy-mode" name="http_proxy_mode"><option value="none">No proxy</option><option value="http">Use an HTTP proxy</option></select><span id="http-proxy-hint" class="hint" hidden></span></label>
       <fieldset id="http-proxy-fields" class="http-proxy-fields" hidden disabled>
         <label>Proxy URL<input class="field mono" name="http_proxy_url" autocomplete="off" placeholder="http://proxy.example.com:8080" required></label>
-        <label>Bypass proxy <span class="optional-label">Optional</span><input class="field mono" name="http_proxy_no_proxy" placeholder="localhost, 127.0.0.1, .svc"><span class="hint">Hosts, domains, IP ranges, or ports that should connect directly.</span></label>
+        <label><span>Bypass proxy <small class="optional-label">Optional</small></span><input class="field mono" name="http_proxy_no_proxy" placeholder="localhost, 127.0.0.1, .svc"><span class="hint">Hosts, domains, IP ranges, or ports that should connect directly.</span></label>
       </fieldset>
     </section>`;
   }
 
   function sshProfileEditorFields(prefix = "", inline = false) {
     return `<div class="ssh-profile-editor-grid">
-      <label>Profile name<input class="field" name="${prefix}name" placeholder="Production bastion" required></label>
+      <label>Profile name<input class="field" name="${prefix}name" placeholder="Production bastion" ${inline ? "" : "autofocus"} required></label>
       <label>Host<input class="field mono" name="${prefix}host" autocomplete="off" placeholder="server.example.com" required></label>
-      <label>User <span class="optional-label">Optional</span><input class="field mono" name="${prefix}user" autocomplete="username" placeholder="ubuntu"></label>
+      <label><span>User <small class="optional-label">Optional</small></span><input class="field mono" name="${prefix}user" autocomplete="username" placeholder="ubuntu"></label>
       <label>Port<input class="field" name="${prefix}port" type="number" min="1" max="65535" value="22" required></label>
     </div>
-    ${inline ? `<div class="ssh-inline-actions"><span id="ssh-profile-save-state" class="hint">Test the full runtime after saving.</span><button class="btn small" type="button" data-action="save-inline-ssh-profile">Save profile</button></div>` : ""}
     <details class="ssh-profile-details">
-      <summary><span><strong>Authentication and routing</strong><small>Default keys, host verification, and jump host</small></span><span class="settings-chevron">›</span></summary>
+      <summary><span><strong>Authentication and routing</strong><small>Private key, host verification, and jump host</small></span><span class="settings-chevron" aria-hidden="true">›</span></summary>
       <div class="ssh-profile-details-body">
-        <label>Private key <span class="optional-label">Optional</span><textarea class="mono compact-textarea" name="${prefix}private_key" autocomplete="off" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea><span class="hint">Leave blank to use your SSH agent, SSH config, or default keys.</span></label>
+        <label><span>Private key <small class="optional-label">Optional</small></span><textarea class="mono compact-textarea" name="${prefix}private_key" autocomplete="off" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea><span class="hint">Leave blank to use your SSH agent, SSH config, or default keys.</span></label>
         <div class="ssh-profile-editor-grid">
           <label>Host verification<select name="${prefix}host_key_policy"><option value="accept-new">Trust new hosts; reject changes</option><option value="strict">Require a known-host entry</option></select></label>
-          <label>Known hosts file <span class="optional-label">Optional</span><input class="field mono" name="${prefix}known_hosts_path" placeholder="~/.ssh/known_hosts"></label>
-          <label class="full">Jump host <span class="optional-label">Optional</span><input class="field mono" name="${prefix}proxy_jump" placeholder="bastion.example.com"></label>
+          <label><span>Known hosts file <small class="optional-label">Optional</small></span><input class="field mono" name="${prefix}known_hosts_path" placeholder="~/.ssh/known_hosts"></label>
+          <label class="full"><span>Jump host <small class="optional-label">Optional</small></span><input class="field mono" name="${prefix}proxy_jump" placeholder="bastion.example.com"></label>
         </div>
       </div>
-    </details>`;
+    </details>
+    ${inline ? `<div class="ssh-inline-actions"><span id="ssh-profile-save-state" class="hint" role="status"></span><button class="btn small" type="button" data-action="save-inline-ssh-profile">Save profile</button></div>` : ""}`;
   }
 
   function updateSSHProfileSelection() {

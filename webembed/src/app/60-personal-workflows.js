@@ -245,31 +245,35 @@
 
   function showCommandPalette() {
     const commands = personalCommands();
-    showModal(`<div class="command-palette"><label class="sr-only" for="command-search">Find a command or workload</label><input id="command-search" class="command-search" type="search" placeholder="Open a workload or run a command…" autocomplete="off" autofocus><div id="command-results" class="command-results">${commandMarkup(commands)}</div><footer><span><kbd>↑↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></footer></div>`, "command-palette-modal");
+    showModal(`<div class="command-palette"><div class="command-palette-header"><label class="sr-only" for="command-search">Find a command or workload</label><input id="command-search" class="command-search" type="search" placeholder="Find a command or workload…" autocomplete="off" autofocus><button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close command palette" title="Close">×</button></div><div id="command-results" class="command-results">${commandMarkup(commands)}</div><footer><span><kbd>↑↓</kbd> Move</span><span><kbd>Enter</kbd> Open</span><span><kbd>Esc</kbd> Close</span></footer></div>`, "command-palette-modal");
     const input = document.getElementById("command-search");
+    const results = document.getElementById("command-results");
     const render = () => {
       const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
       const filtered = commands.filter(command => words.every(word => `${command.label} ${command.detail}`.toLowerCase().includes(word))).slice(0, 40);
-      document.getElementById("command-results").innerHTML = commandMarkup(filtered);
-      document.querySelector("[data-command-id]")?.classList.add("active");
+      results.innerHTML = commandMarkup(filtered);
+      results.scrollTop = 0;
     };
     input?.addEventListener("input", render);
     input?.addEventListener("keydown", event => {
-      const items = [...document.querySelectorAll("[data-command-id]")];
+      const items = [...results.querySelectorAll("[data-command-id]")];
+      if (!items.length) return;
       const current = Math.max(0, items.findIndex(item => item.classList.contains("active")));
       if (["ArrowDown", "ArrowUp"].includes(event.key)) {
         event.preventDefault();
-        items[current]?.classList.remove("active");
-        items[(current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.classList.add("active");
+        const next = items[(current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length];
+        items[current].classList.remove("active");
+        next.classList.add("active");
+        next.scrollIntoView({ block: "nearest" });
       } else if (event.key === "Enter") {
         event.preventDefault();
-        document.querySelector("[data-command-id].active")?.click();
+        items[current].click();
       }
     });
   }
 
   function commandMarkup(commands) {
-    return commands.length ? commands.map(command => `<button type="button" data-action="execute-command" data-command-id="${html(command.id)}"><strong>${html(command.label)}</strong><small>${html(command.detail)}</small></button>`).join("") : `<div class="command-empty">No matching command or workload.</div>`;
+    return commands.length ? commands.map((command, index) => `<button type="button" class="${index === 0 ? "active" : ""}" data-action="execute-command" data-command-id="${html(command.id)}"><strong>${html(command.label)}</strong><small>${html(command.detail)}</small></button>`).join("") : `<div class="command-empty">No matching command or workload.</div>`;
   }
 
   function executeCommand(commandID) {

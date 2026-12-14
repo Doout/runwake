@@ -13,10 +13,6 @@
 @media (max-width: 900px) {
   .toolbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .search-wrap { grid-column: 1 / -1; }
-  .connection-row { grid-template-columns: 1fr auto; }
-  .connection-row > :nth-child(2), .connection-row > :nth-child(3) { display: none; }
-  .connection-grid, .settings-card-grid { grid-template-columns: 1fr; }
-  .connection-choice-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 650px) {
   :root { --sidebar: 0px; --mobile-nav-height: calc(58px + env(safe-area-inset-bottom)); --page-gutter: 12px; }
@@ -77,17 +73,6 @@
   .workload-filter-menu .log-menu-option { min-height: 44px; font-size: var(--font-size-body); }
   .workload-filter-reset { min-height: 44px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--accent); display: inline-flex; align-items: center; justify-content: center; }
   .workload-filter-reset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .connection-overview { grid-template-columns: 1fr; }
-  .connection-toolbar { align-items: stretch; flex-direction: column; }
-  .segmented-control { overflow-x: auto; }
-  .segmented-control button { flex: 1; }
-  .connection-grid { padding: 10px; }
-  .connection-card-head { grid-template-columns: 36px minmax(0, 1fr); }
-  .connection-card-head .status { grid-column: 1 / -1; justify-self: start; }
-  .settings-row { grid-template-columns: 1fr; gap: 11px; }
-  .settings-card-heading { min-height: 0; }
-  .settings-card-badge { display: none; }
-  .settings-defaults { grid-template-columns: 1fr; }
   .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metric-strip > div:nth-child(2) { border-right: 0; }
   .metric-strip > div:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
@@ -116,11 +101,6 @@
   .stream-toolbar .search-wrap { width: 100%; margin-left: 0; }
   .modal-backdrop { padding: 0; align-items: end; }
   .modal, .modal.wide { width: 100%; max-height: 94vh; border-radius: var(--radius-overlay) 12px 0 0; }
-  .modal.connection-modal { height: 94vh; }
-  .connection-footer { align-items: stretch; flex-direction: column; }
-  .connection-footer-actions { width: 100%; }
-  .connection-footer-actions .btn, .connection-footer-actions .button-gate { flex: 1; }
-  .connection-footer-actions .button-gate .btn { width: 100%; }
 }
 @media (max-width: 1100px) {
   .topology-map { grid-template-columns: minmax(170px, .66fr) minmax(280px, 1.1fr) minmax(240px, .9fr); gap: 36px; }
@@ -136,9 +116,6 @@
   .topology-column { padding-left: 16px; border-left: 1px solid var(--border); }
   .topology-column-label { margin-left: -17px; padding-left: 16px; }
   .topology-project-node { max-width: none; }
-  .connection-status-strip { overflow-x: auto; }
-  .settings-security-layout { grid-template-columns: 1fr; }
-  .settings-security-layout > label:last-child { grid-column: auto; }
   .log-scope-bar { align-items: stretch; flex-direction: column; gap: 8px; }
   .log-scope-controls { width: 100%; }
   .log-scope-controls label,
@@ -206,23 +183,6 @@
   .topology-summary span:nth-child(2) { border-right: 0; }
   .topology-summary span:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
   .topology-header { align-items: flex-start; }
-  .connection-status-strip { padding: 0 12px; }
-  .connection-status-strip > span { padding: 0 12px; }
-  .connection-onboarding { padding: 20px 18px 0; }
-  .connection-choice-list { margin-right: -18px; margin-left: -18px; }
-  .connection-choice-list .connection-choice { padding-right: 18px; padding-left: 18px; }
-  #settings-save:disabled { display: none; }
-  .settings-group-heading,
-  .settings-group-disclosure > summary { align-items: flex-start; }
-  .settings-instrument .settings-row,
-  .settings-paired-fields { grid-template-columns: 1fr; }
-  .settings-paired-fields { gap: 16px; }
-  .ssh-profile-picker-main,
-  .ssh-profile-editor-grid,
-  .http-proxy-fields { grid-template-columns: 1fr; }
-  .ssh-profile-summary { padding-left: 0; border-left: 0; }
-  .ssh-profile-empty { grid-template-columns: auto minmax(0, 1fr); }
-  .ssh-profile-empty .btn { grid-column: 1 / -1; }
   .log-commandbar { align-items: stretch; }
   .log-scope-controls { display: grid; grid-template-columns: 1fr 1fr; }
   .log-scope-controls .btn { grid-column: 1 / -1; justify-self: start; }
