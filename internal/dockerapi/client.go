@@ -1115,8 +1115,20 @@ func (c *Client) streamLogs(ctx context.Context, inspect ContainerInspect, reque
 	}
 	defer func() { _ = resp.Body.Close() }()
 	name := strings.TrimPrefix(inspect.Name, "/")
-	if inspect.Config.Tty || !strings.Contains(resp.Header.Get("Content-Type"), "multiplexed-stream") && !strings.Contains(resp.Header.Get("Content-Type"), "raw-stream") {
-		return scanLines(ctx, resp.Body, "log", func(ts time.Time, message string) error {
+	contentType := resp.Header.Get("Content-Type")
+	multiplexed := strings.Contains(contentType, "multiplexed-stream") || strings.Contains(contentType, "raw-stream")
+	var body io.Reader = resp.Body
+	if !inspect.Config.Tty && contentType == "" {
+		// Podman's Docker-compatible logs omit the Content-Type header.
+		buffer := bufio.NewReader(body)
+		body = buffer
+		if first, peekErr := buffer.Peek(1); peekErr == nil && (first[0] == 1 || first[0] == 2) {
+			header, headerErr := buffer.Peek(4)
+			multiplexed = headerErr == nil && header[1] == 0 && header[2] == 0 && header[3] == 0
+		}
+	}
+	if inspect.Config.Tty || !multiplexed {
+		return scanLines(ctx, body, "log", func(ts time.Time, message string) error {
 			select {
 			case out <- model.ActivityRecord{Timestamp: ts, Type: "log", Level: "log", Source: "docker-log", Container: name, RuntimeUID: inspect.ID, Message: message}:
 				return nil
@@ -1138,7 +1150,7 @@ func (c *Client) streamLogs(ctx context.Context, inspect ContainerInspect, reque
 			return ctx.Err()
 		}
 	})
-	err = decodeRawStream(ctx, resp.Body, assembler.WriteFrame)
+	err = decodeRawStream(ctx, body, assembler.WriteFrame)
 	if flushErr := assembler.Flush(); err == nil {
 		err = flushErr
 	}
