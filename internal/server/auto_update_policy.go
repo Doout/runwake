@@ -145,6 +145,9 @@ func (s *Server) handleAutoUpdates(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			defer closeRuntime()
+			if !s.allowContainerMutation(w, ids...) {
+				return
+			}
 			edits = make(map[string]store.AutoUpdateEnrollment, len(ids))
 			verify, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 			defer cancel()

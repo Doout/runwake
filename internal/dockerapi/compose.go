@@ -77,6 +77,9 @@ func buildComposePlan(containers []ContainerSummary, connection, project, servic
 		if project == "" || c.Labels["com.docker.compose.project"] != project || svc == "" || (service != "" && svc != service) || isComposeOneOff(c.Labels) {
 			continue
 		}
+		if DeploymentOwned(c.Labels) {
+			return p, ErrDeploymentOwned
+		}
 		count++
 		if count > 128 {
 			return p, ErrComposeScopeLimit

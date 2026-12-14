@@ -94,6 +94,9 @@ func (s *Server) handleDockerUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	if !s.allowContainerMutation(w, id) {
+		return
+	}
 	verify, cancel := context.WithTimeout(r.Context(), 35*time.Second)
 	var item dockerapi.AutoUpdateContainer
 	var inspectErr error

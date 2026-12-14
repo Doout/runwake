@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -311,6 +312,9 @@ func TestDockerRuntimeActionsUseVersionedEngineEndpoints(t *testing.T) {
 				{"Id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","Labels":{"com.docker.compose.project":"payments"}},
 				{"Id":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","Labels":{"com.docker.compose.project":"other"}}
 			]`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/json"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1.55/containers/"), "/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{"Id": id})
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/restart"):
 			w.WriteHeader(http.StatusNoContent)
 		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/containers/"):
@@ -352,5 +356,37 @@ func TestDockerRuntimeActionsUseVersionedEngineEndpoints(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing call %q in:\n%s", want, joined)
 		}
+	}
+}
+
+func TestLegacyMutationPinsResolvedContainerID(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	short, misleading := id[:12], strings.Repeat("b", 12)
+	var mutations []string
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			_, _ = io.WriteString(w, `{"ApiVersion":"1.55"}`)
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/json"):
+			_ = json.NewEncoder(w).Encode(map[string]string{"Id": id})
+		default:
+			mutations = append(mutations, r.Method+" "+r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer engine.Close()
+	client, err := New(engine.URL, TLSMaterial{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := client.RestartContainer(ctx, short, 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.DeleteContainer(ctx, misleading, true); err == nil {
+		t.Fatal("accepted a hex name resolving to an unrelated ID")
+	}
+	if len(mutations) != 1 || mutations[0] != "POST /v1.55/containers/"+id+"/restart" {
+		t.Fatalf("unexpected mutations %v", mutations)
 	}
 }

@@ -55,6 +55,10 @@ func (s *Server) handleComposeOperation(w http.ResponseWriter, r *http.Request) 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	plan, err := compose.ComposePlan(ctx, req.Project, req.Service, req.Action)
 	cancel()
+	if errors.Is(err, dockerapi.ErrDeploymentOwned) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if errors.Is(err, dockerapi.ErrComposeScopeLimit) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -73,6 +77,13 @@ func (s *Server) handleComposeOperation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if apply {
+		ids := make([]string, 0, len(plan.Targets))
+		for _, target := range plan.Targets {
+			ids = append(ids, target.ID)
+		}
+		if !s.allowContainerMutation(w, ids...) {
+			return
+		}
 		applyCtx, end := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer end()
 		runComposeOperation(applyCtx, composeStopRecorder{DockerComposeController: compose, server: s, connection: connection}, &plan, func() bool {

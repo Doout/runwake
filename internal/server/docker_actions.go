@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Doout/runwake/internal/dockerapi"
 	"github.com/Doout/runwake/internal/model"
 	"github.com/Doout/runwake/internal/provider"
 	"github.com/Doout/runwake/internal/store"
@@ -59,6 +60,9 @@ func (s *Server) handleDockerContainerLifecycle(w http.ResponseWriter, r *http.R
 		return
 	}
 	defer releaseMutation()
+	if !s.allowContainerMutation(w, containerID) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeoutSeconds+30)*time.Second)
 	defer cancel()
 	var err error
@@ -82,7 +86,7 @@ func (s *Server) handleDockerContainerLifecycle(w http.ResponseWriter, r *http.R
 		status = "stopped"
 	}
 	if err != nil {
-		writeError(w, http.StatusBadGateway, action+" container: "+err.Error())
+		writeDockerActionError(w, action+" container", err)
 		return
 	}
 	s.invalidateDockerRuntime(connection.ID)
@@ -109,10 +113,13 @@ func (s *Server) handleDockerContainerRestart(w http.ResponseWriter, r *http.Req
 		return
 	}
 	defer releaseMutation()
+	if !s.allowContainerMutation(w, containerID) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeoutSeconds+30)*time.Second)
 	defer cancel()
 	if err := controller.RestartContainer(ctx, containerID, timeoutSeconds); err != nil {
-		writeError(w, http.StatusBadGateway, "restart container: "+err.Error())
+		writeDockerActionError(w, "restart container", err)
 		return
 	}
 	s.invalidateDockerRuntime(connection.ID)
@@ -143,10 +150,13 @@ func (s *Server) handleDockerContainerDelete(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	defer releaseMutation()
+	if !s.allowContainerMutation(w, containerID) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	if err := controller.DeleteContainer(ctx, containerID, force); err != nil {
-		writeError(w, http.StatusBadGateway, "delete container: "+err.Error())
+		writeDockerActionError(w, "delete container", err)
 		return
 	}
 	s.invalidateDockerRuntime(connection.ID)
@@ -194,11 +204,19 @@ func (s *Server) handleDockerComposeRestart(w http.ResponseWriter, r *http.Reque
 	defer release()
 	restarted, err := controller.RestartComposeProject(ctx, request.Project, timeoutSeconds)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "restart Compose project: "+err.Error())
+		writeDockerActionError(w, "restart Compose project", err)
 		return
 	}
 	s.invalidateDockerRuntime(connection.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "restarted", "containers": restarted})
+}
+
+func writeDockerActionError(w http.ResponseWriter, action string, err error) {
+	if errors.Is(err, dockerapi.ErrDeploymentOwned) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeError(w, http.StatusBadGateway, action+": "+err.Error())
 }
 
 func (s *Server) dockerController(w http.ResponseWriter, connectionID string) (provider.DockerController, model.Connection, bool) {

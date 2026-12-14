@@ -93,6 +93,12 @@ func (s *Server) applyScheduledImageUpdates(ctx context.Context, c model.Connect
 
 // Called with the endpoint mutation lock held through enrollment and history writes.
 func (s *Server) applyScheduledImageUpdate(ctx context.Context, c model.Connection, engine provider.DockerImageUpdater, id string, finding imageregistry.Result) error {
+	if err := s.checkUnmanagedContainers([]string{id}); err != nil {
+		if errors.Is(err, dockerapi.ErrDeploymentOwned) {
+			return nil
+		}
+		return err
+	}
 	window, err := s.state.AutoUpdateWindow(c)
 	if err != nil {
 		return err

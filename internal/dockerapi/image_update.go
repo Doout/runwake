@@ -132,7 +132,7 @@ func supportedUpdate(v updateInspect, server serverContainerIdentity) error {
 		return errors.New("update containers with an unlimited stop timeout through their deployment")
 	}
 	labels := v.ContainerInspect.Config.Labels
-	if labels["com.docker.swarm.service.id"] != "" || labels["io.kubernetes.pod.uid"] != "" {
+	if DeploymentOwned(labels) || labels["com.docker.swarm.service.id"] != "" || labels["io.kubernetes.pod.uid"] != "" {
 		return errors.New("update this orchestrator-managed container through its deployment")
 	}
 	for _, key := range []string{"NetworkMode", "PidMode", "IpcMode"} {

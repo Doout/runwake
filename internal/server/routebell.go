@@ -121,7 +121,7 @@ func routebellScopes(containers []dockerapi.ContainerSummary) map[string]*routeb
 			scope = &routebellScope{project: project}
 			scopes[project] = scope
 		}
-		if !routebellIdentifier.MatchString(service) || len(scope.members) >= 128 || slices.Contains(scope.members, service) {
+		if dockerapi.DeploymentOwned(labels) || !routebellIdentifier.MatchString(service) || len(scope.members) >= 128 || slices.Contains(scope.members, service) {
 			scope.invalid = true
 			continue
 		}

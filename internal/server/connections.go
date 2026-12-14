@@ -96,6 +96,11 @@ func (s *Server) handleConnectionGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, model.ConnectionView{Connection: connection.Redacted(), Status: status})
 }
 func (s *Server) handleConnectionUpdate(w http.ResponseWriter, r *http.Request) {
+	release, ok := s.lockDeploymentConnection(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	defer release()
 	connection, ok := s.state.GetConnection(r.PathValue("id"))
 	if !ok {
 		writeError(w, http.StatusNotFound, "connection not found")
@@ -220,9 +225,17 @@ func (s *Server) handleConnectionTest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 func (s *Server) handleConnectionDelete(w http.ResponseWriter, r *http.Request) {
+	release, ok := s.lockDeploymentConnection(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	defer release()
 	connection, ok := s.state.GetConnection(r.PathValue("id"))
 	if !ok {
 		writeError(w, http.StatusNotFound, "connection not found")
+		return
+	}
+	if directDocker(connection) && !s.allowConnectionDelete(w, connection.ID) {
 		return
 	}
 	if connection.Mode == model.ModeAgent && connection.Deployment != nil {

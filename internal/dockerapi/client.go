@@ -421,7 +421,8 @@ func (c *Client) Inspect(ctx context.Context, id string) (ContainerInspect, erro
 }
 
 func (c *Client) RestartContainer(ctx context.Context, id string, timeoutSeconds int) error {
-	if _, err := c.Negotiate(ctx); err != nil {
+	id, err := c.unmanagedMutationID(ctx, id)
+	if err != nil {
 		return err
 	}
 	query := url.Values{"t": {strconv.Itoa(timeoutSeconds)}}
@@ -429,7 +430,7 @@ func (c *Client) RestartContainer(ctx context.Context, id string, timeoutSeconds
 }
 
 func (c *Client) StartContainer(ctx context.Context, id string) error {
-	return c.setContainerRunning(ctx, c.httpClient, id, "start", nil)
+	return c.setContainerRunning(ctx, c.httpClient, id, "start", nil, false)
 }
 
 // StopContainerWithEvidence records the exact Docker lifecycle stopped by this call.
@@ -440,6 +441,9 @@ func (c *Client) StopContainerWithEvidence(ctx context.Context, id string, timeo
 	before, err := c.Inspect(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if DeploymentOwned(before.Config.Labels) {
+		return nil, ErrDeploymentOwned
 	}
 	if before.ID != id {
 		return nil, errors.New("docker did not return the requested full container ID")
@@ -474,6 +478,10 @@ func (c *Client) StopContainerWithEvidence(ctx context.Context, id string, timeo
 }
 
 func (c *Client) StopContainer(ctx context.Context, id string, timeoutSeconds int) error {
+	return c.stopContainer(ctx, id, timeoutSeconds, false)
+}
+
+func (c *Client) stopContainer(ctx context.Context, id string, timeoutSeconds int, deployment bool) error {
 	query := url.Values{"t": {strconv.Itoa(timeoutSeconds)}}
 	client := c.httpClient
 	if transport, ok := client.Transport.(*http.Transport); ok && time.Duration(timeoutSeconds+15)*time.Second > transport.ResponseHeaderTimeout {
@@ -482,10 +490,10 @@ func (c *Client) StopContainer(ctx context.Context, id string, timeoutSeconds in
 		client = &http.Client{Transport: mutationTransport}
 		defer client.CloseIdleConnections()
 	}
-	return c.setContainerRunning(ctx, client, id, "stop", query)
+	return c.setContainerRunning(ctx, client, id, "stop", query, deployment)
 }
 
-func (c *Client) setContainerRunning(ctx context.Context, client *http.Client, id, action string, query url.Values) error {
+func (c *Client) setContainerRunning(ctx context.Context, client *http.Client, id, action string, query url.Values, deployment bool) error {
 	if _, err := hex.DecodeString(id); len(id) != 64 || err != nil {
 		return errors.New("a full Docker container ID is required")
 	}
@@ -496,11 +504,15 @@ func (c *Client) setContainerRunning(ctx context.Context, client *http.Client, i
 	if inspect.ID != id {
 		return errors.New("docker did not return the requested full container ID")
 	}
+	if !deployment && DeploymentOwned(inspect.Config.Labels) {
+		return ErrDeploymentOwned
+	}
 	return c.changeWithClient(ctx, client, http.MethodPost, "/containers/"+url.PathEscape(id)+"/"+action, query, http.StatusNotModified)
 }
 
 func (c *Client) DeleteContainer(ctx context.Context, id string, force bool) error {
-	if _, err := c.Negotiate(ctx); err != nil {
+	id, err := c.unmanagedMutationID(ctx, id)
+	if err != nil {
 		return err
 	}
 	query := url.Values{"force": {strconv.FormatBool(force)}, "v": {"1"}}
@@ -515,6 +527,9 @@ func (c *Client) RestartComposeProject(ctx context.Context, project string, time
 	ids := make([]string, 0)
 	for _, container := range containers {
 		if container.Labels["com.docker.compose.project"] == project && !isComposeOneOff(container.Labels) {
+			if DeploymentOwned(container.Labels) {
+				return 0, ErrDeploymentOwned
+			}
 			ids = append(ids, container.ID)
 		}
 	}
