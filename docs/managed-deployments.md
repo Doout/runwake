@@ -6,6 +6,9 @@ containers**. This is for new applications created by Runwake; it does not adopt
 existing containers or Compose projects. Moves are operator initiated, not
 automatic failover.
 
+An optional Routebell integration gives a new deployment a stable HTTPS URL
+that follows it when it moves between configured nodes.
+
 ## Try a deployment
 
 Use two reachable nodes with the same image build and enough disk space.
@@ -28,12 +31,105 @@ For a small ARM-compatible, long-running pilot:
    the response from the host on port 8080 using an appropriate network path.
 5. Choose **Move**, select the second node, and review the preview before
    choosing **Approve move**. After it is ready, check the response on the
-   destination and update any DNS or proxy route pointing at the old node.
+   destination. For a deployment without a managed route, update any DNS or
+   proxy route pointing at the old node.
 
 Published ports bind on the host and may be reachable beyond the local machine.
-Restrict access with host and network firewalls. Runwake does not update DNS,
-proxies, or Routebell configuration when an application moves. Any Routebell
-changes are a separate operation.
+Restrict access with host and network firewalls.
+
+## Publish a stable URL with Routebell
+
+Use Runwake and Routebell builds that support managed routes. Choose a dedicated
+DNS suffix such as `apps.example.test` and point its wildcard DNS record
+(`*.apps.example.test`) at Routebell's HTTPS ingress. Configure Routebell with a
+TLS certificate covering that wildcard, trusted by your clients, and expose the
+HTTPS listener on port 443 to those clients. Use a prefix such as `rw-` and keep
+existing Routebell routes out of the managed namespace.
+
+1. Add a `managed_routes` object to Routebell's JSON config. Map each allowed node
+   alias to the node's IPv4 address as seen by Routebell. Choose an inclusive host
+   port range starting at 1024 or higher. This example uses PEM files for the
+   wildcard certificate and key.
+
+   ```json
+   {
+     "tls": {
+       "cert": "/etc/routebell/tls/apps-fullchain.pem",
+       "key": "/etc/routebell/tls/apps-key.pem"
+     },
+     "managed_routes": {
+       "socket": "/run/routebell-managed/routes.sock",
+       "suffix": "apps.example.test",
+       "prefix": "rw-",
+       "nodes": {
+         "node-a": "192.0.2.10",
+         "node-b": "192.0.2.11"
+       },
+       "port_min": 8080,
+       "port_max": 8099
+     }
+   }
+   ```
+
+2. On Linux, create a dedicated socket directory owned by the Routebell user and
+   a group shared with Runwake. Use setgid directory mode `2750`. Routebell
+   creates the control socket with mode `0660`. Give Runwake the shared group.
+   For a containerized Runwake, add the group's numeric GID and bind-mount the
+   directory read-only so Runwake can see the socket after Routebell replaces it.
+   Keep the Routebell admin and Docker sockets out of this directory.
+3. Configure the host firewall on each deployment node to allow the managed
+   port range only from Routebell's backend source address. Verify from the
+   Routebell host that it can reach a published port on each allowed node, and
+   verify from an untrusted network that the port is blocked. Routebell
+   terminates TLS and uses HTTP to reach the application, so use a trusted
+   backend network.
+4. Save a separate JSON file for Runwake. Match the suffix, prefix, node aliases
+   and port range. Use the absolute socket path as seen by Runwake. In `nodes`,
+   map each saved Runwake connection ID to the alias for that same node in
+   Routebell. Use a distinct alias for each connection. Find IDs in the
+   signed-in response from
+   [`GET /api/v1/connections`](api.md#get-apiv1connections).
+
+   ```json
+   {
+     "socket": "/run/routebell-managed/routes.sock",
+     "suffix": "apps.example.test",
+     "prefix": "rw-",
+     "nodes": {
+       "connection-id-a": "node-a",
+       "connection-id-b": "node-b"
+     },
+     "port_min": 8080,
+     "port_max": 8099
+   }
+   ```
+
+   Set `RUNWAKE_MANAGED_ROUTES_FILE` to the file's path as seen by Runwake, then
+   start Routebell and restart Runwake. Make the file readable by Runwake and
+   restrict writes to trusted operators. Runwake reads the file and records the
+   configured connections on startup. Restart Runwake after updating the file or
+   those connections' endpoints. Preserve the Routebell state directory with
+   the Runwake data directory so both services can verify existing claims.
+5. In **Deploy application**, choose a configured node, check **Publish a stable
+   URL**, and enter both the host port from the configured range and the
+   application's HTTP container port. The form previews the address. For
+   `pilot-web` with the example configuration it is
+   `https://rw-pilot-web.apps.example.test`. Open **Stable URL** on the deployment
+   after it is ready.
+
+Runwake reserves the hostname before starting the application. Move a routed
+app to another configured node where the same host port is free. Routebell
+sends new requests an HTTP `503` maintenance response while in-flight requests
+to the source drain. Runwake then stops the source, verifies the destination is
+ready and asks Routebell to switch the same URL to the new node. The wildcard
+DNS record continues to point to Routebell throughout the move.
+
+If a deployment shows **Route pending** after a deploy or move, open the
+application, check **Route status** and the operation message, and choose
+**Retry route**. This verifies the recorded placement and retries route
+publication without moving the application or copying data. Check the URL
+after retrying. If Runwake can't verify the controller or the claim, check the
+socket, Routebell state and node mapping before trying again.
 
 ## Data and availability
 
@@ -48,12 +144,11 @@ retained after a successful move. Data written elsewhere in the container's
 writable layer stays on the source and is not copied. Keep independent backups;
 a retained volume is not a backup strategy.
 
-Moves have downtime from source stop until the destination is ready and traffic
-reaches it. Runwake checks readiness, but this does not guarantee application
-correctness or uninterrupted traffic. It can attempt to restore the source after
-a failure, but rollback is not guaranteed. In particular, if a destination with
-a data volume may have started, it may contain new writes: Runwake attempts to
-stop it and requires inspection instead of automatically restarting the source.
+Moves have downtime until the destination is ready and traffic reaches it. For
+a managed URL, maintenance begins before the source stops. Runwake can attempt
+to restore the source after a failure. If a destination with a data volume may
+have started, it may contain new writes. Runwake attempts to stop it and
+requires inspection before service is restored.
 
 If an operation is interrupted, refresh the deployment and inspect its message,
 current, pending, and retained placements. Check the actual containers, their
@@ -76,3 +171,7 @@ retained as retired and named volumes are preserved for manual cleanup. An
 interrupted move, missing connection, or uncertain or changed container can
 block removal; inspect the recorded placements and resolve the situation before
 removing anything manually.
+
+For a deployment with a stable URL, Runwake suspends and drains the route before
+removing the containers and releases the hostname when removal is confirmed.
+If retirement pauses, inspect the status and confirm removal again to resume.

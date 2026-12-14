@@ -202,7 +202,12 @@ Podman deployments require authenticated SSH to the node's local socket.
 ### `GET /api/v1/deployments`
 
 Lists managed deployment records, including their current, pending and retained
-placements where present. Environment values are omitted from responses.
+placements where present. Environment values are omitted from responses. A
+deployment with a managed Routebell URL includes `route.hostname` and
+`route.status` (`active`, `maintenance`, `pending`, or `unavailable`).
+An `unavailable` status means Runwake could not verify the route.
+When managed routing is configured, the list also includes
+`routing` with `connection_ids`, `prefix`, `suffix`, `port_min`, and `port_max`.
 
 ### `POST /api/v1/deployments`
 
@@ -216,26 +221,45 @@ optional; provide both TCP ports when publishing a port.
   "connection_id": "connection-id",
   "host_port": 8080,
   "container_port": 80,
+  "publish_route": true,
   "volume_path": "/data",
   "env": {"EXAMPLE": "value"}
 }
 ```
 
+Set the optional `publish_route` flag to reserve a stable HTTPS hostname and
+publish it through Routebell once the app is ready. It requires an allowed
+connection, a valid hostname derived from the name, and both TCP ports. The
+host port must be in the configured range and the application must serve HTTP.
+The default is `false`. See [managed routing setup](managed-deployments.md#publish-a-stable-url-with-routebell).
+
 Returns the deployment on success. A failed or interrupted operation can leave
-a record and runtime resources for inspection.
+a record and runtime resources for inspection. A `route_pending` deployment
+status means the application needs route publication or confirmation.
 
 ### `POST /api/v1/deployments/{id}/move/preview`
 
 Accepts `{"connection_id":"destination-connection-id"}` and returns a move
 preview with a one-use token, image digest, placements, mount path and expiry.
-The token expires after five minutes.
+The token expires after five minutes. A move for a routed deployment requires an
+allowed destination connection and includes the stable hostname in `route`.
 
 ### `POST /api/v1/deployments/{id}/move`
 
 Accepts `{"token":"preview-token"}` to approve the preview. A stale preview
 must be created again. A move stops the source, copies its managed volume if
-present, and starts the destination; external traffic routing is the operator's
-responsibility. Failures can require manual recovery.
+present, and starts the destination. For a managed route, Routebell serves
+maintenance and drains the old backend before Runwake stops the source. Runwake
+publishes the destination under the same hostname after readiness checks. An
+application without a managed route requires the operator to update any external
+traffic routing. Failures can require manual recovery.
+
+### `POST /api/v1/deployments/{id}/route/retry`
+
+Accepts the current deployment generation, for example `{"generation":1}`.
+Requires `route_pending` status and **Manage containers** on the current
+connection. Runwake verifies the current placement and Routebell claim before
+retrying publication. Returns the deployment on success.
 
 ### `POST /api/v1/deployments/{id}/retire`
 
@@ -246,6 +270,8 @@ and retains an archived deployment record. The response identifies preserved
 volumes for manual cleanup. Uncertain placements or an interrupted move block
 removal. Retrying with the same generation resumes a retirement in progress;
 an already retired deployment is acknowledged idempotently.
+For a managed route, Runwake confirms suspension and drain before removing
+containers and releases the claim after confirming their removal.
 
 ## Routebell groups
 

@@ -47,6 +47,22 @@ access to the container runtime. Published TCP ports can be reachable on the
 host's network interfaces; restrict them with host and network firewalls. See
 [managed deployments](managed-deployments.md) for move and recovery limits.
 
+## Managed Routebell routes
+
+Runwake administrators and API bearer tokens can opt new managed deployments
+into Routebell routing on allowed **Manage containers** connections. Routebell
+limits managed routes to the configured hostname namespace, node IPv4
+addresses, and host port range. Keep both configuration files writable only
+by trusted operators. Limit access to the dedicated Unix control socket to
+Routebell and Runwake. Socket access can change routes in that namespace.
+
+The public URL uses TLS at Routebell. The connection from Routebell to each
+node's published port uses HTTP. Use a trusted backend network and restrict
+the managed host port range to Routebell's backend source address on every
+eligible host. The application's URL is reachable by clients with access to
+Routebell's ingress. Configure application authentication where required.
+[Managed routing setup](managed-deployments.md#publish-a-stable-url-with-routebell)
+
 ## Browser content
 
 The server applies a Content Security Policy that allows scripts and fonts from Runwake's own origin, denies framing, and disables referrer leakage.

@@ -13,7 +13,7 @@ It puts live logs, runtime events, and current CPU and memory usage in one inter
 - Reads current metrics from Docker or `metrics.k8s.io`.
 - Shows Docker images, volumes, networks, and their observed container references in **Resources**.
 - Starts, stops, restarts, or deletes Docker containers on connections with **Manage containers** enabled. Compose projects and services support previewed start, stop, and restart of existing containers.
-- Creates and moves managed single-container applications between writable direct Docker or Podman nodes. [Managed deployments](docs/managed-deployments.md)
+- Creates and moves managed single-container applications between writable direct Docker or Podman nodes, with optional stable HTTPS URLs through Routebell. [Managed deployments](docs/managed-deployments.md)
 - Opens merged logs for a Compose scope from **Project logs** or **Service logs** in topology.
 - Runs as a desktop app, single hosted binary, or container.
 
@@ -152,6 +152,9 @@ Remote agents are planned for a later release and are disabled in `0.1.x`.
    Replace `saved-connection-id` with the saved connection ID and use the absolute socket path as seen by the Runwake process. Unset both variables to disable the integration.
 
 **View only** connections can display verified sleep status. Enable **Manage containers** on the configured connection to allow wake. Runwake displays the status when a single Routebell group covers the entire Compose project and its members match Docker inventory. Groups already asleep when Routebell begins tracking sleep times may have no timestamp.
+
+Routebell can also publish stable HTTPS URLs for new managed deployments
+through a dedicated control socket. [Managed routing setup](docs/managed-deployments.md#publish-a-stable-url-with-routebell)
 
 ## Security
 
