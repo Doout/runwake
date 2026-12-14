@@ -1,299 +1,159 @@
 ---
 name: Runwake
-description: A fixed operator instrument panel for live runtime evidence.
+description: A compact explorer for live Docker and Kubernetes workloads.
 colors:
-  canvas-night: "#0c0f13"
-  navigation-night: "#0f1318"
-  instrument-surface: "#12171d"
-  raised-surface: "#171d24"
-  active-surface: "#1c232c"
-  instrument-header: "#101419"
-  menu-surface: "#151b22"
-  divider-steel: "#29323d"
-  strong-steel: "#3b4857"
-  soft-divider: "#242c35"
-  primary-text: "#f4f6f8"
-  secondary-text: "#98a3af"
-  quiet-text: "#7f8a96"
-  softened-data: "#cbd3db"
-  signal-blue: "#75aaf5"
-  action-blue: "#3579d2"
-  action-boundary: "#426a99"
-  selected-text: "#d5e7ff"
-  text-on-accent: "#ffffff"
-  healthy-green: "#61cc98"
-  success-border: "#28543f"
-  success-text: "#afe5ca"
-  caution-amber: "#e4b55e"
-  warning-border: "#5b4725"
-  warning-surface: "#211a0f"
-  warning-text: "#efce8e"
-  failure-red: "#ed7e85"
-  failure-border: "#713a43"
-  failure-surface: "#411f25"
-  failure-surface-hover: "#52262e"
-  failure-text: "#f0b0b5"
-  info-border: "#3b597b"
-  info-surface: "#172237"
-  info-text: "#b7d4fa"
-  evidence-canvas: "#0b0f13"
-  evidence-surface: "#0d1116"
-  evidence-hover: "#141a21"
-  evidence-text: "#dce2e8"
-  evidence-muted: "#b7c0ca"
+  canvas: "#101214"
+  navigation: "#16191c"
+  raised: "#1c2024"
+  divider: "#2b3035"
+  control-border: "#535c65"
+  text: "#f1f4f6"
+  secondary-text: "#a4adb6"
+  accent: "#69dfbf"
+  accent-hover: "#8be9d0"
+  accent-text: "#10241e"
+  healthy: "#83cf7c"
+  caution: "#e4b55e"
+  failure: "#ed7e85"
 typography:
   headline:
     fontFamily: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
-    fontSize: "24px"
-    fontWeight: 680
+    fontSize: "20px"
+    fontWeight: 650
     lineHeight: 1.25
-    letterSpacing: "-0.025em"
-  title:
-    fontFamily: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
-    fontSize: "16px"
-    fontWeight: 670
-    lineHeight: 1.35
   body:
     fontFamily: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "14px"
     fontWeight: 400
-    lineHeight: 1.5
+    lineHeight: 1.4
   label:
     fontFamily: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
-    fontSize: "11px"
-    fontWeight: 650
-    lineHeight: 1.35
-    letterSpacing: "0.04em"
+    fontSize: "13px"
+    fontWeight: 550
+    lineHeight: 1.4
   data:
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace"
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
     fontSize: "12px"
     fontWeight: 400
     lineHeight: 1.5
 rounded:
-  control: "7px"
-  surface: "10px"
-  overlay: "12px"
-  pill: "999px"
+  control: "6px"
+  overlay: "8px"
 spacing:
   xs: "4px"
   sm: "8px"
   md: "12px"
   lg: "16px"
   xl: "24px"
-  page: "36px"
 components:
   button-primary:
-    backgroundColor: "{colors.action-blue}"
-    textColor: "#ffffff"
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.accent-text}"
     rounded: "{rounded.control}"
-    padding: "0 13px"
-    height: "36px"
+    padding: "0 12px"
+    height: "34px"
   button-secondary:
-    backgroundColor: "{colors.raised-surface}"
-    textColor: "{colors.primary-text}"
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.text}"
     rounded: "{rounded.control}"
-    padding: "0 13px"
-    height: "36px"
+    padding: "0 12px"
+    height: "34px"
   field:
-    backgroundColor: "{colors.instrument-surface}"
-    textColor: "{colors.primary-text}"
+    backgroundColor: "{colors.navigation}"
+    textColor: "{colors.text}"
     rounded: "{rounded.control}"
-    padding: "9px 11px"
-    height: "38px"
-  panel:
-    backgroundColor: "{colors.instrument-surface}"
-    textColor: "{colors.primary-text}"
-    rounded: "{rounded.surface}"
-    padding: "16px"
+    padding: "0 10px"
+    height: "34px"
+  navigation:
+    backgroundColor: "{colors.navigation}"
+    textColor: "{colors.secondary-text}"
+    width: "60px"
+  workload-row:
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.text}"
+    height: "40px"
+  project-row:
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.text}"
+    height: "36px"
 ---
+
+<!--
+THESIS: Treat runtime inventory as a schema explorer. Keep workloads and their evidence in a single hierarchy. Skip dashboard card grids.
+OWN-WORLD: Graphite planes, hairline group boundaries, native sans labels, and precise 1.7px line icons. Mint marks current position and deliberate actions.
+STORY: Find the affected workload, confirm its scope and state, then inspect logs directly or use its action menu.
+FIRST VIEWPORT: A 60px icon rail frames a single title, tab, and action line, then one search and filter line. A 36px project total precedes 40px workload rows, each with Logs and More at the right. The page's primary action sits at the upper right when available.
+FORM: Operator's database schema explorer, option 4, seed 49f44676. Stage the grouped inventory full height beside the icon rail.
+-->
 
 # Design System: Runwake
 
 ## Overview
 
-**Creative North Star: "The Fixed Operator Instrument Panel"**
+Runwake is a runtime inventory and evidence explorer for late-night troubleshooting. Operators can scan names, scope, state, and current metrics in a single hierarchy. Live updates preserve the current row, scroll position, and action placement.
 
-Runwake is designed for an operator working under pressure, usually in a dim desktop environment with several technical tools open. The interface is quiet, dense, and stable: important controls hold their position while runtime state, logs, and metrics update in place. Expression comes from precision, not decoration.
-
-The system uses one cool dark material family, a restrained blue action signal, and semantic green, amber, and red only when state requires them. Pages should feel like parts of one instrument rack rather than separate dashboards.
-
-**Key Characteristics:**
-
-- Stable control positions and in-place state changes.
-- Dense evidence with clear hierarchy and progressive disclosure.
-- Monospace reserved for runtime data, paths, commands, and measurements.
-- Blue for action or selection; semantic colors for operational state.
-- Borders and tonal layers establish structure without decorative chrome.
+Use the same shell and controls from `@ui-sdk/web` in the web and desktop app. Keep the evidence surface dominant in Workloads, Projects, Updates, Resources, Connections, Settings, and Activity.
 
 ## Colors
 
-The palette is a cool near-black instrument housing with steel dividers, ice-blue controls, and sparse operational signals.
+Use graphite for the canvas, navigation, and raised groups. One-pixel dividers mark structure. White carries names and values, while neutral gray supports metadata, labels, and inactive controls.
 
-### Primary
-
-- **Signal Blue:** Current selection, focus, and live informational state.
-- **Action Blue:** Primary actions that commit a deliberate operator choice.
-
-### Secondary
-
-- **Healthy Green:** Confirmed success and available runtime state.
-- **Caution Amber:** Degraded, delayed, or attention-needed state.
-- **Failure Red:** Errors and destructive actions.
-
-### Neutral
-
-- **Canvas Night:** Page background behind every instrument.
-- **Navigation Night:** Persistent navigation housing.
-- **Instrument Surface:** Default working panels, fields, and log canvas.
-- **Raised Surface:** Toolbars and controls that sit above evidence.
-- **Active Surface:** Hovered or selected neutral state.
-- **Divider Steel / Strong Steel:** Structural boundaries and emphasized focus boundaries.
-- **Primary / Secondary / Quiet Text:** Three deliberate evidence levels.
-
-**The Signal Economy Rule.** Accent and semantic colors indicate action, selection, or operational state; they are never background decoration.
+Mint marks active navigation, focus, and primary actions. Solid mint buttons use dark text. Green signals confirmed health or success, amber signals attention, and red signals failure or destructive action. Pair state colors with a label or accessible equivalent.
 
 ## Typography
 
-**Display Font:** Native system sans stack  
-**Body Font:** Native system sans stack  
-**Label/Mono Font:** Native platform monospace stack
-
-**Character:** Compact and neutral for controls, with tabular and monospaced data where exact alignment helps scanning. A single UI family keeps the tool familiar; hierarchy comes from weight, size, and position.
-
-### Hierarchy
-
-- **Headline:** Page identity only; compact and slightly tightened.
-- **Title:** Panels, dialogs, and primary subregions.
-- **Body:** Instructions and descriptions, normally kept under 75 characters per line.
-- **Label:** Compact control and table labels; uppercase is reserved for short measurement headers.
-- **Data:** Logs, paths, commands, identifiers, and live measurements.
-
-**The Data Earns Mono Rule.** Use monospace only where character alignment, exact copying, or machine syntax matters.
+Use the native system sans stack at 13–14px for labels, runtime identities, and ordinary values. Use a 20px title once per surface. Align measurements and counts with tabular figures. Reserve monospace for logs, configuration, and metrics that benefit from fixed-width alignment.
 
 ## Layout
 
-The desktop shell uses a fixed navigation rail and a bounded content canvas. Operate surfaces use a stable instrument layout: a compact header, a persistent command or filter strip, and a dominant evidence region. Settings groups follow user frequency rather than backend ownership. Connections use registry rows so names, routes, state, and actions align vertically.
+Use a 60px desktop icon rail and one content column. Put the title, view tabs, and page actions on one line, then search and filters on one line. Keep header actions in the same slots when their state changes. At 1190 × 575, Projects, Updates, Activity, and Console retain visible controls and a usable evidence viewport.
 
-Spacing follows a compact 4/8/12/16/24 rhythm. Responsive behavior is structural: navigation collapses, action strips wrap, registries become stacked records, and secondary inspectors move below the main evidence. Controls do not resize merely because their state changes. On phone layouts, primary controls and navigation use 44–48px touch targets while compact secondary evidence tools never fall below 36px.
-
-**The Fixed Position Rule.** State changes update content and signals in place; they do not move the operator's next action.
+At 650px and below, switch to labeled bottom navigation, let controls wrap, and scroll wide evidence locally. Keep surface controls and navigation in reach, including when the software keyboard opens. Primary phone controls and navigation use at least 44px targets.
 
 ## Elevation & Depth
 
-Runwake is flat by default. Depth comes from tonal layering and one-pixel boundaries. Wide shadows are reserved for overlays such as dialogs, tooltips, and toasts that genuinely leave the page plane.
-
-### Shadow Vocabulary
-
-- **Overlay Shadow:** A downward, soft ambient shadow used only for modals, tooltips, and toasts.
-
-**The Evidence Stays Flat Rule.** Logs, tables, settings rows, and connection registries do not use shadows.
+Use tonal changes and dividers to distinguish the canvas, grouped rows, and toolbars. Reserve shadow for floating menus and dialogs. Keep tables, logs, connection registries, and settings flat.
 
 ## Shapes
 
-Controls use compact 7px corners, working surfaces use 10px corners, and protected overlays use 12px corners. Pills are reserved for small status or filter chips. Structural panels are never nested as rounded cards inside rounded cards.
+Use 6px control corners, 8px overlay corners, and square table boundaries. Draw line icons on a shared grid with a 1.7px stroke, including stacked waves for the Runwake mark. Pair unlabeled icon controls with an accessible name and a tooltip.
 
 ## Components
 
-### Buttons
-
-- **Shape:** Compact curved controls with a 7px radius and 36px default height.
-- **Primary:** Action blue, white text, used once per decision region.
-- **Hover / Focus:** Tonal lift on hover and a two-pixel signal-blue focus outline.
-- **Secondary / Ghost:** Steel-bordered raised surface or transparent text action.
-- **Phone geometry:** Primary and modal actions expand to a 44px minimum target without changing their label or visual priority.
-
-### Chips
-
-- **Style:** Small bordered status or filter controls with tabular counts when useful.
-- **State:** Selected filters use a neutral active surface plus a blue signal; semantic chips use only their matching state color.
-
-### Cards / Containers
-
-- **Corner Style:** 10px working surfaces.
-- **Background:** Instrument surface on canvas night.
-- **Shadow Strategy:** Flat; use a divider, not a shadow.
-- **Border:** One-pixel steel boundary only where it clarifies grouping.
-- **Internal Padding:** 12–20px according to density.
-
-### Inputs / Fields
-
-- **Style:** Dark instrument surface, steel border, 7px radius.
-- **Focus:** Signal-blue outline with no layout shift.
-- **Error / Disabled:** Error copy states recovery; disabled controls remain legible and explain their gate.
-- **Placeholder:** Quiet Text is the minimum placeholder tone so instructional text remains at least 4.5:1 against the instrument surface.
-
-### Protected Overlays
-
-Dialogs have an accessible name, trap keyboard focus, make the application background inert, close with Escape, and return focus to the invoking control. Dialog content scrolls within the protected overlay while the page behind it remains fixed.
-
-### Administrator Access
-
-Use **Create administrator** for first-run setup and **Sign in** after the account exists. Put the password requirements beside the setup field and show **Existing access token** only when migration requires it. Keep submission errors with the form and make **Sign out** available in the navigation.
-
-### Searchable Dropdowns / Comboboxes
-
-- **Trigger:** Match the field geometry and remain the same size while opening, searching, or changing selection. The selected value truncates in place and a restrained chevron communicates the overlay.
-- **Overlay:** Use a detached, same-width instrument overlay with a 10px radius, steel boundary, and the system overlay shadow. It opens above when there is not enough room below.
-- **Search:** Keep search pinned at the top with a leading search icon, immediate filtering, and an inline clear action. Typing while the closed trigger is focused opens the menu and starts filtering.
-- **Results:** Show a result count while filtering. Use labeled groups only when the grouping is meaningful to the operator; never invent categories for visual structure.
-- **Selection:** Use one quiet active row with a checkmark aligned on the right. Hover and keyboard focus use the same neutral active surface rather than an accent-colored block.
-- **Multiple selection:** Use multi-select only when comparing or narrowing across several scopes is useful. Keep draft choices inside the overlay with explicit `Apply` and `Clear` actions; closing or pressing Escape discards the draft. Summarize several committed values as a count in the trigger, expose their full labels through the accessible name and tooltip, and let option labels wrap instead of clipping. Single-select menus continue to commit immediately.
-- **Empty state:** Replace the result list with a compact search icon, `No results`, and one recovery sentence. The trigger and overlay do not resize.
-- **Keyboard and semantics:** Support type-ahead, Arrow keys, Home, End, Enter, and Escape with visible focus and an associated listbox. Search and scrolling stay inside the overlay.
-- **The No Native Dropdown Rule:** Every new or modified user-facing dropdown uses Runwake's trigger-and-overlay pattern; do not ship a browser or operating-system `<select>` popup on a touched surface. Existing native controls migrate when their surface is revisited. A short fixed enum may omit the search row, but keeps the same trigger, overlay, option, selected-state treatment, and keyboard behavior.
-
-### Context Menus
-
-Topology context menus use a compact node header with the same `P/S/C/N/V/H` mark as the canvas and a human-readable resource type. Actions use restrained line icons, 34px rows, and only commands that apply to the selected node. Keep navigation actions together and separate clipboard or destructive utilities with one divider. Right-click is an enhancement, not the only path: `Shift+F10` opens the same menu, arrow keys move through it, and Escape returns focus to the node.
-
-### Runtime Actions
-
-Docker connections expose a clear **Docker permissions** choice and default to **View only**. **Manage containers** is labeled in the connection registry before actions appear. Workload row menus and topology context menus present the container actions that apply to the observed state. Keep project and service actions in their Compose scope. Protected confirmation overlays name the target, state the operational consequence, disable duplicate submission, and keep errors in the decision region. Destructive deletion uses failure red. Restart remains a neutral or primary deliberate action.
-
 ### Navigation
 
-The fixed left rail uses muted labels at rest, a tonal active surface, and restrained symbols. On small screens it becomes a bottom navigation bar without changing labels or order.
+Keep the active destination anchored in the same position. Use a quiet background and a narrow mint active mark on the desktop rail. Preserve destination order on phones and show a label for each bottom navigation item.
 
-### Evidence Workbench
+### Buttons, fields, and menus
 
-The log workbench combines a stable command strip, a scrollable evidence canvas, a position rail, and a reversible result navigator. Search, format, and context operations never destroy or persist the underlying stream.
+Use a solid mint button for the primary action in a decision region. Use raised or transparent controls for secondary actions. Apply a visible mint focus outline without moving surrounding content.
 
-**Nearby logs** opens an in-buffer time window from an eligible event. Show the event time and source, explain an unavailable window, and preserve the prior log view so the operator can return to it. Keep the connection and workload scope visible during the pivot.
+Use the Runwake trigger-and-overlay dropdown for every updated selector. Match the trigger width, retain its size while open, offer search for longer lists, and let the overlay open above when needed. Support type-ahead, arrow keys, Home, End, Enter, and Escape. Multi-select keeps a draft until Apply and restores committed values on Escape. Keep scope and advanced options behind explicit controls.
 
-Open merged Compose logs from the project or service topology. Keep the underlying container source identifiable on each record. For large scopes, ask the operator which sources to open.
+### Workload inventory
 
-### Docker Resources
+Use 36px project totals above single-line 40px workload rows. Align selection, name and scope, state, CPU, memory, and actions. Name opens Overview, Logs opens the workbench directly, and More contains actions applicable to the row. Keep long labels inspectable and preserve the column layout in a keyboard-accessible local scroller.
 
-Use the same flat evidence surface for image, volume, and network inventories. Keep the Docker connection, resource type, and active filters visible. A resource detail shows observed container references and links to those workloads. Label partial inventories and unknown usage so absence of evidence remains visible.
+Keep bulk actions in the selected-count control within the existing header. Shift-click and Shift+Space select an inclusive range in visible list order. Above twelve targets, preserve the exact count and explain the bulk action limit. Returning from detail restores filters and scroll.
 
-### Tables
+For large inventories, start with connections, then Compose projects or Kubernetes namespaces. Search finds workload matches directly, and Show workloads opens the virtual table. Expose one exact count at the active level and apply discovered rows in place. Fetch large-scope metrics on demand from the workload list.
 
-Keep each record on one line, with aligned columns and concise inline evidence. Give tables a local, keyboard-accessible horizontal scroller when space is limited; preserve actions and details rather than hiding columns. Truncate long values with a way to inspect the full value.
+### Project, update, and resource records
 
-### Workload Inventory
+Reuse aligned records for Projects, Updates, and Docker image, volume, and network inventories. Keep connection and scope visible. Project and service views open merged logs with a source label on each record, with source selection for large scopes. Resource details link to observed workload references and label partial inventory or unknown usage.
 
-Keep workload identity and scope together so operators can scan state, CPU, and memory across rows. The workload name opens **Overview** for runtime details, with **Logs** and **Metrics** available on demand. A separate **Logs** link opens the log workbench directly from the list.
+### Activity and Console
 
-Keep bulk actions behind the selected count in the results header so selecting rows leaves the list in place. Shift-click and Shift+Space apply the selection across an inclusive range in the current list order. When the selection exceeds 12 workloads, keep the count visible and explain why the bulk actions are disabled.
+Give the workbench a stable command line, a scrollable evidence area, a position rail, and a reversible match navigator. Keep connection and workload scope visible. Nearby logs opens an eligible event's in-buffer context, identifies its time and source, and preserves the prior viewport. Explain when the requested window is unavailable. Formatting and filtering operate within the bounded browser buffer.
 
-### Large Inventories
+### Connections, Settings, and protected actions
 
-Workload discovery remains progressive even for five-figure inventories. Large inventories open as a browse hierarchy instead of an individual workload table: connections when several are present, then Kubernetes namespaces or Docker Compose projects, then workloads only after the operator narrows the scope. Search jumps directly to matching workloads, and an explicit `Show workloads` action keeps the ungrouped virtual list available. Show one exact count at the active level, preserve scroll position while new items arrive, and batch visual updates so live discovery never rebuilds the full evidence surface. Do not automatically start a second cluster-wide metrics pass for a large inventory; expose it only in the workload list. A refresh merges into the current inventory in place; future background polling can use the same keyed merge without changing this interaction model.
+Align connection name, route, access mode, state, and actions in registry rows. Order settings by frequency of use. Use Create administrator on first run and Sign in after setup. Keep form errors near the relevant control and Sign out reachable.
+
+Default Docker connections to View only. Show mutation commands for Manage containers access and keep Compose commands in the selected project or service scope. In confirmations, name the target and consequence, prevent repeat submission, and show errors in the dialog. Give dialogs an accessible name, contain focus, make the background inert, support Escape, and restore focus on close. Keep topology context menus reachable with Shift+F10 and retain their resource name and type.
 
 ## Do's and Don'ts
 
-### Do:
-
-- **Do** make common actions visible and keep advanced controls one deliberate reveal away.
-- **Do** preserve the user's place when live data arrives or a filter changes.
-- **Do** show exact counts, active filters, and recovery paths.
-- **Do** make every state and action reachable by keyboard.
-- **Do** honor reduced-motion preferences by removing repeated pulses and shortening non-essential transitions.
-- **Do** give every generated button an explicit type and every protected overlay a complete focus lifecycle.
-
-### Don't:
-
-- **Don't** structure a page as a gallery of equal-weight cards.
-- **Don't** use accent colors as decoration or monospace as a technical costume.
-- **Don't** replace evidence with invented diagnoses or persist browser-only log workbench state.
-- **Don't** move, resize, or blank a working region during an in-place refresh.
+- **Do** keep live counts, current filters, scope, and recovery actions visible.
+- **Do** preserve row positions, focus, and scroll during live updates and selection.
+- **Do** give each button an explicit type, provide keyboard access, and honor reduced motion.

@@ -1,115 +1,167 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-08-05T22:56:30Z",
+  "generatedAt": "2026-12-14T23:46:13Z",
   "title": "Design System: Runwake",
   "extensions": {
     "colorMeta": {
-      "canvas-night": { "role": "neutral", "displayName": "Canvas Night", "canonical": "#0c0f13", "tonalRamp": ["#0c0f13", "#161b22", "#232a34", "#343e4b", "#596675", "#85909b", "#bac1c8", "#eef1f4"] },
-      "instrument-header": { "role": "neutral", "displayName": "Instrument Header", "canonical": "#101419", "tonalRamp": ["#101419", "#1a2027", "#29313b", "#3b4653", "#5e6b79", "#87929d", "#bdc4ca", "#f0f2f4"] },
-      "menu-surface": { "role": "neutral", "displayName": "Menu Surface", "canonical": "#151b22", "tonalRamp": ["#151b22", "#202832", "#303b48", "#445260", "#687583", "#909aa4", "#c2c8cd", "#f2f4f5"] },
-      "soft-divider": { "role": "neutral", "displayName": "Soft Divider", "canonical": "#242c35", "tonalRamp": ["#151a20", "#242c35", "#35404c", "#4a5867", "#6d7986", "#969fa8", "#c6cbd0", "#f3f4f5"] },
-      "softened-data": { "role": "neutral", "displayName": "Softened Data", "canonical": "#cbd3db", "tonalRamp": ["#17202a", "#293847", "#43576a", "#63788b", "#879aaa", "#aebbc6", "#cbd3db", "#f4f7f9"] },
-      "signal-blue": { "role": "primary", "displayName": "Signal Blue", "canonical": "#75aaf5", "tonalRamp": ["#0d1b2e", "#15345d", "#245694", "#3579d2", "#75aaf5", "#9ec3f8", "#c8ddfb", "#edf5ff"] },
-      "action-boundary": { "role": "primary", "displayName": "Action Boundary", "canonical": "#426a99", "tonalRamp": ["#101b28", "#1b3048", "#2b4a6e", "#426a99", "#6b8fb8", "#97b2cf", "#c5d6e6", "#eff6fc"] },
-      "selected-text": { "role": "primary", "displayName": "Selected Text", "canonical": "#d5e7ff", "tonalRamp": ["#112036", "#1d3c65", "#315d92", "#4f83c0", "#7eabe2", "#accbf1", "#d5e7ff", "#f5faff"] },
-      "healthy-green": { "role": "secondary", "displayName": "Healthy Green", "canonical": "#61cc98", "tonalRamp": ["#0d2118", "#153d2b", "#226044", "#35875f", "#61cc98", "#91ddb5", "#c0edda", "#edfaf4"] },
-      "caution-amber": { "role": "secondary", "displayName": "Caution Amber", "canonical": "#e4b55e", "tonalRamp": ["#251b09", "#483411", "#72521d", "#9d762d", "#e4b55e", "#edca87", "#f5dfb2", "#fcf5e7"] },
-      "failure-red": { "role": "secondary", "displayName": "Failure Red", "canonical": "#ed7e85", "tonalRamp": ["#2b1014", "#541e26", "#832f3a", "#b94b55", "#ed7e85", "#f2a6ab", "#f7cdd0", "#fdf0f1"] }
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Graphite Canvas"
+      },
+      "navigation": {
+        "role": "neutral",
+        "displayName": "Navigation"
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Raised Graphite"
+      },
+      "divider": {
+        "role": "neutral",
+        "displayName": "Divider"
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Mint"
+      },
+      "healthy": {
+        "role": "secondary",
+        "displayName": "Healthy Green"
+      },
+      "caution": {
+        "role": "secondary",
+        "displayName": "Caution Amber"
+      },
+      "failure": {
+        "role": "secondary",
+        "displayName": "Failure Red"
+      }
     },
     "typographyMeta": {
-      "headline": { "displayName": "Page Headline", "purpose": "Names the current operator surface." },
-      "body": { "displayName": "Interface Body", "purpose": "Instructions, labels, and recovery copy." },
-      "data": { "displayName": "Runtime Data", "purpose": "Logs, paths, commands, IDs, and measurements." }
+      "headline": {
+        "displayName": "Page Title",
+        "purpose": "Names the current surface."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Runtime identities, values, and instructions."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Control labels and table headings."
+      },
+      "data": {
+        "displayName": "Monospace Data",
+        "purpose": "Logs, configuration, and metrics where alignment helps."
+      }
     },
     "shadows": [
-      { "name": "overlay", "value": "0 24px 70px rgba(0, 0, 0, .42)", "purpose": "Only for dialogs, tooltips, and toasts that leave the page plane." },
-      { "name": "menu", "value": "0 18px 42px rgba(0, 0, 0, .54)", "purpose": "Detached searchable menus and action menus." },
-      { "name": "popover", "value": "0 14px 36px rgba(0, 0, 0, .36)", "purpose": "Compact filtering and formatting popovers." }
+      {
+        "name": "overlay",
+        "value": "0 12px 32px rgba(0, 0, 0, .45)",
+        "purpose": "Separates floating menus and dialogs from the evidence surface."
+      }
     ],
     "motion": [
-      { "name": "state-fast", "value": "150ms ease-out", "purpose": "Hover, selection, and compact disclosure changes." },
-      { "name": "state-standard", "value": "220ms cubic-bezier(.2,.8,.2,1)", "purpose": "Inspector and toolbar state changes." },
-      { "name": "reduced-motion", "value": ".01ms", "purpose": "Removes repeated pulses and non-essential transitions when reduced motion is requested." }
+      {
+        "name": "state-fast",
+        "value": "150ms ease-out",
+        "purpose": "Hover, selection, and compact disclosure changes."
+      },
+      {
+        "name": "reduced-motion",
+        "value": ".01ms",
+        "purpose": "Removes repeated pulses and non-essential transitions when reduced motion is requested."
+      }
     ],
     "breakpoints": [
-      { "name": "compact-rail", "value": "900px" },
-      { "name": "mobile-navigation", "value": "650px" }
+      {
+        "name": "mobile-navigation",
+        "value": "650px"
+      }
     ]
   },
   "components": [
     {
-      "name": "Primary Button",
+      "name": "Primary button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "The single committing action in a decision region.",
-      "html": "<button class=\"ds-btn-primary\">Save changes</button>",
-      "css": ".ds-btn-primary{min-height:36px;padding:0 13px;border:1px solid #4a8ce4;border-radius:7px;background:#3579d2;color:#fff;font:600 14px ui-sans-serif,system-ui,sans-serif}.ds-btn-primary:hover{background:#3f85dc}.ds-btn-primary:focus-visible{outline:2px solid #75aaf5;outline-offset:2px}.ds-btn-primary:disabled{opacity:.55;cursor:not-allowed}"
+      "description": "Submits the primary action in a decision region.",
+      "html": "<button type=\"button\" class=\"ds-primary\">Add connection</button>",
+      "css": ".ds-primary{min-height:34px;padding:0 12px;border-radius:6px;font:550 13px ui-sans-serif, system-ui, sans-serif;border:1px solid #69dfbf;background:#69dfbf;color:#10241e}.ds-primary:hover{background:#8be9d0}.ds-primary:focus-visible{outline:2px solid #69dfbf;outline-offset:2px}.ds-primary:disabled{opacity:.55}"
     },
     {
-      "name": "Secondary Button",
+      "name": "Secondary button",
       "kind": "button",
       "refersTo": "button-secondary",
-      "description": "A reversible or supporting operator action.",
-      "html": "<button class=\"ds-btn-secondary\">Test</button>",
-      "css": ".ds-btn-secondary{min-height:36px;padding:0 13px;border:1px solid #3b4857;border-radius:7px;background:#171d24;color:#f4f6f8;font:500 14px ui-sans-serif,system-ui,sans-serif}.ds-btn-secondary:hover{background:#1c232c;border-color:#536273}.ds-btn-secondary:focus-visible{outline:2px solid #75aaf5;outline-offset:2px}"
+      "description": "Runs a supporting action.",
+      "html": "<button type=\"button\" class=\"ds-secondary\">Test connection</button>",
+      "css": ".ds-secondary{min-height:34px;padding:0 12px;border-radius:6px;font:550 13px ui-sans-serif, system-ui, sans-serif;border:1px solid #535c65;background:#1c2024;color:#f1f4f6}.ds-secondary:hover{background:#2b3035}.ds-secondary:focus-visible{outline:2px solid #69dfbf;outline-offset:2px}"
     },
     {
-      "name": "Instrument Field",
+      "name": "Search field",
       "kind": "input",
       "refersTo": "field",
-      "description": "Compact input embedded in an operator panel.",
-      "html": "<input class=\"ds-field\" value=\"payments-api\" aria-label=\"Example field\">",
-      "css": ".ds-field{width:260px;min-height:38px;padding:9px 11px;border:1px solid #29323d;border-radius:7px;background:#12171d;color:#f4f6f8;font:400 14px ui-sans-serif,system-ui,sans-serif}.ds-field:focus-visible{outline:2px solid #75aaf5;outline-offset:2px}.ds-field::placeholder{color:#7f8a96}"
+      "description": "Narrows evidence within the current scope.",
+      "html": "<input type=\"search\" class=\"ds-field\" placeholder=\"Search workloads\" aria-label=\"Search workloads\">",
+      "css": ".ds-field{width:min(260px,100%);height:34px;padding:0 10px;border:1px solid #535c65;border-radius:6px;background:#16191c;color:#f1f4f6;font:400 13px ui-sans-serif, system-ui, sans-serif;box-sizing:border-box}.ds-field::placeholder{color:#a4adb6}.ds-field:focus-visible{outline:2px solid #69dfbf;outline-offset:2px}"
     },
     {
-      "name": "Status Signal",
+      "name": "Navigation item",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "A desktop rail destination with the active edge mark.",
+      "html": "<nav class=\"ds-rail\" aria-label=\"Main navigation\"><button type=\"button\" class=\"ds-destination\" aria-label=\"Workloads\" aria-current=\"page\" title=\"Workloads\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 7h16v5H4zM4 15h16v5H4zM7 9.5h1m-1 8h1\"/></svg></button></nav>",
+      "css": ".ds-rail{width:60px;padding:8px 0;background:#16191c}.ds-destination{display:grid;width:44px;height:40px;margin:auto;place-items:center;border:0;border-left:2px solid #69dfbf;border-radius:6px;background:#1c2024;color:#69dfbf}.ds-destination:hover{background:#2b3035}.ds-destination:focus-visible{outline:2px solid #69dfbf;outline-offset:2px}"
+    },
+    {
+      "name": "Status signal",
       "kind": "chip",
-      "description": "Small operational state with a matching signal dot.",
-      "html": "<span class=\"ds-status\"><i></i>Connected</span>",
-      "css": ".ds-status{display:inline-flex;align-items:center;gap:7px;padding:4px 8px;border:1px solid #28543f;border-radius:999px;background:#12271f;color:#afe5ca;font:500 12px ui-sans-serif,system-ui,sans-serif}.ds-status i{width:6px;height:6px;border-radius:50%;background:#61cc98}"
+      "description": "A semantic dot and readable runtime state.",
+      "html": "<span class=\"ds-status\"><i aria-hidden=\"true\"></i> Running</span>",
+      "css": ".ds-status{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;background:#101214;color:#f1f4f6;font:550 13px ui-sans-serif, system-ui, sans-serif}.ds-status i{width:6px;height:6px;border-radius:50%;background:#83cf7c}"
     },
     {
-      "name": "Registry Row",
+      "name": "Grouped workload rows",
       "kind": "custom",
-      "description": "Aligned runtime access record with route, state, and actions.",
-      "html": "<div class=\"ds-registry\"><span class=\"ds-kind\">K</span><span><strong>Production cluster</strong><small>ubuntu@cluster · ~/.kube/config</small></span><span class=\"ds-ready\">Ready</span></div>",
-      "css": ".ds-registry{width:620px;min-height:58px;padding:10px 12px;border-bottom:1px solid #29323d;background:#12171d;color:#f4f6f8;display:grid;grid-template-columns:32px 1fr auto;align-items:center;gap:12px;font:400 13px ui-sans-serif,system-ui,sans-serif}.ds-kind{width:28px;height:28px;border:1px solid #3b4857;border-radius:7px;display:grid;place-items:center;color:#75aaf5;font-weight:700}.ds-registry strong,.ds-registry small{display:block}.ds-registry small{margin-top:3px;color:#98a3af;font:11px ui-monospace,monospace}.ds-ready{color:#afe5ca;font-size:12px}"
+      "refersTo": "workload-row",
+      "description": "A 36px project total aligned with single-line 40px evidence rows.",
+      "html": "<div class=\"ds-inventory\"><div class=\"ds-group\"><strong>payments</strong><span>2 workloads</span><span></span><span>2% CPU</span><span>148 MB</span></div><div class=\"ds-workload\"><button type=\"button\" class=\"ds-name\">payments-api</button><span>production</span><span class=\"ds-running\">Running</span><span>1% CPU</span><span>92 MB</span><button type=\"button\">Logs</button><button type=\"button\" aria-label=\"More actions for payments-api\">⋯</button></div></div>",
+      "css": ".ds-inventory{color:#f1f4f6;font:400 13px ui-sans-serif, system-ui, sans-serif;font-variant-numeric:tabular-nums;overflow:auto}.ds-group,.ds-workload{display:grid;grid-template-columns:1.6fr 1fr .75fr .7fr .7fr 46px 28px;min-width:530px;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid #2b3035}.ds-group{height:36px;background:#1c2024}.ds-workload{height:40px;background:#101214}.ds-workload:hover{background:#16191c}.ds-workload span{color:#a4adb6}.ds-workload .ds-running{color:#83cf7c}.ds-workload button{border:0;background:transparent;color:#f1f4f6;font:inherit;text-align:left;white-space:nowrap}.ds-workload button:hover{text-decoration:underline}.ds-workload button:focus-visible{outline:2px solid #69dfbf;outline-offset:2px}"
     },
     {
-      "name": "Log Evidence Row",
+      "name": "Log evidence row",
       "kind": "custom",
-      "description": "Dense selectable runtime record in the evidence workbench.",
-      "html": "<div class=\"ds-log\"><time>21:12:56</time><span>INFO</span><code>LLM_INFERENCE · status 200 · duration 193ms</code></div>",
-      "css": ".ds-log{width:720px;min-height:36px;border-bottom:1px solid #1c232b;background:#0d1014;color:#dce2e8;display:grid;grid-template-columns:86px 54px 1fr;align-items:start;font:12px/1.5 ui-monospace,monospace}.ds-log>*{padding:8px}.ds-log time{color:#7f8a96}.ds-log span{color:#98a3af;font-size:11px}.ds-log:hover{background:#121923}"
+      "description": "An aligned timestamp, source, and raw record.",
+      "html": "<div class=\"ds-log\"><time datetime=\"21:12:56\">21:12:56</time><span>payments-api</span><code>request complete · 193ms</code></div>",
+      "css": ".ds-log{min-height:28px;padding:0 10px;display:grid;grid-template-columns:80px 116px 1fr;align-items:center;gap:8px;border-bottom:1px solid #2b3035;background:#101214;color:#f1f4f6;font:12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace}.ds-log time,.ds-log span{color:#a4adb6}.ds-log code{font:inherit}.ds-log:hover{background:#1c2024}"
     }
   ],
   "narrative": {
-    "northStar": "The Fixed Operator Instrument Panel",
-    "overview": "Runwake is quiet, dense, and stable. Important controls hold their position while runtime evidence updates in place, with expression coming from precision rather than decoration.",
+    "northStar": "Operator's database schema explorer",
+    "overview": "Runwake is a runtime inventory and evidence explorer for late-night troubleshooting. Operators scan names, scope, state, and current metrics in a single hierarchy. Live updates preserve the current row, scroll position, and action placement.",
     "keyCharacteristics": [
-      "Stable control positions and in-place state changes.",
-      "Dense evidence with clear hierarchy and progressive disclosure.",
-      "Monospace reserved for runtime data, paths, commands, and measurements.",
-      "Blue for action or selection; semantic colors for operational state.",
-      "Borders and tonal layers establish structure without decorative chrome."
+      "A 60px desktop rail and labeled bottom navigation on phones.",
+      "Single-line grouped records with aligned measurements and direct row actions.",
+      "Graphite surfaces, neutral labels, and restrained mint active marks.",
+      "Green, amber, and red communicate operational state with labels."
     ],
     "rules": [
-      { "name": "Signal Economy", "body": "Accent and semantic colors indicate action, selection, or operational state; they are never background decoration.", "section": "colors" },
-      { "name": "Data Earns Mono", "body": "Use monospace only where character alignment, exact copying, or machine syntax matters.", "section": "typography" },
-      { "name": "Fixed Position", "body": "State changes update content and signals in place; they do not move the operator's next action.", "section": "layout" },
-      { "name": "Evidence Stays Flat", "body": "Logs, tables, settings rows, and connection registries do not use shadows.", "section": "elevation" }
+      {
+        "name": "Position during refresh",
+        "body": "Preserve the current row, scroll position, and action placement while data changes.",
+        "section": "layout"
+      },
+      {
+        "name": "Flat evidence",
+        "body": "Use tonal layers and dividers for evidence. Reserve shadow for floating menus and dialogs.",
+        "section": "elevation"
+      }
     ],
     "dos": [
-      "Do make common actions visible and keep advanced controls one deliberate reveal away.",
-      "Do preserve the user's place when live data arrives or a filter changes.",
-      "Do show exact counts, active filters, and recovery paths.",
-      "Do make every state and action reachable by keyboard."
-    ],
-    "donts": [
-      "Don't structure a page as a gallery of equal-weight cards.",
-      "Don't use accent colors as decoration or monospace as a technical costume.",
-      "Don't replace evidence with invented diagnoses or persist browser-only log workbench state.",
-      "Don't move, resize, or blank a working region during an in-place refresh."
+      "Do keep live counts, current filters, scope, and recovery actions visible.",
+      "Do preserve row positions, focus, and scroll during live updates and selection.",
+      "Do give each button an explicit type, provide keyboard access, and honor reduced motion."
     ]
   }
 }

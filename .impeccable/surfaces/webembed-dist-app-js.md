@@ -1,20 +1,26 @@
 ---
 version: 1
-slug: "webembed-dist-app-js"
-primary_target: "webembed/dist/app.js"
+slug: webembed-dist-app-js
+primary_target: webembed/dist/app.js
 related_targets: ["webembed/dist/styles.css"]
 ---
 
-Scope: Workloads activity/log workbench, Connections, Settings, and their responsive states. Mode: Operate.
+## Scope
 
-Audience and job: SREs and platform operators need to establish runtime access, tune a few safe defaults, then inspect high-volume live logs without losing place or context.
+The shared Runwake shell and operator views in the web and desktop app. Use the operator's database schema explorer direction in DESIGN.md and build on `@ui-sdk/web`.
 
-Primary tasks: scan connection health, route, and access mode; add/test access; opt a Docker connection into narrowly scoped runtime actions; restart or delete a Docker container with protected confirmation; restart a Compose project; change common settings without reading infrastructure internals; search and filter an active bounded log buffer; inspect structured or malformed records; expand lines around a match; jump among matches and return to the prior position.
+## Operator tasks
 
-Constraints: live and browser-memory only; no log persistence or durable indexing; no diagnosis claims; default every connection to view-only and expose Docker mutation controls only for explicit manage access; use Runwake's custom trigger-and-overlay component for every new or modified user-facing dropdown; keyboard and pointer parity; stable controls during refresh and state changes; same UI in web and desktop.
+Scan Docker and Kubernetes workloads by scope, state, CPU, and memory. Open logs directly from a row or open its Overview. Browse Compose projects, inspect automatic updates, and acknowledge the source of evidence in Activity and Console. Manage connections, Docker access, resources, and settings in the same shell.
 
-Direction: Fixed Operator Instrument Panel. Registry rows replace connection card galleries. Settings follows frequency in three tiers. Logs use a fixed command strip, dominant evidence canvas, position rail, and reversible result navigator.
+## Layout
 
-Memorable moment: a match result opens its exact log line with requested before/after context, the position rail marks where it sits in the current buffer, and Back returns to the operator's prior viewport.
+The desktop shell uses a 60px icon rail. Each view starts with one title, tabs, and actions line followed by one search and filters line where applicable. Give Workloads a flat grouped table with 36px project totals, 40px single-line rows, direct Logs, and More. Opening the selected-count menu leaves the header and inventory in place.
 
-Unresolved: whether formatter definitions eventually persist per connection or remain browser-session state; current implementation keeps them in browser memory.
+At 1190 × 575, pinned controls leave room to read Projects, Updates, Activity, and Console. On phones, move navigation to a labeled bottom bar and scroll wide evidence within its panel.
+
+## Interaction
+
+Preserve scope, selected rows, and scroll as live data arrives. Give keyboard users the same selection ranges, menu actions, and log navigation available to pointer users. Keep current log scope and source visible when opening context, and let Back return to the previous viewport. Keep log search and formatting in the bounded browser buffer.
+
+Default access to view-only. Require explicit Manage containers access for eligible Docker mutations and protected confirmation for destructive actions. Keep the custom dropdown trigger and overlay for selectors.
