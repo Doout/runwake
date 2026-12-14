@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -67,6 +68,39 @@ func TestRunUsesSSHBinaryWithoutPrompting(t *testing.T) {
 	}
 	if string(stdout) != "ready" {
 		t.Fatalf("stdout = %q", stdout)
+	}
+}
+
+func TestConfigCommandHostKeyPolicy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture is Unix-only")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	for _, tc := range []struct {
+		name   string
+		policy string
+		option string
+	}{
+		{name: "strict", policy: "strict", option: "StrictHostKeyChecking=yes"},
+		{name: "accept-new", policy: "accept-new", option: "StrictHostKeyChecking=accept-new"},
+		{name: "default", option: "StrictHostKeyChecking=accept-new"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			knownHostsPath := filepath.Join(dir, "known_hosts")
+			config := Config{Host: "server.example.com", HostKeyPolicy: tc.policy, KnownHostsPath: knownHostsPath}
+			cmd, cleanup, err := config.Command(context.Background(), nil, "true")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cleanup()
+			if !slices.Contains(cmd.Args, tc.option) || !slices.Contains(cmd.Args, "UserKnownHostsFile="+knownHostsPath) {
+				t.Fatalf("missing host verification options in %q", cmd.Args)
+			}
+		})
 	}
 }
 

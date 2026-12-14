@@ -113,9 +113,9 @@ func (c Config) Command(ctx context.Context, environment map[string]string, remo
 		"-o", "ServerAliveInterval=15",
 		"-o", "ServerAliveCountMax=2",
 	}
-	policy := c.HostKeyPolicy
-	if policy == "" {
-		policy = "accept-new"
+	policy := "accept-new"
+	if c.HostKeyPolicy == "strict" {
+		policy = "yes"
 	}
 	args = append(args, "-o", "StrictHostKeyChecking="+policy)
 	if c.Port > 0 && c.Port != 22 {
