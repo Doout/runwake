@@ -241,6 +241,7 @@
         if (completed || record?.status === "interrupted" || (retainedTarget && record.message)) {
           stop();
           showDeploymentDetails(record);
+          void refreshDeploymentList();
           toast(completed ? `Move complete on ${connectionName(record.connection_id)}.` : record.status === "interrupted" ? "Move needs review. Check the recorded placements." : record.message);
           return;
         }

@@ -74,16 +74,22 @@ context.api = async (url, options) => {
   // The proxy can disconnect while the server continues copying.
   let phase = {...item, status:"copying", pending:{connection_id:"west"}};
   let postCount = 0;
+  let listed;
+  context.refreshDeploymentList = () => { listed = phase; };
   context.api = async (_url, options) => {
     if (options.method === "POST") { postCount++; throw Object.assign(new Error("timeout"), {status:504}); }
     return {deployments:[phase]};
   };
   await context.runDeploymentMove(form, item, plan);
   assert.match(moveStatus.textContent, /Copying volume data/);
+  assert.equal(listed.connection_id, "east");
+  assert.equal(listed.status, "copying");
   assert.ok(timer);
   phase = {...item, generation:item.generation + 1, connection_id:"west"};
   await timer();
   assert.equal(updated.generation, phase.generation);
+  assert.equal(listed.connection_id, "west");
+  assert.equal(listed.status, "running");
   assert.equal(timer, null);
   assert.equal(postCount, 1);
 
