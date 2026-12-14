@@ -2943,6 +2943,45 @@ kbd {
 .compose-service-actions { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
 
 .compose-log-pages { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 12px; }
+.deployment-table th, .deployment-table td { max-width: 20rem; overflow: hidden; text-overflow: ellipsis; }
+.deployment-table th button { max-width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deployment-status { text-transform: capitalize; }
+.deployment-status[data-status="running"] { color: var(--success-text); }
+.deployment-status:is([data-status="failed"], [data-status="interrupted"]) { color: var(--warning-text); }
+.deployment-modal { max-width: min(34rem, 100%); }
+.deployment-form { display: flex; flex-direction: column; min-height: 0; max-height: inherit; }
+.deployment-fields, .deployment-options { display: grid; gap: 14px; }
+.deployment-fields label { display: grid; min-width: 0; gap: 5px; }
+.deployment-fields :is(input, .resource-picker) { width: 100%; min-width: 0; }
+.deployment-fields :is(summary, legend) { font-weight: 600; }
+.deployment-fields summary { cursor: pointer; padding-block: 8px; }
+.deployment-fields p { margin: 0; }
+.deployment-feedback { color: var(--warning-text); overflow-wrap: anywhere; }
+.deployment-feedback:empty { display: none; }
+.deployment-options { margin-top: 8px; }
+.deployment-ports, .deployment-variable { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: end; gap: 8px; padding: 0; margin: 0; border: 0; }
+.deployment-ports legend { margin: 0 0 6px; }
+.deployment-variable { grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; margin-bottom: 10px; }
+.deployment-links { display: flex; gap: 16px; }
+.deployment-facts { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 16px; margin: 0 0 12px; }
+.deployment-facts dt { color: var(--muted); }
+.deployment-facts dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .workload-area-nav { overflow-x: auto; }
+  .workload-area-nav a { flex: none; }
+  .deployment-table :is(th, td) { padding-inline: 8px; }
+  .deployment-table :is(th, td):nth-child(4) { display: none; }
+  .deployment-table .table-text-action { min-height: 44px; }
+}
+.deployment-fields .resource-picker-label { display: block; margin-bottom: 5px; }
+.deployment-digest { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+.deployment-more { margin: 12px 0; }
+.deployment-more summary { cursor: pointer; margin-bottom: 8px; }
+.deployment-table .fleet-row-actions a { display: inline-flex; align-items: center; min-height: 32px; }
+@media (max-width: 600px) {
+  .deployment-table .fleet-row-actions a { display: none; }
+}
+.modal.confirm-modal.deployment-modal { width: min(34rem, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
 @media (max-width: 900px) {
   :root { --sidebar: 68px; }
   .sidebar { padding: 18px 10px; }

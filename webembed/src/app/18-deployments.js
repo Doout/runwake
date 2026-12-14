@@ -1,0 +1,240 @@
+  function deploymentNodes(exclude = "") {
+    return state.connections.filter(node => directDockerConnection(node) && node.access_mode === "manage" && node.id !== exclude);
+  }
+
+  function drawDeployments() {
+    shell(`<section class="page workload-management-page"><header class="page-header workloads-header"><h1 class="page-title">Workloads</h1></header>
+      ${workloadAreaNavigation("deployments")}
+      <section class="fleet-surface" aria-labelledby="deployments-title">
+        <header class="fleet-heading"><div><h2 id="deployments-title">Deployments</h2><p>Place an application on a node and move it when needed.</p></div>
+        <div class="header-actions"><button type="button" class="btn" id="refresh-deployments">Refresh</button>
+        ${deploymentNodes().length ? '<button type="button" class="btn primary" id="create-deployment">Deploy application</button>' : '<a class="btn" href="#/connections">Manage connections</a>'}</div></header>
+        <div id="deployment-results" aria-live="polite">Loading deployments…</div></section></section>`, "workloads");
+    document.getElementById("create-deployment")?.addEventListener("click", showDeploymentCreate);
+    document.getElementById("refresh-deployments").addEventListener("click", () => refreshDeploymentList());
+    void refreshDeploymentList(state.route.params.get("app") || "");
+  }
+
+  async function refreshDeploymentList(openID = "") {
+    const results = document.getElementById("deployment-results");
+    if (!results) return;
+    const refresh = document.getElementById("refresh-deployments");
+    if (refresh.disabled) { results.dataset.refreshAgain = "1"; return; }
+    refresh.disabled = true;
+    try {
+      const response = await api("/api/v1/deployments");
+      const deployments = response.deployments.filter(item => item.status !== "retired");
+      if (!results.isConnected) return;
+      results.innerHTML = deployments.length ? deploymentTable(deployments) : `<div class="fleet-empty"><strong>No deployments yet</strong><p>${deploymentNodes().length ? "Deploy a public container image to get started." : "Add a direct Docker or Podman connection with Manage containers access to deploy an application."}</p></div>`;
+      if (openID) {
+        const item = deployments.find(row => row.id === openID);
+        if (item) showDeploymentDetails(item);
+      }
+      results.onclick = event => {
+        const button = event.target.closest("[data-deployment]");
+        const item = button && deployments.find(row => row.id === button.dataset.deployment);
+        if (item) button.hasAttribute("data-move") ? showDeploymentMove(item) : showDeploymentDetails(item);
+      };
+    } catch (error) {
+      if (results.isConnected) results.textContent = `Could not load deployments. ${error.message} Use Refresh to try again.`;
+    } finally {
+      refresh.disabled = false;
+      if (results.isConnected && results.dataset.refreshAgain) {
+        delete results.dataset.refreshAgain;
+        void refreshDeploymentList();
+      }
+    }
+  }
+
+  function deploymentStatus(item) {
+    return String(item.status || "unknown").replaceAll("_", " ");
+  }
+
+  function deploymentWorkload(item) {
+    return { connection_id: item.connection_id, kind: "Container", name: item.container_name || item.container_id };
+  }
+
+  function deploymentTable(items) {
+    return `<div class="fleet-table-scroll" role="region" aria-label="Deployments" tabindex="0"><table class="data-table fleet-table deployment-table">
+      <thead><tr><th>Application</th><th>Last state</th><th>Node</th><th>Image</th><th>Actions</th></tr></thead>
+      <tbody>${items.map(item => `<tr><th scope="row"><button type="button" class="table-text-action" data-deployment="${html(item.id)}">${html(item.name)}</button></th>
+        <td><span class="deployment-status" data-status="${html(item.status)}">${html(deploymentStatus(item))}</span></td>
+        <td>${html(connectionName(item.connection_id))}</td><td><code>${html(item.image)}</code></td>
+        <td><div class="fleet-row-actions">${item.container_id ? `<a href="#/activity?${html(activityQuery(deploymentWorkload(item), {view:"overview"}))}">Workload</a>` : ""}${deploymentCanMove(item) ? `<button type="button" class="table-text-action" data-move data-deployment="${html(item.id)}" aria-label="Move ${html(item.name)}">Move</button>` : ""}</div></td></tr>`).join("")}</tbody></table></div>`;
+  }
+
+  function deploymentCanMove(item) {
+    return item.status === "running" && deploymentNodes().some(node => node.id === item.connection_id) && deploymentNodes(item.connection_id).length > 0;
+  }
+
+  function deploymentFact(label, value) {
+    return `<dt>${html(label)}</dt><dd>${html(String(value || "—"))}</dd>`;
+  }
+
+  function showDeploymentDetails(item) {
+    const request = deploymentWorkload(item);
+    const placement = location => [connectionName(location.connection_id), location.container_id, location.volume_name].filter(Boolean).join(" · ");
+    showModal(`<div class="modal-header"><h2 class="modal-title">${html(item.name)}</h2></div><div class="modal-body">
+      <dl class="deployment-facts">${deploymentFact("Last recorded state", deploymentStatus(item))}${deploymentFact("Current node", connectionName(item.connection_id))}${deploymentFact("Container", item.container_id)}${deploymentFact("Image", item.image)}
+      ${deploymentFact("TCP port", item.host_port ? `${item.host_port} → ${item.container_port}` : "Unpublished")}${deploymentFact("Data mount", item.volume_path || "None")}
+      ${item.pending ? deploymentFact("Pending placement", placement(item.pending)) : ""}${(item.retained || []).map(location => deploymentFact("Retained placement", placement(location))).join("")}</dl>
+      ${item.message ? `<p class="notice">${html(item.message)}</p>` : ""}
+      ${item.status === "running" && !deploymentCanMove(item) ? '<p class="hint">Moving requires Manage containers access on the current node and another direct Docker or Podman connection.</p>' : ""}
+      ${deploymentCanRetire(item) ? '<details class="deployment-more"><summary>More actions</summary><button type="button" class="btn danger small" id="detail-retire">Remove application</button></details>' : ""}
+      ${item.container_id ? `<div class="deployment-links"><a href="#/activity?${html(activityQuery(request, {view:"overview"}))}">Open workload</a><a href="#/activity?${html(activityQuery(request))}">Open logs</a></div>` : ""}</div>
+      <div class="modal-footer"><button type="button" class="btn" data-action="close-modal">Close</button>${deploymentCanMove(item) ? '<button type="button" class="btn primary" id="detail-move">Move application</button>' : ""}</div>`, "deployment-modal");
+    modalRoot.querySelectorAll(".deployment-links a").forEach(link => link.addEventListener("click", closeModal));
+    modalRoot.querySelector("#detail-retire")?.addEventListener("click", () => showDeploymentRetire(item));
+    modalRoot.querySelector("#detail-move")?.addEventListener("click", () => showDeploymentMove(item));
+  }
+
+  function deploymentPicker(nodes, label) {
+    return resourcePicker("deployment-node", label, "Choose a node", nodes.map(node => [node.id, node.name]), nodes[0].id, true);
+  }
+
+  function deploymentForm(title, body, submit, confirm = false) {
+    showModal(`<form class="deployment-form" autocomplete="off"><header class="modal-header"><h2 class="modal-title">${html(title)}</h2></header>
+      <div class="modal-body deployment-fields">${body}<p class="deployment-feedback" role="status"></p></div>
+      <footer class="modal-footer"><button type="button" class="btn" data-action="close-modal">Cancel</button><button type="submit" class="btn primary">${html(submit)}</button></footer></form>`, `deployment-modal${confirm ? " confirm-modal" : ""}`);
+    return modalRoot.querySelector("form");
+  }
+
+  function deploymentSubmit(form, busy, handler) {
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const submit = form.querySelector('[type="submit"]');
+      if (!submit || submit.disabled) return;
+      const feedback = form.querySelector('[role="status"]');
+      submit.disabled = true;
+      feedback.textContent = busy;
+      const dismiss = form.querySelector('[data-action="close-modal"]');
+      dismiss.textContent = "Close";
+      try { await handler(); }
+      catch (error) {
+        if (form.isConnected) feedback.textContent = error.message;
+        else if (!(error instanceof AuthenticationRequired)) toast(error.message, "error");
+      }
+      finally {
+        submit.disabled = false;
+        dismiss.textContent = "Cancel";
+      }
+    });
+  }
+
+  function deploymentEnvironment(form) {
+    const env = Object.create(null);
+    for (const row of form.querySelectorAll(".deployment-variable")) {
+      const key = row.querySelector('[name="env_key"]').value.trim();
+      if (Object.hasOwn(env, key)) throw new Error("Use a unique name for each environment variable.");
+      env[key] = row.querySelector('[name="env_value"]').value;
+    }
+    return env;
+  }
+
+  function showDeploymentCreate() {
+    const nodes = deploymentNodes();
+    if (!nodes.length) return;
+    const form = deploymentForm("Deploy application", `
+      <label>Application name<input autofocus class="field" name="name" required maxlength="63" pattern="[a-z0-9][a-z0-9\\-]*" title="Use lowercase letters, digits and hyphens." placeholder="e.g. web"></label>
+      <label>Public image<input class="field" name="image" required placeholder="e.g. nginx:alpine" spellcheck="false"></label>
+      ${deploymentPicker(nodes, "Deployment node")}
+      <details><summary>Ports, storage and environment</summary><div class="deployment-options">
+        <fieldset class="deployment-ports"><legend>Published TCP port</legend><label>Host port<input type="number" class="field" name="host_port" min="1" max="65535"></label><label>Container port<input type="number" class="field" name="container_port" min="1" max="65535"></label></fieldset><p class="hint">Publishing a port makes it available on the host’s network interfaces. Configure external routes and firewall access separately.</p>
+        <label>Data volume mount path<input class="field" name="volume_path" placeholder="/data" spellcheck="false"></label>
+        <div><div id="deployment-variables"></div><button class="btn small" type="button" id="add-variable">Add environment variable</button></div>
+      </div></details>`, "Deploy");
+    form.querySelector("#add-variable").onclick = () => {
+      const group = form.querySelector("#deployment-variables");
+      group.insertAdjacentHTML("beforeend", `<div class="deployment-variable"><label>Variable name<input class="field" name="env_key" pattern="[A-Za-z_][A-Za-z0-9_]*" required></label>
+        <label>Value<input class="field" type="password" name="env_value" autocomplete="new-password"></label><button type="button" class="btn small">Remove</button></div>`);
+      const row = group.lastElementChild;
+      row.querySelector("button").onclick = () => { row.remove(); form.querySelector("#add-variable").focus(); };
+      row.querySelector("input").focus();
+    };
+    form.addEventListener("invalid", event => { const details = event.target.closest("details"); if (details) details.open = true; }, true);
+    deploymentSubmit(form, "Deploying application…", async () => {
+      const fields = form.elements;
+      const node = form.querySelector("#deployment-node").value;
+      if (!node) throw new Error("Choose a deployment node.");
+      const payload = { name: fields.name.value.trim(), image: fields.image.value.trim(), connection_id: node, env: deploymentEnvironment(form) };
+      if (fields.volume_path.value.trim()) payload.volume_path = fields.volume_path.value.trim();
+      if (fields.host_port.value || fields.container_port.value) {
+        if (!fields.host_port.value || !fields.container_port.value) throw new Error("Enter both the host port and the container port.");
+        payload.host_port = Number(fields.host_port.value);
+        payload.container_port = Number(fields.container_port.value);
+      }
+      let item;
+      try { item = await api("/api/v1/deployments", {method:"POST", body:JSON.stringify(payload)}); }
+      finally { void refreshDeploymentList(); }
+      if (form.isConnected) showDeploymentDetails(item);
+      else toast(`Deployed ${item.name}.`);
+    });
+  }
+
+  function showDeploymentMove(item) {
+    const nodes = deploymentNodes(item.connection_id);
+    if (!nodes.length) return;
+    const form = deploymentForm(`Move ${item.name}`, `<p>Current node <strong>${html(connectionName(item.connection_id))}</strong></p>${deploymentPicker(nodes, "Destination node")}`, "Preview move");
+    deploymentSubmit(form, "Checking destination…", async () => {
+      const target = form.querySelector("#deployment-node").value;
+      if (!target) throw new Error("Choose a destination node.");
+      const plan = await api(`/api/v1/deployments/${encodeURIComponent(item.id)}/move/preview`, {method:"POST", body:JSON.stringify({connection_id:target})});
+      if (form.isConnected) confirmDeploymentMove(item, plan);
+    });
+  }
+
+  function confirmDeploymentMove(item, plan) {
+    const form = deploymentForm(`Move ${item.name}?`, `<dl class="deployment-facts">${deploymentFact("From", connectionName(plan.source_connection_id))}${deploymentFact("To", connectionName(plan.target_connection_id))}</dl><details><summary>Image digest <code>${html(String(plan.image_digest || "").slice(0, 19))}…</code></summary><code class="deployment-digest">${html(plan.image_digest)}</code></details>
+      <p><strong>Downtime</strong> begins when the source stops and lasts until the destination is ready and traffic reaches it.</p>
+      <p><strong>Storage</strong> · ${plan.volume_path ? `Runwake copies the named volume mounted at <code>${html(plan.volume_path)}</code> while the source is stopped.` : "No managed data volume to copy."} Changes elsewhere in the container do not move.</p>
+      <p><strong>Traffic</strong> · ${item.host_port ? `The destination uses host TCP port ${html(String(item.host_port))}. ` : ""}Update DNS or proxy routes that point to the source and check firewall access on the destination.</p>`, "Approve move", true);
+    deploymentSubmit(form, "Moving application…", async () => {
+      let updated;
+      try { updated = await api(`/api/v1/deployments/${encodeURIComponent(item.id)}/move`, {method:"POST", body:JSON.stringify({token:plan.token})}); }
+      catch (error) {
+        if (form.isConnected) {
+          const retry = form.querySelector('[type="submit"]');
+          retry.type = "button";
+          retry.textContent = "New preview";
+          retry.onclick = () => showDeploymentMove(item);
+        }
+        throw error;
+      } finally { void refreshDeploymentList(); }
+      if (form.isConnected) showDeploymentDetails(updated);
+      else toast(`Moved ${updated.name} to ${connectionName(updated.connection_id)}.`);
+    });
+  }
+
+  function deploymentCanRetire(item) {
+    return !item.pending && (["running", "retiring"].includes(item.status) || (item.status === "failed" && item.container_id));
+  }
+
+  function showDeploymentRetire(item) {
+    const locations = [item, ...(item.retained || [])];
+    const volumes = locations.filter(location => location.volume_name);
+    const form = deploymentForm(`Remove ${item.name}?`, `
+      <p>Runwake stops and removes this application’s containers on ${html([...new Set(locations.map(location => connectionName(location.connection_id)))].join(", "))}.</p>
+      <p>${item.volume_path ? "Named data volumes remain on their nodes." : "Removing containers discards files in their writable layers."}</p>
+      ${volumes.length ? `<dl class="deployment-facts">${volumes.map(location => deploymentFact(connectionName(location.connection_id), location.volume_name)).join("")}</dl>` : ""}
+      <label>Enter the application name to confirm<input class="field" name="confirmation" required autocomplete="off" spellcheck="false"></label>`, "Remove application", true);
+    const button = form.querySelector('[type="submit"]');
+    button.className = "btn danger";
+    button.disabled = true;
+    form.elements.confirmation.addEventListener("input", () => { button.disabled = form.elements.confirmation.value !== item.name; });
+    deploymentSubmit(form, "Removing application…", async () => {
+      if (form.elements.confirmation.value !== item.name) throw new Error("Enter the exact application name.");
+      form.elements.confirmation.readOnly = true;
+      let result;
+      try {
+        result = await api(`/api/v1/deployments/${encodeURIComponent(item.id)}/retire`, {method:"POST", body:JSON.stringify({name:item.name, generation:item.generation})});
+      } finally {
+        form.elements.confirmation.readOnly = false;
+        void refreshDeploymentList();
+      }
+      if (!form.isConnected) { toast(`Removed ${item.name}.`); return; }
+      const retained = result.retained_volumes || [];
+      showModal(`<div class="modal-header"><h2 class="modal-title">Removed ${html(item.name)}</h2></div><div class="modal-body">
+        ${retained.length ? `<p>Data volumes retained on their nodes</p><dl class="deployment-facts">${retained.map(location => deploymentFact(connectionName(location.connection_id), location.volume_name)).join("")}</dl>` : "<p>The application’s containers have been removed.</p>"}</div>
+        <div class="modal-footer"><button type="button" class="btn" data-action="close-modal">Close</button></div>`, "deployment-modal");
+    });
+  }

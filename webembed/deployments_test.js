@@ -1,0 +1,87 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const { activityQuery } = require("./dist/navigation.js");
+
+const state = { connections: [
+  { id: "east", kind: "docker", mode: "direct", access_mode: "manage" },
+  { id: "west", kind: "docker", mode: "direct", access_mode: "manage" },
+  { id: "readonly", kind: "docker", mode: "direct", access_mode: "read_only" },
+  { id: "agent", kind: "docker", mode: "agent", access_mode: "manage" },
+] };
+const context = vm.createContext({
+  state, activityQuery, URLSearchParams, connectionName: id => id,
+  html: value => String(value ?? "").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
+});
+for (const file of ["10-workloads.js", "11-workload-image-checks.js", "18-deployments.js"]) {
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "src", "app", file), "utf8"), context);
+}
+const item = { id: "app-1", name: "<store>", status: "running", generation: 2, connection_id: "east", container_name: "runwake-test", container_id: "a".repeat(64), image: "nginx:alpine", volume_path: "/data" };
+const plan = { token: "approval", source_connection_id: "east", target_connection_id: "west", image_digest: "sha256:test", volume_path: "/data" };
+assert.equal(context.workloadArea(new URLSearchParams("view=deployments")), "deployments");
+assert.match(context.workloadAreaNavigation("deployments"), /view=deployments" aria-current="page"/);
+assert.deepEqual(Array.from(context.deploymentNodes("east"), node => node.id), ["west"]);
+assert.match(context.deploymentTable([item]), /name=runwake-test/);
+assert.doesNotMatch(context.deploymentTable([item]), /<store>/);
+assert.equal(context.deploymentCanMove({...item, status:"interrupted"}), false);
+assert.equal(context.deploymentCanRetire({...item, pending:{connection_id:"west"}}), false);
+const requests = [];
+let submit, rendered, updated;
+const form = { isConnected: true, querySelector: () => ({value:"west"}) };
+context.deploymentForm = (title, body, action, confirm) => { rendered = {title,body,action,confirm}; return form; };
+context.deploymentPicker = () => "Choose a node";
+context.deploymentSubmit = (_form, _busy, handler) => { submit = handler; };
+context.refreshDeploymentList = () => {};
+context.showDeploymentDetails = value => { updated = value; };
+context.api = async (url, options) => {
+  requests.push({url, body: JSON.parse(options.body)});
+  return url.endsWith("/preview") ? plan : {...item, connection_id:"west"};
+};
+
+(async () => {
+  context.showDeploymentMove(item);
+  assert.equal(rendered.action, "Preview move");
+  await submit();
+  assert.deepEqual(requests, [{url:"/api/v1/deployments/app-1/move/preview", body:{connection_id:"west"}}]);
+  assert.equal(rendered.confirm, true);
+  for (const label of ["Downtime", "Storage", "/data", "Traffic", "firewall"]) assert.ok(rendered.body.includes(label));
+  await submit();
+  assert.deepEqual(requests[1], {url:"/api/v1/deployments/app-1/move", body:{token:"approval"}});
+  assert.equal(updated.connection_id, "west");
+  const confirmation = { value:"", addEventListener(type, fn) { this[type] = fn; } };
+  const button = {};
+  form.querySelector = () => button;
+  form.elements = { confirmation };
+  context.api = async (url, options) => {
+    requests.push({url, body:JSON.parse(options.body)});
+    return {retained_volumes:[{connection_id:"east", volume_name:"retained-volume"}]};
+  };
+  context.showModal = body => { rendered = {body}; };
+  context.showDeploymentRetire(item);
+  assert.equal(button.disabled, true);
+  confirmation.value = "other";
+  confirmation.input();
+  assert.equal(button.disabled, true);
+  confirmation.value = item.name;
+  confirmation.input();
+  assert.equal(button.disabled, false);
+  await submit();
+  assert.deepEqual(requests.at(-1), {url:"/api/v1/deployments/app-1/retire", body:{name:item.name,generation:2}});
+  assert.match(rendered.body, /retained-volume/);
+
+  const variable = (name, value) => ({querySelector: selector => ({value: selector.includes("key") ? name : value})});
+  const envForm = {querySelectorAll: () => [variable("COLOR", "blue")]};
+  assert.equal(context.deploymentEnvironment(envForm).COLOR, "blue");
+  envForm.querySelectorAll = () => [variable("COLOR","secret-a"),variable("COLOR","secret-b")];
+  assert.throws(() => context.deploymentEnvironment(envForm), /^Error: Use a unique name for each environment variable\.$/);
+  const placement = { platform:"docker", name:"runwake-test", labels:{"io.runwake.deployment":"app-1","io.runwake.placement":"place","io.runwake.deployment.name":"store"} };
+  assert.equal(context.workloadDisplayName(placement, ""), "store");
+  const actions = context.workloadActionCell(placement, {name:"runwake-test", kind:"Container", connection_id:"east"});
+  assert.match(actions, /view=deployments.*app=app-1/);
+  assert.match(actions, /Logs/);
+  assert.doesNotMatch(actions, /Runtime actions/);
+  console.log("deployment workflow passed");
+})().catch(error => { console.error(error); process.exitCode = 1; });

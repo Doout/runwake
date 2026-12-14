@@ -111,7 +111,7 @@
 
   function selectedDockerRuntimeTargets() {
     return selectedWorkloadItems()
-      .filter(item => item.platform === "docker" && item.uid && canManageDockerConnection(item.connection_id))
+      .filter(item => !managedDeploymentID(item) && item.platform === "docker" && item.uid && canManageDockerConnection(item.connection_id))
       .map(item => ({ key: metricKey(item), connectionID: item.connection_id, containerID: item.uid, name: item.name }));
   }
 

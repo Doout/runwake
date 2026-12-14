@@ -8,7 +8,7 @@
   function dockerImageUpdateOptions(item, registry = workloadRegistryImageResult(item)) {
     if (item.platform !== "docker" || item.docker?.state !== "running"
         || !canManageDockerConnection(item.connection_id) || !/^[a-f0-9]{64}$/i.test(item.uid || "")) return [];
-    if (item.labels?.["com.docker.swarm.service.id"] || item.labels?.["io.kubernetes.pod.uid"]
+    if (managedDeploymentID(item) || item.labels?.["com.docker.swarm.service.id"] || item.labels?.["io.kubernetes.pod.uid"]
         || item.docker.network_mode?.startsWith("container:")) return [];
     const configured = workloadImageReference(item);
     const reference = item.images?.[0];

@@ -30,6 +30,7 @@
 
   function workloadAutoUpdateEnrollmentBlock(item, checkHost = false) {
     if (!item || item.platform !== "docker" || !canManageDockerConnection(item.connection_id)) return "Auto-updates require a direct Docker connection with Manage containers access.";
+    if (managedDeploymentID(item)) return "Manage this application in Deployments.";
     if (item.docker?.state !== "running" || !workloadImageReference(item).tag) return "Auto-updates require running containers with a tagged image.";
     const labels = item.labels || {};
     const watchtower = labels["com.centurylinklabs.watchtower.enable"];
@@ -56,7 +57,7 @@
 
   function workloadAutoUpdateSelection(items) {
     const id = items[0]?.connection_id;
-    if (!id || !items.every(item => item.platform === "docker" && item.connection_id === id && /^[a-f0-9]{64}$/.test(item.uid || ""))) return null;
+    if (!id || !items.every(item => !managedDeploymentID(item) && item.platform === "docker" && item.connection_id === id && /^[a-f0-9]{64}$/.test(item.uid || ""))) return null;
     const connection = dockerConnection(id);
     return connection && directDockerConnection(connection) ? connection : null;
   }

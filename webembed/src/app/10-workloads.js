@@ -18,7 +18,7 @@
     try {
       await loadConnections();
       if (renderID !== state.workloadRenderID || state.route?.path !== "/workloads") return;
-      if (workloadArea() === "history") {
+      if (["history", "deployments"].includes(workloadArea())) {
         drawWorkloads();
         return;
       }
@@ -109,12 +109,14 @@
 
   function workloadArea(params = state.route?.params) {
     if (params?.get("update_history") === "1") return "history";
+    if (params?.get("view") === "deployments") return "deployments";
     return params?.get("view") === "automation" ? "automation" : "inventory";
   }
 
   function workloadAreaNavigation(area) {
     const links = [
       ["inventory", "Inventory", "/workloads"],
+      ["deployments", "Deployments", "/workloads?view=deployments"],
       ["history", "Update history", "/workloads?update_history=1"],
       ["automation", "Automation", "/workloads?view=automation"],
     ];
@@ -124,6 +126,7 @@
 
   function drawWorkloads() {
     const area = workloadArea();
+    if (area === "deployments") return drawDeployments();
     if (area !== "inventory") {
       shell(`<section class="page workload-management-page">
         <header class="page-header workloads-header"><h1 class="page-title">Workloads</h1></header>
@@ -197,14 +200,14 @@
     const selected = selectedItems.length;
     if (!selected) return "";
     const everySelectionIsManageable = selected === state.selectedWorkloads.size
-      && selectedItems.every(item => item.platform === "docker" && item.uid && canManageDockerConnection(item.connection_id));
+      && selectedItems.every(item => !managedDeploymentID(item) && item.platform === "docker" && item.uid && canManageDockerConnection(item.connection_id));
     const includesDocker = selectedItems.some(item => item.platform === "docker");
     const overLimit = selected > WORKLOAD_SELECTION_LIMIT;
     const disabled = overLimit ? "disabled" : "";
     const containerLabel = selected === 1 ? "container" : "containers";
     const runtimeActions = everySelectionIsManageable
       ? `<button type="button" class="workload-selection-action" data-action="restart-selected-containers" ${disabled}>Restart ${containerLabel}…</button>`
-      : includesDocker ? `<span class="workload-selection-note">Runtime actions require managed Docker containers only.</span>` : "";
+      : includesDocker ? `<span class="workload-selection-note">${selectedItems.some(managedDeploymentID) ? "Manage deployed applications in Deployments." : "Runtime actions require managed Docker containers only."}</span>` : "";
     return `<div class="log-menu-field workload-selection-bar"><button type="button" class="log-menu-trigger table-text-action workload-selection-trigger" data-action="toggle-log-menu" aria-haspopup="dialog" aria-controls="workload-selection-menu" aria-expanded="false" aria-label="${selected.toLocaleString()} ${selected === 1 ? "workload" : "workloads"} selected"><span>${selected.toLocaleString()} selected</span><span class="log-menu-chevron" aria-hidden="true"></span></button><div id="workload-selection-menu" class="log-menu workload-selection-menu" role="dialog" aria-label="Selected workload actions" hidden><div class="workload-selection-heading">${selected.toLocaleString()} ${selected === 1 ? "workload" : "workloads"} selected</div><div class="workload-selection-actions"><button type="button" class="workload-selection-action" data-action="open-selected-logs" ${disabled}>${selected === 1 ? "View logs" : "Open merged logs"}</button>${workloadAutoUpdateSelectionAction(selectedItems, disabled)}${runtimeActions}${overLimit ? `<span class="workload-selection-note">${html(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE)}</span>` : ""}<button type="button" class="workload-selection-action" data-action="clear-workload-selection">Clear selection</button>${everySelectionIsManageable ? `<div class="workload-selection-divider"></div><button type="button" class="workload-selection-action danger" data-action="delete-selected-containers" ${disabled}>Delete ${containerLabel}…</button>` : ""}</div></div></div>`;
   }
 
@@ -663,6 +666,8 @@
       const registry = needle ? workloadRegistryImageResult(item) : null;
       const haystack = [
         item.name,
+        managedDeploymentID(item) && item.labels["io.runwake.deployment.name"],
+        managedDeploymentID(item) && item.labels["io.runwake.deployment.image"],
         item.kind,
         item.connection,
         item.namespace,
@@ -990,8 +995,17 @@
     return detail.join(" · ");
   }
 
+  function managedDeploymentID(item) {
+    return item.platform === "docker" && item.labels?.["io.runwake.placement"] ? item.labels["io.runwake.deployment"] || "" : "";
+  }
+
   function workloadActionCell(item, request, registry) {
     const logs = `<a class="workload-logs-link" href="#/activity?${html(activityQuery(request))}" aria-label="Open logs for ${html(item.name)}">Logs</a>`;
+    const deploymentID = managedDeploymentID(item);
+    if (deploymentID) {
+      const query = new URLSearchParams({view:"deployments", app:deploymentID});
+      return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}<a class="workload-logs-link" href="#/workloads?${html(query.toString())}">Deployments</a></div></td>`;
+    }
     const manageable = item.platform === "docker" && canManageDockerConnection(item.connection_id) && item.uid;
     const autoUpdateAction = workloadAutoUpdateRowAction(item);
     if (!manageable && !autoUpdateAction) {
@@ -1016,6 +1030,8 @@
   }
 
   function workloadDisplayName(item, project) {
+    const appName = managedDeploymentID(item) && item.labels["io.runwake.deployment.name"];
+    if (appName) return appName;
     if (!project) return item.name;
     const service = composeServiceName(item);
     // Keep custom names intact. Standard Compose names repeat the project in the scope line.
@@ -1083,7 +1099,9 @@
     const imageUpdate = workloadImageUpdate(item);
     const registry = workloadRegistryImageResult(item);
     const status = workloadRegistryStatus(item, registry);
-    const { reference, tag } = workloadImageReference(item);
+    const image = workloadImageReference(item);
+    const reference = (managedDeploymentID(item) && item.labels["io.runwake.deployment.image"]) || image.reference;
+    const tag = image.tag;
     const release = registry?.newer_tag;
     const imageReference = grouped && reference ? `<div class="workload-image-reference" title="${html(reference)}"><bdi>${html(reference)}</bdi></div>` : "";
     const findings = [];
