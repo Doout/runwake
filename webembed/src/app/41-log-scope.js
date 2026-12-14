@@ -35,10 +35,7 @@
 
   function renderLogScope(profile) {
     return `<div class="log-scope-bar">
-      <div class="log-scope-intro">
-        <span class="log-scope-signal" aria-hidden="true"></span>
-        <div><strong>Stream scope</strong><small id="log-scope-summary">${html(logScopeSummary(profile))}</small></div>
-      </div>
+      <small id="log-scope-summary">${html(logScopeSummary(profile))}</small>
       <div class="log-scope-controls">
         ${renderLogTargetMenu("pod", "Pod", profile.pods, profile.selectedPod, "All pods")}
         ${renderLogTargetMenu("container", "Container", profile.containers, profile.selectedContainer, "All containers")}
@@ -224,11 +221,10 @@
   }
 
   function logScopeSummary(profile) {
-    const focus = [profile.selectedPod || "All pods", profile.selectedContainer || "all containers"].join(" · ");
     const discovered = [];
     if (profile.pods.size) discovered.push(`${profile.pods.size} pod${profile.pods.size === 1 ? "" : "s"}`);
     if (profile.containers.size) discovered.push(`${profile.containers.size} container${profile.containers.size === 1 ? "" : "s"}`);
-    return `${focus}${discovered.length ? ` · ${discovered.join(" / ")} seen` : ""}`;
+    return discovered.length ? `${discovered.join(" · ")} seen` : "Stream scope";
   }
 
   function updateLogTargetOptions(record, suppliedProfile) {

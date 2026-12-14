@@ -195,7 +195,10 @@
     const stream = state.stream;
     const active = logFilterActive(filter);
     const count = document.getElementById("log-match-count");
-    if (count) count.textContent = filter.error ? "Invalid query" : active ? `${stream.matchIndexes.length.toLocaleString()} match${stream.matchIndexes.length === 1 ? "" : "es"}` : "No query";
+    if (count) {
+      count.hidden = !filter.error && !active;
+      count.textContent = filter.error ? "Invalid query" : `${stream.matchIndexes.length.toLocaleString()} match${stream.matchIndexes.length === 1 ? "" : "es"}`;
+    }
     const activeFilterCount = [filter.needle, filter.level, filter.source, filter.httpPath, filter.httpMethod, filter.httpStatus, active && filter.before > 0, active && filter.after > 0].filter(Boolean).length;
     const badge = document.getElementById("log-filter-count");
     const button = document.querySelector('[data-action="toggle-log-filters"]');
@@ -286,7 +289,9 @@
     time.title = formatTime(timestamp, true);
     const type = document.createElement("div");
     type.className = "stream-type";
-    type.textContent = structured?.level || record.type || "record";
+    const label = isRuntimeEventRecord(record) ? "event" : effectiveLevel || record.type || "record";
+    type.textContent = label;
+    type.title = [record.type, effectiveLevel].filter(Boolean).join(" · ") || label;
     const message = document.createElement("div");
     message.className = "stream-message";
     if (structured) {
@@ -314,19 +319,21 @@
       raw.textContent = display.text;
       message.append(raw);
     }
-    row.setAttribute("aria-label", `Log record. Press Enter to inspect. ${formatTime(timestamp)} ${String(structured?.level || record.level || record.type || "record")} ${structured?.summary || display.text || record.message || ""}`.replace(/\s+/g, " ").slice(0, 240));
+    const origin = displayLogOrigin(record);
+    row.setAttribute("aria-label", `Log record. Press Enter to inspect. ${formatTime(timestamp)} ${type.title} ${origin} ${structured?.summary || display.text || record.message || ""}`.replace(/\s+/g, " ").slice(0, 240));
     const metadata = document.createElement("div");
     metadata.className = "stream-record-meta";
-    const origin = displayLogOrigin(record);
+    row.append(time, type);
     if (origin) {
       const source = document.createElement("span");
       source.className = "stream-source";
-      source.textContent = origin;
-      metadata.append(source);
+      source.title = source.textContent = origin;
+      row.append(source);
     }
     if (canPivotToEventLogs(record)) metadata.insertAdjacentHTML("beforeend", eventLogPivotButton(record, key));
     if (longEntry) {
       const toggle = document.createElement("button");
+      toggle.type = "button";
       toggle.className = "log-entry-toggle";
       toggle.dataset.action = "toggle-log-entry";
       toggle.dataset.index = String(index);
@@ -345,7 +352,7 @@
       metadata.append(details);
     }
     if (metadata.childNodes.length) message.append(metadata);
-    row.append(time, type, message);
+    row.append(message);
     return row;
   }
 

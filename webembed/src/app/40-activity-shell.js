@@ -41,6 +41,14 @@
     return navigation.activityQuery(request, extra);
   }
 
+  function activityIcon(path) {
+    return `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg>`;
+  }
+
+  function workloadBackButton() {
+    return `<button type="button" class="btn ghost icon-button activity-back" data-action="back-workloads" title="Back to workloads" aria-label="Back to workloads">${activityIcon("M20 12H4m7-7-7 7 7 7")}</button>`;
+  }
+
   function renderActivity(params) {
     const renderID = ++state.activityRenderID;
     const targets = activityTargets(params);
@@ -87,26 +95,25 @@
       </div>
       <section class="metric-containers"><div class="section-head"><h2 id="metric-containers-heading" class="section-title">Containers</h2><span id="metric-source" class="hint"></span></div><div id="metric-container-table" class="table-wrap table-scroll" role="region" aria-labelledby="metric-containers-heading" tabindex="0"><div class="stream-state">Waiting for samples…</div></div></section>` : `
       <section class="log-workbench inspector-collapsed" aria-label="Log workbench">
-        ${scopeEnabled ? renderLogScope(targetProfile) : ""}
         <div class="log-command-layer">
         <div class="log-commandbar">
           <div class="log-find">
-            <span class="log-find-icon" aria-hidden="true">⌕</span>
-            <input id="stream-search" class="field" type="search" autocomplete="off" placeholder="Find in live buffer">
-            <span id="log-match-count" class="log-match-count">No query</span>
+            <span class="log-find-icon" aria-hidden="true">${activityIcon("M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6")}</span>
+            <input id="stream-search" class="field" type="search" autocomplete="off" placeholder="Find in logs" aria-label="Find in logs">
+            <span id="log-match-count" class="log-match-count" hidden></span>
           </div>
           <div class="log-match-navigation" aria-label="Match navigation">
-            <button type="button" class="btn small icon-button" data-action="previous-log-match" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled>↑</button>
-            <button type="button" class="btn small icon-button" data-action="next-log-match" aria-label="Next match" title="Next match (Enter)" disabled>↓</button>
-            <button type="button" class="btn small icon-button" data-action="log-jump-back" aria-label="Back to previous log position" title="Back to previous log position (Alt+Left)" disabled>←</button>
-            <button type="button" class="btn small icon-button" data-action="log-jump-forward" aria-label="Forward to next log position" title="Forward to next log position (Alt+Right)" disabled>→</button>
+            <button type="button" class="btn small icon-button" data-action="previous-log-match" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled>${activityIcon("M12 20V4m-7 7 7-7 7 7")}</button>
+            <button type="button" class="btn small icon-button" data-action="next-log-match" aria-label="Next match" title="Next match (Enter)" disabled>${activityIcon("M12 4v16m-7-7 7 7 7-7")}</button>
+            <button type="button" class="btn small icon-button" data-action="log-jump-back" aria-label="Back to previous log position" title="Back to previous log position (Alt+Left)" disabled>${activityIcon("M20 12H4m7-7-7 7 7 7")}</button>
+            <button type="button" class="btn small icon-button" data-action="log-jump-forward" aria-label="Forward to next log position" title="Forward to next log position (Alt+Right)" disabled>${activityIcon("M4 12h16m-7-7 7 7-7 7")}</button>
           </div>
           ${renderLogFormatMenu(logFormatterProfile(request).mode)}
           <label class="toggle log-follow" ${request.update_attempt ? "hidden" : ""}><input id="stream-follow" type="checkbox" checked> Follow</label>
-          <button type="button" class="btn small" data-action="toggle-log-filters" aria-controls="log-filter-panel" aria-expanded="false">Filters <span id="log-filter-count" class="log-filter-badge" hidden></span></button>
-          <button type="button" class="btn small" data-action="toggle-log-inspector" aria-controls="log-inspector" aria-expanded="false">Inspector</button>
-          <button type="button" class="btn small" data-action="toggle-log-formatter" aria-expanded="false">Format rule</button>
-          <button type="button" class="btn small icon-button" data-action="toggle-log-shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button>
+          <button type="button" class="btn small" data-action="toggle-log-filters" aria-controls="log-filter-panel" aria-expanded="false">${activityIcon("M3 6h9m4 0h5M3 18h4m4 0h10M12 4h4v4h-4zM7 16h4v4H7z")} Filters <span id="log-filter-count" class="log-filter-badge" hidden></span></button>
+          <button type="button" class="btn small" data-action="toggle-log-inspector" aria-controls="log-inspector" aria-expanded="false">${activityIcon("M3 4h18v16H3zM14 4v16")} Inspector</button>
+          <button type="button" class="btn small" data-action="toggle-log-formatter" aria-expanded="false" aria-controls="log-formatter-panel" title="Edit custom format rule" aria-label="Format rule">${activityIcon("M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18")}<span>Format rule</span></button>
+          <button type="button" class="btn small icon-button" data-action="toggle-log-shortcuts" aria-label="Keyboard shortcuts" aria-controls="log-shortcut-panel" aria-expanded="false" title="Keyboard shortcuts">${activityIcon("M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15.5h8")}</button>
         </div>
         <div id="log-filter-panel" class="log-tool-panel log-filter-popover" aria-label="Log filters" hidden>
           <div class="log-tool-panel-heading"><div><strong>Filter logs</strong><small>Narrow this live buffer without changing it.</small></div><button type="button" class="btn ghost small" data-action="clear-log-filters" disabled>Reset</button></div>
@@ -173,7 +180,6 @@
         </div>
         <div class="log-stage-grid">
           <div class="log-evidence">
-            <div class="log-stream-state"><div class="log-stream-primary"><span id="stream-status" class="log-status" role="status" aria-live="polite" aria-atomic="true">${request.update_attempt ? "Loading recorded log window…" : "Opening live stream…"}</span><label class="log-events-toggle" title="Include runtime events" ${request.update_attempt ? "hidden" : ""}><input id="stream-events" type="checkbox"> Events</label></div><div class="log-stream-meta"><span id="log-buffer-count">0 records</span><output id="log-position" class="log-position">0%</output></div></div>
             <div id="event-log-window" class="event-log-window" hidden>
               <div class="event-log-window-details">
                 <div><strong>Nearby logs</strong><time></time><span class="event-log-origin"></span></div>
@@ -197,10 +203,11 @@
             </section>
           </aside>
         </div>
+        <div class="log-stream-state"><div class="log-stream-primary"><span id="stream-status" class="log-status" role="status" aria-live="polite" aria-atomic="true">${request.update_attempt ? "Loading recorded log window…" : "Opening live stream…"}</span><label class="log-events-toggle" title="Include runtime events" ${request.update_attempt ? "hidden" : ""}><input id="stream-events" type="checkbox"> Events</label></div><div class="log-stream-meta"><span id="log-buffer-count">0 records</span><output id="log-position" class="log-position">0%</output></div></div>
       </section>`;
     const actions = `${view === "activity" ? '<button type="button" class="btn" data-action="save-activity-view">Save view</button>' : ""}${investigationsAvailable() ? activeInvestigation() ? `<button type="button" class="btn" data-nav="/investigations">${html(activeInvestigation().name)} · ${activeInvestigation().evidence.length}</button>` : `<button type="button" class="btn" data-action="new-investigation">Start investigation</button>` : ""}${view === "metrics" && investigationsAvailable() ? `<button type="button" class="btn primary" data-action="pin-latest-metric">Pin latest sample</button>` : ""}`;
     shell(`<section class="page activity-page ${view === "activity" ? "activity-page-live" : ""}">
-      ${workloadViewHeader(request, view, workload, connection, title, (request.history_return ? `<a class="btn ghost small activity-back" href="#${html(request.history_return)}" aria-label="Back to update history">← Update history</a>` : "") || resourceBackLink() || composeLogsBackLink(request), actions)}
+      ${workloadViewHeader(request, view, workload, connection, title, (request.history_return ? `<a class="btn ghost small activity-back" href="#${html(request.history_return)}" aria-label="Back to update history">← Update history</a>` : "") || resourceBackLink() || composeLogsBackLink(request), actions, view === "activity" && scopeEnabled ? renderLogScope(targetProfile) : "")}
       ${content}
     </section>`, "workloads");
     if (view === "metrics") {
@@ -214,12 +221,13 @@
     hydrateActivityContext(request, renderID, view);
   }
 
-  function workloadViewHeader(request, view, workload, connection, title, back, actions) {
+  function workloadViewHeader(request, view, workload, connection, title, back, actions, scope = "") {
     return `<header class="page-header activity-header">
-      <div>${back || '<button type="button" class="btn ghost small activity-back" data-action="back-workloads">← Workloads</button>'}<h1 id="activity-title" class="page-title activity-title">${html(title)}</h1><div id="activity-meta" class="activity-meta">${activityMetaHTML(request, connection, workload)}</div></div>
+      <div class="activity-identity">${back || workloadBackButton()}<h1 id="activity-title" class="page-title activity-title" title="${html(title)}">${html(title)}</h1></div>
+      ${workloadViewTabs(request, view, workload)}
       ${actions ? `<div class="header-actions">${actions}</div>` : ""}
     </header>
-    ${workloadViewTabs(request, view, workload)}`;
+    <div class="activity-context"><div id="activity-meta" class="activity-meta">${activityMetaHTML(request, connection, workload)}</div>${scope}</div>`;
   }
 
   async function hydrateActivityContext(request, renderID, view) {
@@ -241,7 +249,7 @@
     const title = document.getElementById("activity-title");
     const meta = document.getElementById("activity-meta");
     const tabs = document.getElementById("workload-view-tabs");
-    if (title) title.textContent = request.compose_logs || (request.targets?.length > 1 ? `${request.targets.length} workloads` : workload?.name || request.name);
+    if (title) title.title = title.textContent = request.compose_logs || (request.targets?.length > 1 ? `${request.targets.length} workloads` : workload?.name || request.name);
     if (meta) meta.innerHTML = activityMetaHTML(request, connection, workload);
     if (tabs) tabs.outerHTML = workloadViewTabs(request, view, workload);
     if (view === "activity") updateLogTargetOptions(null, logTargetProfile(request, workload));
@@ -274,9 +282,9 @@
     }
     return `<nav id="workload-view-tabs" class="view-tabs" aria-label="Workload view">
       ${request.targets?.length > 1 ? "" : `<a class="view-tab ${view === "overview" ? "active" : ""}" ${view === "overview" ? 'aria-current="page"' : ""} href="#/activity?${html(activityQuery(request, { view: "overview" }).toString())}">Overview</a>`}
-      <button type="button" class="view-tab ${view === "activity" ? "active" : ""}" data-action="show-activity-view" data-request="${encodedRequest}">Logs</button>
-      ${request.targets?.length > 1 ? "" : `<button type="button" class="view-tab ${view === "metrics" ? "active" : ""}" data-action="show-metrics-view" data-request="${encodedRequest}">Metrics</button>`}
-      ${request.targets?.length > 1 ? "" : topologyRequest ? `<button type="button" class="view-tab ${view === "topology" ? "active" : ""}" data-action="show-topology-view" data-topology-request="${topologyRequest}">Topology</button>` : ""}
+      <button type="button" class="view-tab ${view === "activity" ? "active" : ""}" ${view === "activity" ? 'aria-current="page"' : ""} data-action="show-activity-view" data-request="${encodedRequest}">Logs</button>
+      ${request.targets?.length > 1 ? "" : `<button type="button" class="view-tab ${view === "metrics" ? "active" : ""}" ${view === "metrics" ? 'aria-current="page"' : ""} data-action="show-metrics-view" data-request="${encodedRequest}">Metrics</button>`}
+      ${request.targets?.length > 1 ? "" : topologyRequest ? `<button type="button" class="view-tab ${view === "topology" ? "active" : ""}" ${view === "topology" ? 'aria-current="page"' : ""} data-action="show-topology-view" data-topology-request="${topologyRequest}">Topology</button>` : ""}
       ${request.targets?.length > 1 || !resourceRoute ? "" : `<a class="view-tab ${view === "resources" ? "active" : ""}" ${view === "resources" ? 'aria-current="page"' : ""} href="#${html(resourceRoute)}">Resources</a>`}
     </nav>`;
   }

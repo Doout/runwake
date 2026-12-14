@@ -95,18 +95,11 @@
   .workload-overview-scroll { min-height: 280px; }
   .inventory-status { grid-template-columns: auto minmax(0, 1fr); }
   .inventory-status strong { grid-column: 2; margin-top: -5px; padding-bottom: 8px; color: var(--muted); }
-  .stream-row { grid-template-columns: 76px minmax(0, 1fr); }
-  .stream-type { display: none; }
-  .stream-message { grid-column: 2; }
-  .stream-toolbar .search-wrap { width: 100%; margin-left: 0; }
   .modal-backdrop { padding: 0; align-items: end; }
   .modal, .modal.wide { width: 100%; max-height: 94vh; border-radius: var(--radius-overlay) 12px 0 0; }
 }
 @media (max-width: 1100px) {
   .topology-map { grid-template-columns: minmax(170px, .66fr) minmax(280px, 1.1fr) minmax(240px, .9fr); gap: 36px; }
-  .log-commandbar { flex-wrap: wrap; }
-  .log-find { max-width: none; }
-  .log-stage-grid { grid-template-columns: minmax(0, 1fr) 270px; }
 }
 
 @media (max-width: 900px) {
@@ -116,33 +109,6 @@
   .topology-column { padding-left: 16px; border-left: 1px solid var(--border); }
   .topology-column-label { margin-left: -17px; padding-left: 16px; }
   .topology-project-node { max-width: none; }
-  .log-scope-bar { align-items: stretch; flex-direction: column; gap: 8px; }
-  .log-scope-controls { width: 100%; }
-  .log-scope-controls label,
-  .log-scope-controls .log-menu-field { min-width: 0; flex: 1; }
-  .log-scope-controls select,
-  .log-scope-controls .log-menu-field { width: 100%; }
-  .log-stream-actions { grid-column: auto; justify-content: start; }
-  .log-stage-grid { grid-template-columns: 1fr; }
-  .log-inspector {
-    min-height: 360px;
-    border-top: 1px solid var(--border);
-    border-left: 0;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: minmax(330px, auto);
-  }
-  .log-results-section { border-right: 1px solid var(--border); border-bottom: 0; }
-  .stream { height: 560px; }
-  .activity-page-live .log-stage-grid { grid-template-columns: minmax(0, 1fr) minmax(220px, 31vw); }
-  .activity-page-live .log-inspector {
-    min-height: 0;
-    border-top: 0;
-    border-left: 1px solid var(--border);
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .activity-page-live .log-results-section { border-right: 0; border-bottom: 1px solid var(--border); }
-  .activity-page-live .stream { height: 100%; }
 }
 
 @media (max-width: 650px) {
@@ -158,9 +124,6 @@
   select,
   textarea { min-height: 44px; }
   .log-menu-search-clear { width: 32px; height: 32px; }
-  .log-events-toggle,
-  .log-focus-choice,
-  .log-format-choice { min-height: 36px; }
   .workload-selection-action { min-height: 44px; }
 }
 
@@ -183,43 +146,4 @@
   .topology-summary span:nth-child(2) { border-right: 0; }
   .topology-summary span:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
   .topology-header { align-items: flex-start; }
-  .log-commandbar { align-items: stretch; }
-  .log-scope-controls { display: grid; grid-template-columns: 1fr 1fr; }
-  .log-scope-controls .btn { grid-column: 1 / -1; justify-self: start; }
-  .log-find { min-width: 100%; flex-basis: 100%; }
-  .log-match-navigation { order: 2; }
-  .log-formatter-control { width: auto; min-width: 0; flex: 1; order: 3; }
-  .log-follow { order: 4; }
-  .log-commandbar > .btn { order: 5; flex: 1; }
-  .log-filter-primary,
-  .log-formatter-grid { grid-template-columns: 1fr 1fr; }
-  .log-filter-stream-body { grid-template-columns: 1fr 1fr; }
-  .log-stream-actions { grid-column: 1 / -1; }
-  .log-tool-panel-heading { align-items: center; }
-  .log-tool-panel-heading small { display: none; }
-  .stream { height: 520px; }
-  .stream-row { grid-template-columns: 82px minmax(0, 1fr); }
-  .stream-type { display: none; }
-  .stream-message { grid-column: 2; }
-  .log-inspector { grid-template-columns: 1fr; grid-template-rows: 300px 340px; }
-  .log-results-section { border-right: 0; border-bottom: 1px solid var(--border); }
-  .activity-page-live .log-stage-grid {
-    position: relative;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .activity-page-live .log-inspector:not([hidden]) {
-    position: absolute;
-    z-index: 5;
-    inset: 0;
-    width: 100%;
-    border-left: 0;
-    grid-template-rows: minmax(180px, .8fr) minmax(220px, 1.2fr);
-  }
-  .activity-page-live .stream { height: 100%; }
 }
-
-.activity-page-live .log-inspector.matches-idle {
-  grid-template-rows: auto minmax(0, 1fr);
-}
-.log-inspector.matches-idle .log-results-section { grid-template-rows: auto; }
-.log-inspector.matches-idle .log-results { display: none; }

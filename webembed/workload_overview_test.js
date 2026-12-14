@@ -180,6 +180,14 @@ async function run() {
   assert.match(context.workloadOverview(request, null, true), /Looking up/);
   state.workloadErrors.cluster = "discovery <unavailable>";
   assert.match(context.workloadOverview(request, null), /discovery &lt;unavailable/);
+  for (const view of ["overview", "activity", "metrics"]) {
+    const header = context.workloadViewHeader(request, view, workload, state.connections[0], 'Queue <dev> "1"', "", "");
+    assert.match(header, /data-action="back-workloads"[^>]*aria-label="Back to workloads"/);
+    assert.match(header, /title="Queue &lt;dev> &quot;1&quot;"/);
+    assert.equal(header.match(/aria-current="page"/g).length, 1);
+    assert.match(header, /id="workload-view-tabs"[^]*<\/header>/);
+    assert.match(header, /data-namespace="dev"/);
+  }
   const merged = context.workloadViewTabs({ ...request, targets: [request, stopped] }, "activity");
   assert.doesNotMatch(merged, />Overview<|>Metrics</);
   assert.match(merged, />Logs</);
