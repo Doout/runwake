@@ -43,6 +43,7 @@ Its position depends on a focused mechanism: it discovers directly connected wor
 - Opens a bounded time window of buffered logs from an eligible runtime event.
 - Supports direct connections. Remote agents are planned for a later release.
 - Docker connections are read-only by default and can explicitly allow container start, stop, restart, and force-delete. Managed Compose projects and services support previewed start, stop, and restart of existing containers.
+- Creates and moves new managed single-container applications across writable direct Docker or Podman nodes. Moves have downtime and require operator action; existing applications cannot be adopted and automatic failover is not provided.
 - Supports optional automatic image updates via a separately deployed, scoped Watchtower worker. Runwake shows observed enrollment and worker state from Docker inventory.
 - Kubernetes connections remain read-only. Docker resource inventory is observational.
 - Does not persist logs or metric history. Browser-side selected-workload history is bounded and temporary.

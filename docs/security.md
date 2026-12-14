@@ -20,7 +20,7 @@ request origin.
 
 ## Credential encryption
 
-Kubeconfigs, Kubernetes environment overrides, Docker TLS material, SSH private keys, and HTTP proxy credentials are encrypted with AES-256-GCM.
+Kubeconfigs, Kubernetes environment overrides, Docker TLS material, SSH private keys, HTTP proxy credentials, and managed deployment environment values are encrypted with AES-256-GCM.
 
 The master key is either:
 
@@ -41,6 +41,11 @@ The administrator and any configured API bearer token can use actions on
 `manage` connections. Keep shared deployments behind HTTPS, protect those
 credentials, and use TLS, SSH, or a narrowly scoped socket proxy for remote
 Docker access.
+
+Managed deployment environment values are also visible to principals with
+access to the container runtime. Published TCP ports can be reachable on the
+host's network interfaces; restrict them with host and network firewalls. See
+[managed deployments](managed-deployments.md) for move and recovery limits.
 
 ## Browser content
 

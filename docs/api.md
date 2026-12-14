@@ -191,6 +191,62 @@ Compose deployment.
 Successful runtime actions invalidate that connection's in-memory workload and
 metric snapshots.
 
+## Managed deployments
+
+These endpoints require authentication. Creating and moving applications also
+requires **Manage containers** access on the applicable direct Docker or Podman
+connections. See [managed deployments](managed-deployments.md) for the pilot,
+storage, downtime and recovery guidance.
+Podman deployments require authenticated SSH to the node's local socket.
+
+### `GET /api/v1/deployments`
+
+Lists managed deployment records, including their current, pending and retained
+placements where present. Environment values are omitted from responses.
+
+### `POST /api/v1/deployments`
+
+Creates a new single-container deployment. Ports and the data mount are
+optional; provide both TCP ports when publishing a port.
+
+```json
+{
+  "name": "pilot-web",
+  "image": "docker.io/library/nginx:alpine",
+  "connection_id": "connection-id",
+  "host_port": 8080,
+  "container_port": 80,
+  "volume_path": "/data",
+  "env": {"EXAMPLE": "value"}
+}
+```
+
+Returns the deployment on success. A failed or interrupted operation can leave
+a record and runtime resources for inspection.
+
+### `POST /api/v1/deployments/{id}/move/preview`
+
+Accepts `{"connection_id":"destination-connection-id"}` and returns a move
+preview with a one-use token, image digest, placements, mount path and expiry.
+The token expires after five minutes.
+
+### `POST /api/v1/deployments/{id}/move`
+
+Accepts `{"token":"preview-token"}` to approve the preview. A stale preview
+must be created again. A move stops the source, copies its managed volume if
+present, and starts the destination; external traffic routing is the operator's
+responsibility. Failures can require manual recovery.
+
+### `POST /api/v1/deployments/{id}/retire`
+
+Accepts the exact deployment name and current generation, for example
+`{"name":"pilot-web","generation":1}`. It verifies and removes managed
+containers across current and retained placements, preserves named volumes,
+and retains an archived deployment record. The response identifies preserved
+volumes for manual cleanup. Uncertain placements or an interrupted move block
+removal. Retrying with the same generation resumes a retirement in progress;
+an already retired deployment is acknowledged idempotently.
+
 ## Routebell groups
 
 Runwake uses Routebell's private `workload_socket` for group status and wake.

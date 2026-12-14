@@ -13,6 +13,7 @@ It puts live logs, runtime events, and current CPU and memory usage in one inter
 - Reads current metrics from Docker or `metrics.k8s.io`.
 - Shows Docker images, volumes, networks, and their observed container references in **Resources**.
 - Starts, stops, restarts, or deletes Docker containers on connections with **Manage containers** enabled. Compose projects and services support previewed start, stop, and restart of existing containers.
+- Creates and moves managed single-container applications between writable direct Docker or Podman nodes. [Managed deployments](docs/managed-deployments.md)
 - Opens merged logs for a Compose scope from **Project logs** or **Service logs** in topology.
 - Runs as a desktop app, single hosted binary, or container.
 
