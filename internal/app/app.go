@@ -107,6 +107,7 @@ func Start(ctx context.Context, config ServerConfig) (*RunningServer, error) {
 	appServer, err := server.New(server.Config{
 		RoutebellSocket:       os.Getenv("RUNWAKE_ROUTEBELL_SOCKET"),
 		RoutebellConnectionID: os.Getenv("RUNWAKE_ROUTEBELL_CONNECTION_ID"),
+		ManagedRoutesFile:     os.Getenv("RUNWAKE_MANAGED_ROUTES_FILE"),
 		State:                 state,
 		Secrets:               secrets,
 		Factory:               factory,
