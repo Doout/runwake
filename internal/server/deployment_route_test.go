@@ -254,3 +254,64 @@ func TestDeploymentRetirementLeavesForeignClaimAndContainersAlone(t *testing.T) 
 		t.Fatalf("retirement crossed ownership boundary: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestDeploymentRouteMoveAndRetireVolume(t *testing.T) {
+	t.Parallel()
+	f := newDeploymentMoveFixture(t, "/data")
+	peer := attachDeploymentRoutes(t, f.s, &f.d)
+	host := peer.record.Hostname
+	var targetVolume string
+	f.src.onCopy = func(src, dst model.DeploymentPlacement) {
+		if f.src.instance.Running || f.dst.instance.Running || peer.record.Node != "" || peer.record.Hostname != host ||
+			src.Instance.VolumeName != "original-data" || dst.Instance.VolumeName == "" {
+			t.Fatal("volume copy requires two stopped placements under the suspended hostname")
+		}
+		targetVolume = dst.Instance.VolumeName
+	}
+	peer.beforePut = func(b managedRouteBackend) int {
+		switch peer.changes {
+		case 0:
+			if b.Node != "" || !f.src.instance.Running || f.src.stops != 0 {
+				t.Fatal("move must suspend before stopping the source")
+			}
+		case 1:
+			if b.Node != "dst" || b.Port != 18080 || targetVolume == "" || !f.dst.instance.Ready || f.src.instance.Running {
+				t.Fatal("move published before copy and destination readiness")
+			}
+		case 2:
+			if b.Node != "" || !f.dst.instance.Running || f.dst.stops != 0 {
+				t.Fatal("retirement must suspend before stopping the destination")
+			}
+		default:
+			t.Fatalf("unexpected route mutation %+v", b)
+		}
+		return 0
+	}
+	if w := f.request("", f.approval(t)); w.Code != 200 {
+		t.Fatalf("move %d %s", w.Code, w.Body.String())
+	}
+	w := callDeploymentRoute(f.s, http.MethodGet, "", "")
+	var list struct {
+		Deployments []deploymentResponse `json:"deployments"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Deployments) != 1 {
+		t.Fatalf("list %d %s", w.Code, w.Body.String())
+	}
+	d := list.Deployments[0]
+	if d.Status != "running" || d.ConnectionID != "dst" || d.Generation != 2 || d.VolumeName != targetVolume ||
+		d.Route == nil || d.Route.Hostname != host || d.Route.Status != "active" || peer.record.Hostname != host || peer.record.Node != "dst" ||
+		len(d.Retained) != 1 || d.Retained[0].VolumeName != "original-data" || d.Retained[0].ConnectionID != "src" {
+		t.Fatalf("unexpected routed placement %+v", d)
+	}
+	released := false
+	peer.beforeDelete = func() {
+		if f.src.instance.ContainerID != "" || f.dst.instance.ContainerID != "" || peer.record.Node != "" || peer.record.Hostname != host {
+			t.Fatal("released the hostname before both containers were removed")
+		}
+		released = true
+	}
+	w = callDeploymentRoute(f.s, http.MethodPost, "/managed/retire", `{"name":"test","generation":2}`)
+	if w.Code != 200 || !released || peer.record.Hostname != "" || !strings.Contains(w.Body.String(), targetVolume) || !strings.Contains(w.Body.String(), "original-data") {
+		t.Fatalf("retire %d %s", w.Code, w.Body.String())
+	}
+}

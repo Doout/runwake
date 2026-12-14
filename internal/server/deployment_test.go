@@ -20,6 +20,7 @@ type deploymentTestRuntime struct {
 	prepareErr, startErr, copyErr, stopErr error
 	preparing, release                     chan struct{}
 	starts, stops                          int
+	onCopy                                 func(model.DeploymentPlacement, model.DeploymentPlacement)
 }
 
 func (n *deploymentTestRuntime) DeploymentNodeID(context.Context) (string, error) { return n.node, nil }
@@ -56,11 +57,18 @@ func (n *deploymentTestRuntime) StopDeployment(context.Context, string, string, 
 	n.instance.RestartPolicy, n.instance.Running, n.instance.Ready = "no", false, false
 	return nil
 }
+func (n *deploymentTestRuntime) DeploymentVolumeForRetirement(context.Context, string, string) (string, error) {
+	return n.instance.VolumeName, nil
+}
 func (n *deploymentTestRuntime) RemoveDeployment(context.Context, string, string, string) error {
+	n.instance = model.DeploymentInstance{}
 	return nil
 }
 func (n *deploymentTestRuntime) PreflightDeploymentVolume(context.Context) error { return nil }
-func (n *deploymentTestRuntime) CopyDeploymentVolume(context.Context, provider.DeploymentRuntime, string, model.DeploymentPlacement, model.DeploymentPlacement, string) error {
+func (n *deploymentTestRuntime) CopyDeploymentVolume(_ context.Context, _ provider.DeploymentRuntime, _ string, src, dst model.DeploymentPlacement, _ string) error {
+	if n.onCopy != nil {
+		n.onCopy(src, dst)
+	}
 	return n.copyErr
 }
 func (n *deploymentTestRuntime) DeploymentContainerIDs(context.Context, string, []string) ([]string, error) {
