@@ -40,16 +40,16 @@ Restrict access with host and network firewalls.
 ## Publish a stable URL with Routebell
 
 Use Runwake and Routebell builds that support managed routes. Choose a dedicated
-DNS suffix such as `apps.example.test` and point its wildcard DNS record
+lowercase DNS suffix such as `apps.example.test` and point its wildcard DNS record
 (`*.apps.example.test`) at Routebell's HTTPS ingress. Configure Routebell with a
 TLS certificate covering that wildcard, trusted by your clients, and expose the
-HTTPS listener on port 443 to those clients. Use a prefix such as `rw-` and keep
-existing Routebell routes out of the managed namespace.
+HTTPS listener on port 443 to those clients. Use a nonempty lowercase prefix
+such as `rw-` and keep existing Routebell routes out of the managed namespace.
 
-1. Add a `managed_routes` object to Routebell's JSON config. Map each allowed node
-   alias to the node's IPv4 address as seen by Routebell. Choose an inclusive host
-   port range starting at 1024 or higher. This example uses PEM files for the
-   wildcard certificate and key.
+1. Add a `managed_routes` object to Routebell's JSON config. Use lowercase DNS
+   labels for node aliases and map each to the node's reachable RFC 1918 private
+   IPv4 address. Choose an inclusive host port range between `1024` and `65535`.
+   This example uses PEM files for the wildcard certificate and key.
 
    ```json
    {
@@ -62,8 +62,8 @@ existing Routebell routes out of the managed namespace.
        "suffix": "apps.example.test",
        "prefix": "rw-",
        "nodes": {
-         "node-a": "192.0.2.10",
-         "node-b": "192.0.2.11"
+         "node-a": "10.20.30.10",
+         "node-b": "10.20.30.11"
        },
        "port_min": 8080,
        "port_max": 8099
@@ -110,6 +110,8 @@ existing Routebell routes out of the managed namespace.
    configured connections on startup. Restart Runwake after updating the file or
    those connections' endpoints. Preserve the Routebell state directory with
    the Runwake data directory so both services can verify existing claims.
+   Keep each active backend's alias, address and port valid in the Routebell
+   configuration. Routebell verifies those stored backends at startup.
 5. In **Deploy application**, choose a configured node, check **Publish a stable
    URL**, and enter both the host port from the configured range and the
    application's HTTP container port. The form previews the address. For
@@ -119,17 +121,21 @@ existing Routebell routes out of the managed namespace.
 
 Runwake reserves the hostname before starting the application. Move a routed
 app to another configured node where the same host port is free. Routebell
-sends new requests an HTTP `503` maintenance response while in-flight requests
-to the source drain. Runwake then stops the source, verifies the destination is
-ready and asks Routebell to switch the same URL to the new node. The wildcard
-DNS record continues to point to Routebell throughout the move.
+sends new requests an HTTP `503` maintenance response and lets existing requests
+and WebSocket connections finish. If Runwake cannot confirm the route has
+drained, the move stops before shutting down the source. Once Runwake confirms
+drain, it stops the source, verifies the destination is ready and asks Routebell
+to switch the same URL to the new node. Routebell must be able to establish a TCP
+connection to the new backend within two seconds to activate the route. The
+wildcard DNS record continues to point to Routebell throughout the move.
 
 If a deployment shows **Route pending** after a deploy or move, open the
 application, check **Route status** and the operation message, and choose
 **Retry route**. This verifies the recorded placement and retries route
 publication without moving the application or copying data. Check the URL
-after retrying. If Runwake can't verify the controller or the claim, check the
-socket, Routebell state and node mapping before trying again.
+after retrying. If the move stopped before shutting down the source, preview the
+move again after routing is restored. If Runwake can't verify the controller or
+the claim, check the socket, Routebell state and node mapping before trying again.
 
 ## Data and availability
 
@@ -174,4 +180,6 @@ removing anything manually.
 
 For a deployment with a stable URL, Runwake suspends and drains the route before
 removing the containers and releases the hostname when removal is confirmed.
-If retirement pauses, inspect the status and confirm removal again to resume.
+If retirement pauses while connections are still draining, wait for them to
+finish and confirm removal again. For other failures, inspect the status and
+recorded placements before resuming.
