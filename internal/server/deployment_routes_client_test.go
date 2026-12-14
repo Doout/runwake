@@ -20,7 +20,7 @@ import (
 
 func openManagedRoutesTestClient(t *testing.T, handler http.HandlerFunc) (*managedRoutesClient, *store.Store, model.Connection) {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "rwroute-")
+	dir, err := os.MkdirTemp("/tmp", "rwroute-") //nolint:usetesting // Unix-domain socket paths have a low platform length limit.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,9 +50,9 @@ func openManagedRoutesTestClient(t *testing.T, handler http.HandlerFunc) (*manag
 		t.Fatal(err)
 	}
 	if handler != nil {
-		socket, err := net.Listen("unix", config.Socket)
-		if err != nil {
-			t.Fatal(err)
+		socket, listenErr := net.Listen("unix", config.Socket)
+		if listenErr != nil {
+			t.Fatal(listenErr)
 		}
 		httpServer := &http.Server{Handler: handler}
 		go func() { _ = httpServer.Serve(socket) }()
@@ -79,7 +79,7 @@ func TestManagedRoutesClientPinsWritableConnections(t *testing.T) {
 	if want := (managedRouteBackend{Node: "source", Port: 18100}); err != nil || backend != want {
 		t.Fatalf("backend = %+v, %v", backend, err)
 	}
-	if _, err := client.backend(connection, 18099); err == nil {
+	if _, backendErr := client.backend(connection, 18099); backendErr == nil {
 		t.Fatal("accepted out-of-range port")
 	}
 	if got := client.options(state); !reflect.DeepEqual(got.ConnectionIDs, []string{connection.ID}) {
@@ -90,7 +90,7 @@ func TestManagedRoutesClientPinsWritableConnections(t *testing.T) {
 	if err = state.SaveConnection(readOnly); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.backend(readOnly, 18100); err == nil || len(client.options(state).ConnectionIDs) != 0 {
+	if _, backendErr := client.backend(readOnly, 18100); backendErr == nil || len(client.options(state).ConnectionIDs) != 0 {
 		t.Fatal("allowed a read-only connection")
 	}
 	changed := connection
@@ -98,7 +98,7 @@ func TestManagedRoutesClientPinsWritableConnections(t *testing.T) {
 	if err = state.SaveConnection(changed); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.backend(changed, 18100); err == nil || len(client.options(state).ConnectionIDs) != 0 {
+	if _, backendErr := client.backend(changed, 18100); backendErr == nil || len(client.options(state).ConnectionIDs) != 0 {
 		t.Fatal("allowed a changed endpoint")
 	}
 }
@@ -218,7 +218,7 @@ func TestManagedRouteClientPutRereadsUncertainWrites(t *testing.T) {
 					w.WriteHeader(tc.getStatus)
 				default:
 					t.Errorf("unexpected method %q", r.Method)
-					w.WriteHeader(400)
+					w.WriteHeader(http.StatusBadRequest)
 				}
 			})
 			record, err := client.put(context.Background(), client.hostname("gallery"), "app_gallery", "old", managedRouteBackend{})
@@ -230,7 +230,7 @@ func TestManagedRouteClientPutRereadsUncertainWrites(t *testing.T) {
 }
 
 func TestManagedRouteClientRejectsIncompleteResponses(t *testing.T) {
-	client, _, _ := openManagedRoutesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+	client, _, _ := openManagedRoutesTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		// Missing node and port must never be interpreted as settled maintenance.
 		_, _ = fmt.Fprint(w, `{"hostname":"rw-gallery.apps.example.test","owner":"app_gallery","revision":"new"}`)
 	})

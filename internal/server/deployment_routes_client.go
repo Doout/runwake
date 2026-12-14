@@ -23,7 +23,7 @@ import (
 var (
 	errManagedRouteMissing   = errors.New("managed hostname is unclaimed")
 	errManagedRouteConflict  = errors.New("managed hostname ownership or revision changed")
-	errManagedRouteUncertain = errors.New("Routebell did not confirm the managed route state")
+	errManagedRouteUncertain = errors.New("managed route state was not confirmed by Routebell")
 
 	managedDNSLabel      = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	managedRoutePrefix   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,61}$`)
@@ -110,6 +110,7 @@ func newManagedRoutesClient(configPath string, state *store.Store) (*managedRout
 
 func readManagedRoutesConfig(configPath string) (managedRoutesConfig, error) {
 	var config managedRoutesConfig
+	// #nosec G304 -- the configuration path is supplied by the server operator at startup.
 	file, err := os.Open(configPath)
 	if err != nil {
 		return config, err
@@ -227,10 +228,11 @@ func (c *managedRoutesClient) call(ctx context.Context, method, hostname string,
 		}
 		body = bytes.NewReader(raw)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://routebell/v1/routes/"+hostname, body)
+	req, err := http.NewRequestWithContext(ctx, method, "http://routebell", body)
 	if err != nil {
 		return 0, nil, errManagedRouteUncertain
 	}
+	req.URL.Path = "/v1/routes/" + hostname
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
