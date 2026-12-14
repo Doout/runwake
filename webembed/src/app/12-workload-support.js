@@ -92,7 +92,7 @@
   function statusBucket(item) {
     if (dockerDormantState(item)) return "other";
     if (item.platform === "docker" && (item.severity === "error" || item.docker?.state_error || item.docker?.dead || item.docker?.oom_killed)) return "bad";
-    if (item.platform === "docker" && (item.severity === "warning" || /unhealthy/i.test(item.state || ""))) return "warn";
+    if (item.platform === "docker" && (item.severity === "warning" || /unhealthy/i.test(item.state || "") || (dockerRuntimeState(item) === "running" && item.docker?.health === "unhealthy"))) return "warn";
     const value = `${item.severity || ""} ${item.state || ""}`.toLowerCase();
     if (/error|failed|failure|degraded|unhealthy|crash|terminated/.test(value)) return "bad";
     if (/warning|pending|restart|progress|unknown|notready|not ready/.test(value)) return "warn";
@@ -106,6 +106,12 @@
 
   function bindWorkloadControls() {
     bindWorkloadViewport();
+    const filters = document.getElementById("workload-filter-grid");
+    const toggle = document.getElementById("workload-filter-toggle");
+    toggle?.addEventListener("click", () => {
+      filters.hidden = !filters.hidden;
+      toggle.setAttribute("aria-expanded", String(!filters.hidden));
+    });
     const moreOptions = document.getElementById("workload-more-options");
     moreOptions?.addEventListener("keydown", event => {
       if (event.key !== "Escape" || !moreOptions.open) return;

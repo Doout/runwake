@@ -1,10 +1,3 @@
-/*
-THESIS: Runwake is a fixed operator instrument panel; it refuses the equal-weight card dashboard.
-OWN-WORLD: Cool near-black housings, steel dividers, signal blue controls, and sparse semantic lights.
-STORY: Establish runtime access, tune safe defaults, then inspect live evidence without losing place.
-FIRST VIEWPORT: A compact identity bar, fixed command strip, dominant evidence canvas, and narrow position/results rail.
-FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged around held evidence and reversible navigation; seed 8772f127.
-*/
 (() => {
   "use strict";
 
@@ -89,14 +82,13 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
   };
 
   const WORKLOAD_STREAM_RENDER_MS = 100;
-  const WORKLOAD_GROUP_HEIGHT = 44;
-  const WORKLOAD_ROW_HEIGHT = 48;
+  const WORKLOAD_GROUP_HEIGHT = 36;
+  const WORKLOAD_ROW_HEIGHT = 40;
   const WORKLOAD_OVERSCAN = 8;
   const WORKLOAD_SELECTION_LIMIT = 12;
   const WORKLOAD_BULK_ACTION_LIMIT_MESSAGE = `Select ${WORKLOAD_SELECTION_LIMIT} or fewer workloads to use bulk actions.`;
   const WORKLOAD_AUTO_METRICS_LIMIT = 2000;
   const WORKLOAD_OVERVIEW_THRESHOLD = 500;
-  const WORKLOAD_FILTER_DESKTOP_MEDIA = window.matchMedia("(min-width: 651px)");
   const INVESTIGATION_ACTIONS = new Set([
     "new-investigation",
     "confirm-new-investigation",
@@ -241,33 +233,59 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     return /^v?\d+\.\d+\.\d+(?:[-+][0-9a-z.+-]+)?$/i.test(version) ? `v${version.replace(/^v/i, "")}` : version;
   }
 
+  function shellIcon(name) {
+    const paths = {
+      brand: "M2 10Q6 3 12 7T22 4 M2 15Q6 8 12 12T22 9 M2 20Q6 13 12 17T22 14",
+      workloads: "M3 7l9-5 9 5v10l-9 5-9-5Z M3 7l9 5 9-5M12 12v10M8 5l9 5",
+      resources: "M2 7l10-5 10 5-10 5Z M2 12l10 5 10-5M2 17l10 5 10-5",
+      investigations: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6M7 10h2l1-2 2 4 1-2h1",
+      connections: "M3 4h18v6H3z M3 14h18v6H3zM6 7h1M6 17h1",
+      settings: "M3 6h9m4 0h5M3 18h4m4 0h10M12 4h4v4h-4zM7 16h4v4H7z",
+      commands: "M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V9",
+      signout: "M11 4H4v16h7M10 12h11m-5-5 5 5-5 5",
+      more: "M5 12h.1M12 12h.1M19 12h.1",
+    };
+    return `<svg class="${name === "brand" ? "brand-mark" : "nav-icon"}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name === "brand" ? 2.6 : name === "more" ? 3.5 : 1.7}" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
+  }
+
   function shell(content, active = "workloads") {
     const rawVersion = state.meta?.version || "";
     const version = html(displayVersion(rawVersion));
+    const session = activeInvestigation();
+    const investigation = session ? `${html(session.name)} · ${session.evidence.length} pinned` : "";
+    const investigations = investigationsAvailable() ? navButton("investigations", "Investigations", active, investigation) : "";
+    const utilities = `
+      <button type="button" class="nav-button sidebar-command" data-action="open-command-palette" aria-label="Commands">${shellIcon("commands")}<span class="nav-label">Commands <kbd>⌘K</kbd></span></button>
+      ${navButton("settings", "Settings", active)}
+      <button type="button" class="nav-button" data-action="sign-out" aria-label="Sign out">${shellIcon("signout")}<span class="nav-label">Sign out</span></button>`;
     app.className = "shell";
     app.innerHTML = `
       <aside class="sidebar">
-        <div class="brand"><img class="brand-mark" src="/icon.svg" alt=""><span>Runwake</span></div>
+        <div class="brand" tabindex="0" aria-label="Runwake ${html(rawVersion)}" role="img">${shellIcon("brand")}<span class="nav-label">Runwake <span class="sidebar-version" title="${html(rawVersion)}">${version}</span></span></div>
         <nav class="nav" aria-label="Primary">
-          ${navButton("workloads", "▦", "Workloads", active)}
-          ${navButton("resources", "⬡", "Resources", active)}
-          ${investigationsAvailable() ? navButton("investigations", "◎", "Investigations", active) : ""}
-          ${navButton("connections", "↔", "Connections", active)}
-          ${navButton("settings", "⚙", "Settings", active)}
-          <button type="button" class="nav-button" data-action="sign-out" aria-label="Sign out"><span class="nav-icon" aria-hidden="true">↪</span><span class="nav-label">Sign out</span></button>
+          ${navButton("workloads", "Workloads", active)}
+          ${navButton("resources", "Resources", active)}
+          ${investigations}
+          ${navButton("connections", "Connections", active)}
+          <button type="button" class="nav-button nav-more ${active === "settings" || active === "investigations" ? "active" : ""}" popovertarget="nav-utilities">${shellIcon("more")}<span class="nav-label">More</span></button>
         </nav>
-        <div class="sidebar-foot">
-          ${activeInvestigation() ? `<button type="button" class="sidebar-session" data-nav="/investigations"><span aria-hidden="true"></span><strong>${html(activeInvestigation().name)}</strong><small>${activeInvestigation().evidence.length} pinned</small></button>` : ""}
-          <button type="button" class="sidebar-command" data-action="open-command-palette"><span>Commands</span><kbd>⌘K</kbd></button>
-          <span class="sidebar-version" title="${html(rawVersion)}" aria-label="${html(rawVersion)}">${version}</span>
+        <div class="sidebar-foot">${utilities}</div>
+        <div id="nav-utilities" popover>
+          ${investigations}
+          ${utilities}
+          <span class="sidebar-version" title="${html(rawVersion)}">Runwake ${version}</span>
         </div>
       </aside>
       <main class="main">${content}</main>`;
+    const mobileMenu = document.getElementById("nav-utilities");
+    mobileMenu.addEventListener("click", event => {
+      if (event.target.closest("button")) mobileMenu.hidePopover();
+    });
   }
 
-  function navButton(name, symbol, label, active) {
+  function navButton(name, label, active, detail = "") {
     return `<button type="button" class="nav-button ${name === active ? "active" : ""}" data-nav="/${name}" aria-label="${label}" ${name === active ? 'aria-current="page"' : ""}>
-      <span class="nav-icon" aria-hidden="true">${symbol}</span><span class="nav-label">${label}</span>
+      ${shellIcon(name)}<span class="nav-label">${label}${detail ? `<small>${detail}</small>` : ""}</span>
     </button>`;
   }
 
@@ -441,7 +459,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
       if (background) return;
       state.authReady = false;
       app.className = "login-screen";
-      app.innerHTML = `<div class="login-card"><h1>Unable to connect</h1><p>Could not check authentication status. Check the server connection and try again.</p><button type="button" class="btn primary" id="auth-retry">Try again</button></div>`;
+      app.innerHTML = `<div class="login-card"><div class="brand">${shellIcon("brand")}<span>Runwake</span></div><h1>Unable to connect</h1><p>Could not check authentication status. Check the server connection and try again.</p><button type="button" class="btn primary" id="auth-retry">Try again</button></div>`;
       document.getElementById("auth-retry").addEventListener("click", () => void refreshAuth());
     }
   }
@@ -471,7 +489,7 @@ FORM: Fixed instrumentation rack, fifth grounded Operate structure, staged aroun
     const setup = Boolean(status.setup_required);
     app.className = "login-screen";
     app.innerHTML = `<form class="login-card" id="login-form">
-      <div class="brand"><img class="brand-mark" src="/icon.svg" alt=""><span>Runwake</span></div>
+      <div class="brand">${shellIcon("brand")}<span>Runwake</span></div>
       <h1>${setup ? "Create administrator" : "Sign in"}</h1>
       <p>${setup ? "Choose a new username and password for this Runwake server. Use them to sign in later." : "Sign in to your Runwake server."}</p>
       <div class="login-fields">

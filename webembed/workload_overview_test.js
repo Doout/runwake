@@ -36,7 +36,9 @@ async function run() {
   assert.match(overview.innerHTML, /1 of 2/);
   assert.match(overview.innerHTML, /No resource sample/);
   assert.doesNotMatch(overview.innerHTML, /0001-|private-value|Compose project|Image comparison|kubernetes\.example/);
-  assert.doesNotMatch(context.workloadRow(workload), /kubernetes\.example/);
+  const clusterRow = context.workloadRow(workload);
+  assert.doesNotMatch(clusterRow, /kubernetes\.example|workload-tree|workload-routes/);
+  assert.match(clusterRow, /colspan="3" headers="inventory-location inventory-state"[^>]*>.*Deployment.*dev.*1\/2 ready/);
 
   const stopped = { connection_id: "docker", platform: "docker", kind: "Container", name: "job", docker: { exit_code: 0, finished_at: "2026-10-19T12:00:00Z", mounts: [{ source: "/src", destination: "/data", read_only: true }] } };
   state.metrics.set(context.metricKey(stopped), { cpu_percent: 0, memory_bytes: 1048576 });
@@ -80,6 +82,10 @@ async function run() {
       source: "local_tag", reference: "registry/queue:stable", running_id: "sha256:running", available_id: "sha256:available",
     } },
   };
+  const unhealthy = { ...running, docker: { state: "running", health: "unhealthy" } };
+  assert.match(context.workloadRow(unhealthy), /workload-state-label warn"[^>]*>Unhealthy</);
+  assert.match(context.workloadRow({ ...running, state: "running · unhealthy" }), />Unhealthy</);
+  assert.match(context.workloadRow({ ...running, severity: "warning" }), />Running</);
   const row = context.workloadRow(running);
   assert.match(row, /class="workload-image-update"[^>]*>Local tag differs<\/span>/);
   assert.match(row, /class="workload-scope">Production/);
@@ -100,7 +106,7 @@ async function run() {
   assert.match(routedRow, /class="workload-select-control".*data-select-workload=/);
   assert.match(routedRow, /class="workload-logs-link"/);
   assert.match(routedRow, /Local tag differs/);
-  assert.match(routedRow, /<td class="workload-identity[^>]*">[^]*?<\/td>\s*<td class="workload-location"[^>]*>[^]*?<\/td>\s*<td class="workload-routes">[^]*?<\/td>\s*<td class="workload-updates">/);
+  assert.match(routedRow, /<td class="workload-identity[^>]*">[^]*?<\/td>\s*<td class="workload-state">[^]*?<\/td>\s*<td class="workload-location"[^>]*>[^]*?<\/td>\s*<td class="workload-routes">[^]*?<\/td>\s*<td class="workload-updates">/);
   assert.equal((routedRow.match(/<td\b/g) || []).length, 9);
   assert.doesNotMatch(routedRow, /queue-api\.example/);
   const routesOverview = context.workloadOverview(routed, routed);
@@ -114,7 +120,9 @@ async function run() {
   const checkedContainer = { ...running, uid: "b".repeat(64), images: ["ghcr.io/app/queue:stable"] };
   state.connections.push({ id: "docker", kind: "docker", mode: "direct" });
   assert.match(context.workloadRow(checkedContainer), /ghcr.io\/app\/queue:stable/);
-  assert.match(context.workloadRow(checkedContainer), />Not checked</);
+  assert.match(context.workloadRow(checkedContainer), /Not checked · At discovery/);
+  const registryOnly = { ...checkedContainer, docker: { state: "running" } };
+  assert.match(context.workloadRow(registryOnly), /class="workload-image-status"[^>]*>Not checked</);
   assert.match(context.workloadOverview(checkedContainer, checkedContainer), />Not checked</);
   const { key } = context.workloadImageCheckIdentity(checkedContainer);
   const registryResult = {
@@ -132,9 +140,11 @@ async function run() {
   assert.match(checkedOverview, /On this Docker host|on this Docker host/);
   registryResult.status = "current";
   registryResult.newer_tag = "v3";
-  assert.match(context.workloadRow(checkedContainer), />Tag current</);
-  assert.match(context.workloadRow(checkedContainer), /stable → v3</);
+  assert.match(context.workloadRow(checkedContainer), /stable → v3 · Tag current/);
+  assert.match(context.workloadRow(checkedContainer), />↑ v3</);
   assert.match(context.workloadOverview(checkedContainer, checkedContainer), /Newer published tag<\/dt><dd><span>v3</);
+  delete registryResult.newer_tag;
+  assert.match(context.workloadRow(registryOnly), />Current</);
   registryResult.status = "unknown";
   registryResult.detail = "Registry check unavailable for this tag.";
   assert.doesNotMatch(context.workloadRow(checkedContainer), />New build<\/span>/);

@@ -190,7 +190,7 @@ context.api = async (url, options) => {
   assert.equal(context.workloadDisplayName(placement, ""), "store");
   const actions = context.workloadActionCell(placement, {name:"runwake-test", kind:"Container", connection_id:"east"});
   assert.match(actions, /view=deployments.*app=app-1/);
-  assert.match(actions, /Logs/);
+  assert.match(actions, /href="#\/activity\?[^"]*name=runwake-test[^"]*" aria-label="Open logs for runwake-test"/);
   assert.doesNotMatch(actions, /Runtime actions/);
   console.log("deployment workflow passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -63,8 +63,16 @@ async function run() {
   const options = context.dockerImageUpdateOptions(item);
   assert.deepEqual(Array.from(options, option => option.targetReference), ["ghcr.io/team/app:v1", "ghcr.io/team/app:v2"]);
   assert.match(context.dockerImageUpdateButton(item, finding), /aria-label="Update operator&lt;app&gt;"/);
+  const automation = vm.runInContext("workloadAutoUpdates", context);
+  automation.set(connection.id, { status: { available: true, schedule_enabled: true, enrolled: { [item.uid]: {} } } });
+  const cell = context.workloadUpdateContent(item, "v1");
+  assert.match(cell, /Auto-update on.*>Auto<.*data-action="update-docker-container".*>Update</);
+  assert.match(cell, /title="v1 → v2 · New build"/);
+  assert.doesNotMatch(cell, /class="workload-image-update"/, "manual action replaces the redundant visible finding");
+  automation.clear();
   connection.access_mode = "read_only";
   assert.equal(context.dockerImageUpdateButton(item, finding), "");
+  assert.match(context.workloadUpdateContent(item, "v1"), />↑ v2</);
   connection.access_mode = "manage";
   assert.equal(context.dockerImageUpdateOptions({ ...item, docker: { ...item.docker, state: "paused" } }).length, 0);
   assert.equal(context.dockerImageUpdateOptions({ ...item, labels: { "com.docker.swarm.service.id": "swarm" } }, finding).length, 0);

@@ -113,15 +113,32 @@
     return params?.get("view") === "automation" ? "automation" : "inventory";
   }
 
-  function workloadAreaNavigation(area) {
+  function workloadIcon(name) {
+    const paths = {
+      save: "M6 3h12v18l-6-4-6 4Z",
+      refresh: "M20 10a8 8 0 1 0-1 7M20 4v6h-6",
+      add: "M5 12h14M12 5v14",
+      more: "M5 12h.1M12 12h.1M19 12h.1",
+      filter: "M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m6 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+      logs: "M4 5h16v14H4zM8 9l3 3-3 3m5 0h3",
+      layers: "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
+      node: "M3 4h18v16H3ZM3 12h18M7 8h1m-1 8h1",
+      cluster: "M12 2l9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v10",
+      topology: "M9 2h6v5H9ZM2 16h6v5H2Zm14 0h6v5h-6ZM12 7v5M5 16v-4h14v4",
+      deployment: "M4 12h16M14 6l6 6-6 6",
+    };
+    return `<svg class="workload-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name === "more" ? 4 : 1.7}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
+  }
+
+  function workloadAreaNavigation(area, actions = "") {
     const links = [
-      ["inventory", "Inventory", "/workloads"],
+      ["inventory", "Workloads", "/workloads"],
       ["deployments", "Deployments", "/workloads?view=deployments"],
       ["history", "Update history", "/workloads?update_history=1"],
       ["automation", "Automation", "/workloads?view=automation"],
     ];
-    return `<nav class="workload-area-nav" aria-label="Workloads views">${links.map(([key, title, path]) =>
-      `<a href="#${path}" ${area === key ? 'aria-current="page"' : ""}>${title}</a>`).join("")}</nav>`;
+    return `<header class="workload-area-header"><h1 class="sr-only">${links.find(([key]) => area === key)[1]}</h1><nav class="workload-area-nav" aria-label="Workloads views">${links.map(([key, title, path]) =>
+      `<a href="#${path}" ${area === key ? 'aria-current="page"' : ""}>${title}</a>`).join("")}</nav>${actions}</header>`;
   }
 
   function drawWorkloads() {
@@ -129,7 +146,6 @@
     if (area === "deployments") return drawDeployments();
     if (area !== "inventory") {
       shell(`<section class="page workload-management-page">
-        <header class="page-header workloads-header"><h1 class="page-title">Workloads</h1></header>
         ${workloadAreaNavigation(area)}
         ${area === "history" ? workloadUpdateHistoryView() : workloadAutomationView()}
       </section>`, "workloads");
@@ -146,15 +162,6 @@
     if (state.workloadReturnScope !== JSON.stringify([filters, state.workloadBrowseMode, state.watchtowerConnectionID])) state.workloadWindowScrollTop = 0;
     const body = `
       <section class="page workloads-page" aria-busy="${state.workloadRefreshing}">
-        <header class="page-header workloads-header">
-          <div><h1 class="page-title">Workloads</h1></div>
-          <div class="header-actions workload-header-actions">
-            ${state.connections.length ? `<button type="button" class="btn ghost workload-header-action" data-action="save-workload-view" aria-label="Save workload view" title="Save workload view"><span class="workload-action-symbol" aria-hidden="true">☆</span><span class="workload-action-label">Save view</span></button>` : ""}
-            <button type="button" id="refresh-workloads" class="btn workload-header-action" data-action="refresh-workloads" aria-label="${html(workloadRefreshTitle())}" title="${html(workloadRefreshTitle())}" ${state.workloadRefreshing ? "disabled" : ""}><span class="workload-action-symbol workload-refresh-symbol" aria-hidden="true">↻</span><span class="workload-action-label">${html(workloadRefreshLabel())}</span></button>
-            ${state.connections.length ? `<details id="workload-more-options" class="workload-more-options" hidden><summary class="btn workload-header-action" aria-label="More options" title="More options"><span aria-hidden="true">⋯</span></summary><div class="workload-more-options-menu"><button type="button" id="check-workload-images" data-action="check-workload-images" aria-describedby="workload-image-check-reason">Check images</button><span id="workload-image-check-reason"></span></div></details>` : ""}
-            <button type="button" class="btn ${state.connections.length ? "" : "primary"} workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection"><span class="workload-action-symbol" aria-hidden="true">＋</span><span class="workload-action-label">Add connection</span></button>
-          </div>
-        </header>
         ${workloadAreaNavigation(area)}
         <div id="watchtower-panel">${watchtowerPanel()}</div>
         <div id="workload-errors">${workloadErrorNotice()}</div>
@@ -162,18 +169,22 @@
         ${state.connections.length ? `
           <div id="workload-inventory-status">${workloadInventoryStatus()}</div>
           ${savedWorkloadViews()}
-          <div class="toolbar">
-            <div class="search-wrap"><label class="sr-only" for="workload-search">Search workloads</label><input id="workload-search" class="field" type="search" placeholder="Search workloads…" value="${html(filters.search)}"></div>
+          <div class="workload-toolbar">
+            <div class="search-wrap"><label class="sr-only" for="workload-search">Search workloads</label><input id="workload-search" class="field" type="search" placeholder="Search workloads" value="${html(filters.search)}"></div>
+            <button class="btn workload-filter-toggle" type="button" id="workload-filter-toggle" aria-controls="workload-filter-grid" aria-expanded="false">${workloadIcon("filter")}Filters<span id="workload-filter-count" class="workload-filter-count" ${workloadActiveFilterCount() ? "" : "hidden"}>${html(workloadActiveFilterCount())}</span></button>
             <button type="button" id="workload-image-update-filter" class="btn workload-update-filter" data-action="toggle-workload-image-updates" aria-pressed="false" hidden>Updates available</button>
-            <details class="workload-filter-disclosure" ${WORKLOAD_FILTER_DESKTOP_MEDIA.matches ? "open" : ""}>
-              <summary><span>Filters</span><span class="workload-filter-summary"><span id="workload-filter-count" class="workload-filter-count" ${workloadActiveFilterCount() ? "" : "hidden"}>${html(workloadActiveFilterCount())}</span><span id="workload-filter-copy">${html(workloadFilterSummary())}</span><span class="workload-filter-chevron" aria-hidden="true"></span></span></summary>
-              <div class="workload-filter-grid">
-                ${renderWorkloadFilterMenu("connection-filter", "connection", "Connection", [{ value: "", label: "All connections" }, ...state.connections.map(connection => ({ value: connection.id, label: connection.name }))], filters.connection, true)}
-                ${renderWorkloadFilterMenu("namespace-filter", "namespace", "Namespace", [{ value: "", label: "All namespaces" }, ...namespaces.map(namespace => ({ value: namespace, label: namespace }))], filters.namespace, true)}
-                ${renderWorkloadFilterMenu("status-filter", "status", "State", [{ value: "", label: "Any state" }, { value: "good", label: "Ready" }, { value: "warn", label: "Needs attention" }, { value: "bad", label: "Failed" }, { value: "other", label: "Other" }], filters.status)}
-                <button id="workload-filter-clear" type="button" class="workload-filter-reset" data-action="clear-filters" ${workloadActiveFilterCount() ? "" : "hidden"}>Clear filters</button>
-              </div>
-            </details>
+            <div class="workload-header-actions">
+              <button type="button" class="btn workload-header-action" data-action="save-workload-view" aria-label="Save workload view" title="Save workload view">${workloadIcon("save")}</button>
+              <button type="button" id="refresh-workloads" class="btn workload-header-action" data-action="refresh-workloads" aria-label="${html(workloadRefreshTitle())}" title="${html(workloadRefreshTitle())}" ${state.workloadRefreshing ? "disabled" : ""}>${workloadIcon("refresh")}</button>
+              <details id="workload-more-options" class="workload-more-options" hidden><summary class="btn workload-header-action" aria-label="More options" title="More options">${workloadIcon("more")}</summary><div class="workload-more-options-menu"><button type="button" id="check-workload-images" data-action="check-workload-images" aria-describedby="workload-image-check-reason">Check images</button><span id="workload-image-check-reason"></span></div></details>
+              <button type="button" class="btn workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection">${workloadIcon("add")}</button>
+            </div>
+          </div>
+          <div class="workload-filter-grid" id="workload-filter-grid" hidden>
+            ${renderWorkloadFilterMenu("connection-filter", "connection", "Connection", [{ value: "", label: "All connections" }, ...state.connections.map(connection => ({ value: connection.id, label: connection.name }))], filters.connection, true)}
+            ${renderWorkloadFilterMenu("namespace-filter", "namespace", "Namespace", [{ value: "", label: "All namespaces" }, ...namespaces.map(namespace => ({ value: namespace, label: namespace }))], filters.namespace, true)}
+            ${renderWorkloadFilterMenu("status-filter", "status", "State", [{ value: "", label: "Any state" }, { value: "good", label: "Ready" }, { value: "warn", label: "Needs attention" }, { value: "bad", label: "Failed" }, { value: "other", label: "Other" }], filters.status)}
+            <button id="workload-filter-clear" type="button" class="workload-filter-reset" data-action="clear-filters" ${workloadActiveFilterCount() ? "" : "hidden"}>Clear filters</button>
           </div>
           <div id="workload-image-check" class="workload-image-check">
             <span id="workload-image-check-status" role="status" aria-live="polite"></span>
@@ -199,6 +210,8 @@
     const selectedItems = selectedWorkloadItems();
     const selected = selectedItems.length;
     if (!selected) return "";
+    const { count, hidden } = workloadSelectionLabels(selectedItems);
+    const summary = `${count}${hidden}`;
     const everySelectionIsManageable = selected === state.selectedWorkloads.size
       && selectedItems.every(item => !managedDeploymentID(item) && item.platform === "docker" && item.uid && canManageDockerConnection(item.connection_id));
     const includesDocker = selectedItems.some(item => item.platform === "docker");
@@ -208,7 +221,20 @@
     const runtimeActions = everySelectionIsManageable
       ? `<button type="button" class="workload-selection-action" data-action="restart-selected-containers" ${disabled}>Restart ${containerLabel}…</button>`
       : includesDocker ? `<span class="workload-selection-note">${selectedItems.some(managedDeploymentID) ? "Manage deployed applications in Deployments." : "Runtime actions require managed Docker containers only."}</span>` : "";
-    return `<div class="log-menu-field workload-selection-bar"><button type="button" class="log-menu-trigger table-text-action workload-selection-trigger" data-action="toggle-log-menu" aria-haspopup="dialog" aria-controls="workload-selection-menu" aria-expanded="false" aria-label="${selected.toLocaleString()} ${selected === 1 ? "workload" : "workloads"} selected"><span>${selected.toLocaleString()} selected</span><span class="log-menu-chevron" aria-hidden="true"></span></button><div id="workload-selection-menu" class="log-menu workload-selection-menu" role="dialog" aria-label="Selected workload actions" hidden><div class="workload-selection-heading">${selected.toLocaleString()} ${selected === 1 ? "workload" : "workloads"} selected</div><div class="workload-selection-actions"><button type="button" class="workload-selection-action" data-action="open-selected-logs" ${disabled}>${selected === 1 ? "View logs" : "Open merged logs"}</button>${workloadAutoUpdateSelectionAction(selectedItems, disabled)}${runtimeActions}${overLimit ? `<span class="workload-selection-note">${html(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE)}</span>` : ""}<button type="button" class="workload-selection-action" data-action="clear-workload-selection">Clear selection</button>${everySelectionIsManageable ? `<div class="workload-selection-divider"></div><button type="button" class="workload-selection-action danger" data-action="delete-selected-containers" ${disabled}>Delete ${containerLabel}…</button>` : ""}</div></div></div>`;
+    return `<div class="log-menu-field workload-selection-bar"><button type="button" class="log-menu-trigger table-text-action workload-selection-trigger" data-action="toggle-log-menu" aria-haspopup="dialog" aria-controls="workload-selection-menu" aria-expanded="false" aria-label="${summary}" title="${summary}"><span>${selected.toLocaleString()} selected${hidden}</span><span class="log-menu-chevron" aria-hidden="true"></span></button><div id="workload-selection-menu" class="log-menu workload-selection-menu" role="dialog" aria-label="Selected workload actions" hidden><div class="workload-selection-heading">${summary}</div><div class="workload-selection-actions"><button type="button" class="workload-selection-action" data-action="open-selected-logs" ${disabled}>${selected === 1 ? "View logs" : "Open merged logs"}</button>${workloadAutoUpdateSelectionAction(selectedItems, disabled)}${runtimeActions}${overLimit ? `<span class="workload-selection-note">${html(WORKLOAD_BULK_ACTION_LIMIT_MESSAGE)}</span>` : ""}<button type="button" class="workload-selection-action" data-action="clear-workload-selection">Clear selection</button>${everySelectionIsManageable ? `<div class="workload-selection-divider"></div><button type="button" class="workload-selection-action danger" data-action="delete-selected-containers" ${disabled}>Delete ${containerLabel}…</button>` : ""}</div></div></div>`;
+  }
+
+  function workloadSelectionLabels(selectedItems) {
+    const hiddenKeys = new Set(selectedItems.map(metricKey));
+    for (const item of state.workloadViewItems) {
+      if (!hiddenKeys.size) break;
+      hiddenKeys.delete(metricKey(item));
+    }
+    const count = selectedItems.length;
+    return {
+      count: `${count.toLocaleString()} workload${count === 1 ? "" : "s"} selected`,
+      hidden: hiddenKeys.size ? ` · ${hiddenKeys.size.toLocaleString()} hidden` : "",
+    };
   }
 
   function selectedWorkloadItems() {
@@ -275,8 +301,8 @@
     }
     const announcement = document.getElementById("workload-selection-announcement");
     if (announce && announcement) {
-      const count = selectedWorkloadItems().length;
-      announcement.textContent = `${count} workload${count === 1 ? "" : "s"} selected`;
+      const { count, hidden } = workloadSelectionLabels(selectedWorkloadItems());
+      announcement.textContent = `${count}${hidden}`;
     }
     document.querySelectorAll("[data-select-workload]").forEach(input => {
       input.checked = state.selectedWorkloads.has(input.dataset.selectWorkload);
@@ -615,7 +641,6 @@
     const refresh = document.getElementById("refresh-workloads");
     if (refresh) {
       refresh.disabled = state.workloadRefreshing;
-      refresh.querySelector(".workload-action-label")?.replaceChildren(document.createTextNode(workloadRefreshLabel()));
       refresh.title = workloadRefreshTitle();
       refresh.setAttribute("aria-label", workloadRefreshTitle());
     }
@@ -628,27 +653,15 @@
       + Number(Boolean(state.filters.status));
   }
 
-  function workloadFilterSummary() {
-    const count = workloadActiveFilterCount();
-    return count ? `${count} active` : "Refine results";
-  }
-
   function updateWorkloadFilterSummary() {
     const count = workloadActiveFilterCount();
     const badge = document.getElementById("workload-filter-count");
-    const copy = document.getElementById("workload-filter-copy");
     const clear = document.getElementById("workload-filter-clear");
     if (badge) {
       badge.textContent = String(count);
       badge.hidden = !count;
     }
-    if (copy) copy.textContent = workloadFilterSummary();
     if (clear) clear.hidden = !count;
-  }
-
-  function workloadRefreshLabel() {
-    if (state.workloadRefreshing) return filterValues(state.workloadRefreshScope).length ? "Refreshing selected…" : "Discovering…";
-    return filterValues(state.filters.connection).length ? "Refresh selected" : "Refresh";
   }
 
   function workloadRefreshTitle() {
@@ -850,13 +863,9 @@
     if (workloadDisplayMode(items) === "overview") return workloadOverviewContent(items);
     const initialEnd = Math.min(state.workloadRows.length, 24);
     return `<div class="workload-results">
-      <div class="workload-results-bar">
-        <span class="workload-result-summary"><strong id="workload-result-total">${html(workloadResultTotal(items.length))}</strong><span id="workload-result-state">${workloadResultState()}</span></span>
-        <span class="workload-results-meta"><span id="workload-selection-bar">${workloadSelectionBar()}</span><span id="workload-result-actions">${workloadResultActions()}</span><span id="workload-result-range">${html(workloadResultRange(0, workloadItemOffset(initialEnd), state.workloadViewItems.length))}</span></span>
-      </div>
       <div id="workload-table-scroll" class="table-wrap workload-table-scroll" tabindex="0" role="region" aria-label="Workload results">
         <table class="data-table workload-table" aria-rowcount="${workloadTableRowCount()}">
-          <thead><tr aria-rowindex="1"><th class="workload-select-heading"><span class="sr-only">Select</span></th><th>Workload</th><th aria-label="Location or image">Scope</th><th>Routes</th><th>Updates</th><th>State</th><th>CPU</th><th>Memory</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <thead><tr aria-rowindex="1"><th class="workload-select-heading"><span class="sr-only">Select</span></th><th>Workload</th><th id="inventory-state">State</th><th id="inventory-location">Image / scope</th><th>Route</th><th>Update</th><th>CPU</th><th>Memory</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody id="workload-main-rows">${workloadWindowRows(0, initialEnd, 0, state.workloadMainRowCount)}</tbody>
           <tbody id="workload-exited-header" class="workload-exited-header" ${state.workloadExitedItems.length ? "" : "hidden"}>
             <tr aria-rowindex="${state.workloadMainRowCount + 2}"><td colspan="9">
@@ -870,6 +879,10 @@
           </tbody>
           <tbody id="workload-exited-rows" ${state.workloadExitedOpen && state.workloadExitedItems.length ? "" : "hidden"}>${workloadWindowRows(0, initialEnd, state.workloadMainRowCount, state.workloadRows.length)}</tbody>
         </table>
+      </div>
+      <div class="workload-results-bar">
+        <span class="workload-result-summary"><strong id="workload-result-total">${html(workloadResultTotal(items.length))}</strong><span id="workload-result-state">${workloadResultState()}</span></span>
+        <span class="workload-results-meta"><span id="workload-selection-bar">${workloadSelectionBar()}</span><span id="workload-result-actions">${workloadResultActions()}</span><span id="workload-result-range">${html(workloadResultRange(0, workloadItemOffset(initialEnd), state.workloadViewItems.length))}</span></span>
       </div>
     </div>`;
   }
@@ -999,12 +1012,12 @@
     return item.platform === "docker" && item.labels?.["io.runwake.placement"] ? item.labels["io.runwake.deployment"] || "" : "";
   }
 
-  function workloadActionCell(item, request, registry) {
-    const logs = `<a class="workload-logs-link" href="#/activity?${html(activityQuery(request))}" aria-label="Open logs for ${html(item.name)}">Logs</a>`;
+  function workloadActionCell(item, request) {
+    const logs = `<a class="workload-logs-link" href="#/activity?${html(activityQuery(request))}" aria-label="Open logs for ${html(item.name)}" title="Open logs for ${html(item.name)}">${workloadIcon("logs")}</a>`;
     const deploymentID = managedDeploymentID(item);
     if (deploymentID) {
       const query = new URLSearchParams({view:"deployments", app:deploymentID});
-      return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}<a class="workload-logs-link" href="#/workloads?${html(query.toString())}">Deployments</a></div></td>`;
+      return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}<a class="workload-logs-link" href="#/workloads?${html(query.toString())}" title="Open deployment" aria-label="Open deployment for ${html(item.name)}">${workloadIcon("deployment")}</a></div></td>`;
     }
     const manageable = item.platform === "docker" && canManageDockerConnection(item.connection_id) && item.uid;
     const autoUpdateAction = workloadAutoUpdateRowAction(item);
@@ -1013,9 +1026,9 @@
     }
     const menuID = `workload-actions-${item.connection_id}-${item.uid}`;
     const lifecycleAction = dockerContainerLifecycleAction(item);
-    return `<td class="workload-action-cell"><div class="workload-row-actions">${dockerImageUpdateButton(item, registry)}${logs}
+    return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}
       <div class="connection-action-menu workload-action-menu">
-        <button type="button" class="connection-menu-trigger" data-action="toggle-connection-menu" aria-label="Runtime actions for ${html(item.name)}" aria-haspopup="menu" aria-controls="${html(menuID)}" aria-expanded="false">
+        <button type="button" class="connection-menu-trigger" data-action="toggle-connection-menu" title="Runtime actions" aria-label="Runtime actions for ${html(item.name)}" aria-haspopup="menu" aria-controls="${html(menuID)}" aria-expanded="false">
           <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.4"></circle><circle cx="10" cy="10" r="1.4"></circle><circle cx="16" cy="10" r="1.4"></circle></svg>
         </button>
         <div id="${html(menuID)}" class="connection-menu" role="menu" aria-label="${html(item.name)} runtime actions" hidden>
@@ -1046,7 +1059,7 @@
   }
 
   function workloadNameMarkup(name) {
-    // Preserve the distinguishing suffix when a long identifier exceeds both lines.
+    // Preserve the distinguishing suffix when a long identifier exceeds the column.
     if (name.length <= 44) return html(name);
     const tail = name.slice(-21);
     const boundary = tail.search(/[-_.]/);
@@ -1077,6 +1090,30 @@
     return `<div class="workload-row-routes">${workloadRouteLink(routes[0].url, true)}${more}</div>`;
   }
 
+  function workloadUpdateContent(item, tag) {
+    const registry = workloadRegistryImageResult(item);
+    const status = workloadRegistryStatus(item, registry);
+    const release = registry?.newer_tag;
+    const local = workloadImageUpdate(item);
+    const auto = workloadAutoUpdateMarker(item);
+    const update = dockerImageUpdateButton(item, registry);
+    const detail = [
+      release ? `${tag} → ${release}` : "",
+      status, registry?.detail,
+      local ? "At discovery, this tag pointed to a different image on this Docker host" : "",
+    ].filter(Boolean).join(" · ");
+    // Show one finding alongside enrollment. The manual action opens the full comparison.
+    const summary = release ? `↑ ${release}`
+      : registry?.status === "update_available" ? "New build"
+      : local ? (auto ? "Local change" : "Local tag differs")
+      : registry?.status === "current" ? "Current"
+      : registry ? "Unavailable" : status;
+    const changed = release || local || registry?.status === "update_available";
+    const finding = update || (summary ? `<span class="${changed ? "workload-image-update" : "workload-image-status"}" aria-hidden="true">${html(summary)}</span>` : "");
+    if (!auto && !finding) return "—";
+    return `<div class="workload-update-content" title="${html(detail)}">${auto}${auto && finding ? '<span aria-hidden="true">·</span>' : ""}${finding}<span class="sr-only">${html(detail)}</span></div>`;
+  }
+
   function workloadRow(item, rowIndex = -1) {
     const docker = item.platform === "docker";
     const project = docker ? composeProjectName(item) : "";
@@ -1096,24 +1133,11 @@
       scope.push(html(item.kind || "Kubernetes"), html(item.namespace || "Cluster wide"));
     }
     if (item.connection) scope.push(html(item.connection));
-    const imageUpdate = workloadImageUpdate(item);
-    const registry = workloadRegistryImageResult(item);
-    const status = workloadRegistryStatus(item, registry);
     const image = workloadImageReference(item);
     const reference = (managedDeploymentID(item) && item.labels["io.runwake.deployment.image"]) || image.reference;
-    const tag = image.tag;
-    const release = registry?.newer_tag;
     const imageReference = grouped && reference ? `<div class="workload-image-reference" title="${html(reference)}"><bdi>${html(reference)}</bdi></div>` : "";
-    const findings = [];
-    const autoUpdate = workloadAutoUpdateMarker(item);
-    if (autoUpdate) findings.push(autoUpdate);
-    if (release) findings.push(`<span class="workload-image-update" title="Newer published tag: ${html(release)}">${html(tag)} → ${html(release)}</span>`);
-    if (status) findings.push(`<span class="${registry?.status === "update_available" ? "workload-image-update" : "workload-image-status"}" title="${html(registry?.detail || status)}">${html(status)}</span>`);
-    if (imageUpdate) findings.push('<span class="workload-image-update" title="At discovery, this tag pointed to a different image on this Docker host">Local tag differs</span>');
     const secondary = imageReference || `<div class="workload-scope">${scope.join(' <span aria-hidden="true">/</span> ')}</div>`;
     const routes = workloadRowRoutes(item, workloadRouteLinks(item), overviewHref);
-    const findingsTitle = [autoUpdate ? (autoUpdate.includes("Auto-update on") ? "Auto-update on" : "Auto-update paused") : "", release ? `${tag} → ${release}` : "", status, imageUpdate ? "Local tag differs" : ""].filter(Boolean).join(" · ");
-    const imageFindings = findings.length ? `<div class="workload-image-findings" title="${html(findingsTitle)}">${findings.join('<span aria-hidden="true"> · </span>')}</div>` : "";
     const runtime = item.docker;
     const evidence = [];
     if (runtime?.oom_killed) evidence.push("OOM killed");
@@ -1122,19 +1146,24 @@
     if (!docker && readiness && !(item.state || "").includes(readiness)) evidence.push(readiness);
     if (item.restarts) evidence.push(`${item.restarts} restart${item.restarts === 1 ? "" : "s"}`);
     const stateText = workloadStateText(item);
-    const health = /^running · (healthy|unhealthy|starting)$/i.exec(stateText)?.[1];
-    const visibleState = docker ? (health === "starting" ? "Health starting" : health || stateText) : stateText;
+    const health = docker && lifecycle === "running"
+      ? String(runtime?.health || /^running · (healthy|unhealthy|starting)$/i.exec(stateText)?.[1] || "").toLowerCase() : "";
+    const visibleState = health === "starting" ? "Health starting" : ["healthy", "unhealthy"].includes(health) ? health : stateText;
     const detail = evidence.join(" · ");
-    return `<tr class="clickable" ${rowIndex >= 0 ? `aria-rowindex="${rowIndex + 2}"` : ""} data-workload="${encoded}" data-metric-key="${html(selectionKey)}"${inactiveMetric ? ' data-workload-metric-inactive="true"' : ""}>
-      <td class="workload-select-cell"><label class="workload-select-control" title="Select ${html(item.name)}"><input type="checkbox" data-select-workload="${html(selectionKey)}" data-request="${encoded}" aria-label="Select ${html(item.name)}" ${state.selectedWorkloads.has(selectionKey) ? "checked" : ""}></label></td>
-      <td class="workload-identity${grouped || routes ? " workload-image-identity" : ""}"><a class="workload-name" href="${overviewHref}" aria-label="Open overview for ${html(item.name)}" title="${html(item.name)}">${workloadNameMarkup(workloadDisplayName(item, project))}</a></td>
-      <td class="workload-location" title="${html(imageReference ? reference : [project && !grouped ? project : "", !docker ? item.kind : "", !docker ? item.namespace || "Cluster wide" : "", item.connection].filter(Boolean).join(" / "))}">${secondary}</td>
+    const detailMarkup = detail ? `<span class="workload-state-detail" title="${html(detail)}">${docker ? " · " : ""}${html(detail)}</span>` : "";
+    const location = imageReference ? reference : [project && !grouped ? project : "", !docker ? item.kind : "", !docker ? item.namespace || "Cluster wide" : "", item.connection].filter(Boolean).join(" / ");
+    const branch = grouped ? '<span class="workload-tree" aria-hidden="true"></span>' : !docker ? workloadIcon("cluster") : "";
+    return `<tr class="clickable" ${grouped ? 'data-grouped=""' : ""} ${rowIndex >= 0 ? `aria-rowindex="${rowIndex + 2}"` : ""} data-workload="${encoded}" data-metric-key="${html(selectionKey)}"${inactiveMetric ? ' data-workload-metric-inactive="true"' : ""}>
+      <td class="workload-select-cell">${branch}<label class="workload-select-control" title="Select ${html(item.name)}"><input type="checkbox" data-select-workload="${html(selectionKey)}" data-request="${encoded}" aria-label="Select ${html(item.name)}" ${state.selectedWorkloads.has(selectionKey) ? "checked" : ""}></label></td>
+      <td class="workload-identity"><a class="workload-name" href="${overviewHref}" aria-label="Open overview for ${html(item.name)}" title="${html(item.name)}">${workloadNameMarkup(workloadDisplayName(item, project))}</a></td>
+      <td class="workload-state"><span class="workload-state-label ${statusBucket(item)}" title="${html([stateText, dockerWorkloadStateDetail(item)].filter(Boolean).join(" · "))}">${html(visibleState.charAt(0).toUpperCase() + visibleState.slice(1))}</span>${docker ? detailMarkup : ""}</td>
+      ${docker ? `<td class="workload-location" title="${html(location)}">${secondary}</td>
       <td class="workload-routes">${routes || "—"}</td>
-      <td class="workload-updates">${imageFindings || "—"}</td>
-      <td class="workload-state"><span class="workload-state-label ${statusBucket(item)}" title="${html([stateText, dockerWorkloadStateDetail(item)].filter(Boolean).join(" · "))}">${html(visibleState.charAt(0).toUpperCase() + visibleState.slice(1))}</span>${detail ? `<span class="workload-state-detail" title="${html(detail)}"> · ${html(detail)}</span>` : ""}</td>
+      <td class="workload-updates">${workloadUpdateContent(item, image.tag)}</td>`
+      : `<td class="workload-location" colspan="3" headers="inventory-location inventory-state" title="${html(location)}"><div class="workload-cluster-scope">${secondary}${detailMarkup}</div></td>`}
       <td data-metric-cell="cpu">${metricCPUCell(metric)}</td>
       <td data-metric-cell="memory">${metricMemoryCell(metric)}</td>
-      ${workloadActionCell(item, request, registry)}
+      ${workloadActionCell(item, request)}
     </tr>`;
   }
 
@@ -1284,15 +1313,15 @@
     const routebell = workloadRoutebellSleep(group);
     const waking = routebell && state.workloadWakeRequests.has(group.key);
     const canWake = routebell?.can_wake && canManageDockerConnection(group.connectionID);
-    const connection = `<span class="workload-running-connection" title="${html(group.connection)}">${html(group.connection)}</span>`;
+    const connection = `<span class="workload-running-connection" title="${html(group.connection)}">${workloadIcon("node")}<span>${html(group.connection)}</span></span>`;
     const details = `<span class="workload-exited-count">${counts}</span>
       ${group.updates ? `<span class="workload-image-update" title="Running containers with a new build or a newer published tag">${group.updates.toLocaleString()} ${group.updates === 1 ? "update" : "updates"}</span>` : ""}
       <span class="workload-exited-selection">${open ? "" : workloadHiddenSelection(group.items)}</span>`;
     const disclosure = `<button type="button" class="workload-exited-toggle workload-running-toggle" data-action="toggle-running-workloads" data-group="${html(group.key)}" aria-expanded="${open}">
       <span class="workload-exited-chevron" aria-hidden="true"></span>
+      ${workloadIcon("layers")}
       <span class="workload-running-identity"><span class="workload-running-name" title="${html(title)}">${html(title)}</span>
-        ${routebell ? workloadAsleepEvidence(routebell) : connection}</span>
-      ${routebell ? "" : details}
+        ${routebell ? workloadAsleepEvidence(routebell) : details + connection}</span>
     </button>`;
     return `<tr class="workload-running-header" data-running-group="${html(group.key)}" aria-rowindex="${index + 2}">
     <td colspan="6" class="workload-running-summary">
@@ -1304,7 +1333,7 @@
     </td>
     <td class="workload-group-cpu">${workloadGroupMetricCell(group, "cpu")}</td>
     <td class="workload-group-memory">${workloadGroupMetricCell(group, "memory")}</td>
-    <td class="workload-running-actions">${group.project ? `<a class="workload-group-topology" href="#/topology?${html(new URLSearchParams({connection_id: group.connectionID, project: group.project}).toString())}" aria-label="Open ${html(group.project)} topology">Topology</a>` : ""}</td></tr>`;
+    <td class="workload-running-actions">${group.project ? `<a class="workload-group-topology" href="#/topology?${html(new URLSearchParams({connection_id: group.connectionID, project: group.project}).toString())}" title="Open ${html(group.project)} topology" aria-label="Open ${html(group.project)} topology">${workloadIcon("topology")}</a>` : ""}</td></tr>`;
   }
 
   function workloadWindowRows(start, end, groupStart, groupEnd) {
@@ -1345,6 +1374,7 @@
     button.focus({ preventScroll: true });
     setWorkloadViewItems(workloadImageUpdateView(filteredWorkloads()));
     updateWorkloadWindow(true);
+    if (state.selectedWorkloads.size) updateWorkloadSelectionBar();
   }
 
   function toggleExitedWorkloads(button) {
@@ -1352,6 +1382,7 @@
     button.focus({ preventScroll: true });
     setWorkloadViewItems(workloadImageUpdateView(filteredWorkloads()));
     updateWorkloadWindow(true);
+    if (state.selectedWorkloads.size) updateWorkloadSelectionBar();
     if (!state.workloadExitedOpen || !state.workloadExitedItems.length) return;
     const viewport = document.getElementById("workload-table-scroll");
     const table = viewport.querySelector(".workload-table");
@@ -1509,10 +1540,10 @@
       (groupControl || groupRow?.querySelector(".workload-running-toggle") || viewport).focus({ preventScroll: true });
     } else if (controlIndex >= 0) {
       const replacement = [...table.querySelectorAll("[data-metric-key]")].find(row => row.dataset.metricKey === focusedRow.dataset.metricKey);
-      const actionControl = focused.closest(".workload-row-actions") && (focused.dataset.action || "logs");
+      const actionControl = focused.closest(".workload-row-actions, .workload-updates") && (focused.dataset.action || focused.href);
       let next;
       if (actionControl) {
-        next = [...(replacement?.querySelectorAll(".workload-row-actions :is(button, a)") || [])].find(control => !control.disabled && (control.dataset.action || "logs") === actionControl);
+        next = [...(replacement?.querySelectorAll(".workload-row-actions :is(button, a), .workload-update-button") || [])].find(control => !control.disabled && (control.dataset.action || control.href) === actionControl);
       } else if (focused.closest(".workload-identity")) {
         next = [...(replacement?.querySelectorAll(".workload-identity :is(a, button)") || [])].find(control =>
           control.className === focused.className && (!control.matches("a") || control.href === focused.href));

@@ -20,7 +20,8 @@
     const status = workloadAutoUpdateStatus(item);
     if (!workloadAutoUpdateEnrollment(status, item.uid)) return "";
     const active = status.available && status.schedule_enabled;
-    return `<span class="workload-auto-update-state ${active ? "active" : ""}">${active ? "Auto-update on" : "Auto-update paused"}</span>`;
+    const label = active ? "Auto-update on" : "Auto-update paused";
+    return `<span class="workload-auto-update-state ${active ? "active" : ""}" title="${label}"><span class="sr-only">${label}</span><span aria-hidden="true">${active ? "Auto" : "Paused"}</span></span>`;
   }
 
   function workloadWatchtowerWorker(item) {

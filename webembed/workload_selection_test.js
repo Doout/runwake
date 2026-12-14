@@ -26,8 +26,8 @@ const context = vm.createContext({
   state,
   navigation,
   WORKLOAD_SELECTION_LIMIT: 12,
-  WORKLOAD_GROUP_HEIGHT: 44,
-  WORKLOAD_ROW_HEIGHT: 48,
+  WORKLOAD_GROUP_HEIGHT: 36,
+  WORKLOAD_ROW_HEIGHT: 40,
   WORKLOAD_BULK_ACTION_LIMIT_MESSAGE: actionLimitMessage,
   URLSearchParams,
   toast(message) { notices.push(message); },
@@ -193,14 +193,15 @@ function checkGroupedSelectionAndOffsets() {
   assert.match(header("beta"), /1 update</, "collapsed groups retain confirmed updates");
   assert.equal(state.workloadSelectionAnchor, "", "collapsing a group clears its hidden anchor");
   assert.equal(state.selectedWorkloads.has(context.metricKey(b)), true, "collapsing preserves selection");
+  assert.match(context.workloadSelectionBar(), />1 selected · 1 hidden</);
   assert.deepEqual(names(), ["a", "d", "standalone", "other", "pod"]);
   select("a", true);
   select("d", true, true);
   assert.equal(state.selectedWorkloads.has(context.metricKey(c)), false, "range selection skips collapsed rows");
   assert.equal(state.selectedWorkloads.has(context.metricKey(d)), true);
 
-  assert.equal(context.workloadPixelOffset(1, 48), 44);
-  for (const height of [48]) {
+  assert.equal(context.workloadPixelOffset(1, 40), 36);
+  for (const height of [40]) {
     for (let row = 0; row <= state.workloadRows.length; row++) {
       const offset = context.workloadPixelOffset(row, height);
       assert.equal(context.workloadRowAtOffset(offset, height), row, `virtual row ${row} at height ${height}`);
@@ -218,7 +219,7 @@ function checkGroupedSelectionAndOffsets() {
   const large = Array.from({ length: 1200 }, (_, index) => container(`large-${index}`, `project-${Math.floor(index / 200)}`));
   context.setWorkloadViewItems(large);
   assert.equal(state.workloadRows.length, 1206);
-  for (const height of [48]) {
+  for (const height of [40]) {
     for (const row of [0, 1, 200, 201, 500, 1000, 1205, 1206]) {
       assert.equal(context.workloadRowAtOffset(context.workloadPixelOffset(row, height), height), row, `large inventory row ${row}`);
     }
@@ -441,6 +442,7 @@ async function checkSelectionMenu() {
   const connection = { id: "two", kind: "docker", mode: "direct", access_mode: "view" };
   state.connections.push(connection);
   state.workloads = [managed, viewOnly, pod, missingID];
+  context.setWorkloadViewItems(state.workloads);
   const choose = (...workloads) => {
     state.selectedWorkloads = new Set(workloads.map(context.metricKey));
     return context.workloadSelectionBar();
@@ -474,6 +476,13 @@ async function checkSelectionMenu() {
   const manageablePair = choose(managed, viewOnly);
   assert.match(manageablePair, /Restart containers…/);
   assert.match(manageablePair, /Delete containers…/);
+  context.setWorkloadViewItems([pod]);
+  const hiddenPair = context.workloadSelectionBar();
+  assert.match(hiddenPair, />2 selected · 2 hidden</);
+  assert.match(hiddenPair, /aria-label="2 workloads selected · 2 hidden"/);
+  assert.match(hiddenPair, /class="workload-selection-heading">2 workloads selected · 2 hidden</);
+  assert.deepEqual(actionIDs(hiddenPair), actionIDs(manageablePair), "filtering preserves actions for the selection");
+  context.setWorkloadViewItems(state.workloads);
   connection.mode = "agent";
   assert.deepEqual(actionIDs(choose(viewOnly)), selectionActions, "indirect connections cannot use runtime actions");
 
