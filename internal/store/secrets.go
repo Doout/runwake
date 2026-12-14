@@ -65,26 +65,30 @@ func loadOrCreateKey(dataDir, encoded string) ([]byte, error) {
 
 func (s *SecretStore) Put(data []byte) (string, error) {
 	id := NewID("secret")
-	block, err := aes.NewCipher(s.key)
+	blob, err := s.seal(data, id)
 	if err != nil {
 		return "", err
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", err
-	}
-	ciphertext := gcm.Seal(nil, nonce, data, []byte(id))
-	blob := make([]byte, 0, len(nonce)+len(ciphertext))
-	blob = append(blob, nonce...)
-	blob = append(blob, ciphertext...)
 	if err := os.WriteFile(filepath.Join(s.dir, id+".bin"), blob, 0o600); err != nil {
 		return "", err
 	}
 	return id, nil
+}
+
+func (s *SecretStore) seal(data []byte, scope string) ([]byte, error) {
+	block, err := aes.NewCipher(s.key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return nil, err
+	}
+	return gcm.Seal(nonce, nonce, data, []byte(scope)), nil
 }
 
 func (s *SecretStore) Get(id string) ([]byte, error) {
@@ -98,6 +102,10 @@ func (s *SecretStore) Get(id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.unseal(blob, id)
+}
+
+func (s *SecretStore) unseal(blob []byte, scope string) ([]byte, error) {
 	block, err := aes.NewCipher(s.key)
 	if err != nil {
 		return nil, err
@@ -109,7 +117,7 @@ func (s *SecretStore) Get(id string) ([]byte, error) {
 	if len(blob) < gcm.NonceSize() {
 		return nil, errors.New("invalid encrypted secret")
 	}
-	plain, err := gcm.Open(nil, blob[:gcm.NonceSize()], blob[gcm.NonceSize():], []byte(id))
+	plain, err := gcm.Open(nil, blob[:gcm.NonceSize()], blob[gcm.NonceSize():], []byte(scope))
 	if err != nil {
 		return nil, fmt.Errorf("decrypt secret: %w", err)
 	}
