@@ -47,6 +47,24 @@ context.showDeploymentDetails({...item, retained:[{connection_id:"west",volume_n
 assert.match(details, /west · Volume retained-data/);
 assert.match(details, /Open workload/);
 assert.match(details, /Open logs/);
+const route = {hostname:"rw-store.apps.test", status:"active"};
+const routed = {...item, route, host_port:8100};
+assert.equal(context.deploymentCanMove(routed), false);
+state.deploymentRouting = {connection_ids:["east", "west"], port_min:8000, port_max:8200};
+assert.equal(context.deploymentCanMove(routed), true);
+assert.equal(context.deploymentCanMove({...routed, host_port:9000}), false);
+assert.equal(context.deploymentCanMove({...routed, route:{...route, status:"unavailable"}}), false);
+state.deploymentRouting.connection_ids = ["east"];
+assert.equal(context.deploymentCanMove(routed), false);
+state.deploymentRouting.connection_ids.push("west");
+assert.match(context.deploymentTable([routed]), /href="https:\/\/rw-store.apps.test"/);
+assert.doesNotMatch(context.deploymentTable([item]), /Stable URL/);
+assert.equal(context.deploymentRouteLink({...route, status:"unavailable"}), "https://rw-store.apps.test");
+let retry;
+context.modalRoot.querySelector = selector => selector === "#detail-retry-route" ? {addEventListener(_, handler) { retry = handler; }} : null;
+context.showDeploymentDetails({...routed, status:"route_pending"});
+assert.match(details, /Retry route/);
+assert.match(details, /Remove application/);
 const requests = [];
 let submit, rendered, updated;
 const moveStatus = {}, moveButton = {}, controls = {'[role="status"]':moveStatus, '[type="submit"]':moveButton};
@@ -71,6 +89,11 @@ context.api = async (url, options) => {
   await submit();
   assert.deepEqual(requests[1], {url:"/api/v1/deployments/app-1/move", body:{token:"approval"}});
   assert.equal(updated.connection_id, "west");
+  await retry({currentTarget:{isConnected:true, nextElementSibling:{}}});
+  assert.deepEqual(requests.at(-1), {url:"/api/v1/deployments/app-1/route/retry", body:{generation:2}});
+  context.confirmDeploymentMove(routed, {...plan,route});
+  assert.match(rendered.body, /temporary maintenance response/);
+  assert.doesNotMatch(rendered.body, /Update DNS/);
   // The proxy can disconnect while the server continues copying.
   let phase = {...item, status:"copying", pending:{connection_id:"west"}};
   let postCount = 0;
@@ -93,12 +116,17 @@ context.api = async (url, options) => {
   assert.equal(timer, null);
   assert.equal(postCount, 1);
 
+  phase = {...routed, status:"route_pending", generation:3, connection_id:"west"};
+  await context.runDeploymentMove(form, routed, plan);
+  assert.equal(updated.status, "route_pending");
+  assert.equal(timer, null);
+
   phase = item;
   await context.runDeploymentMove(form, item, plan);
   assert.match(moveStatus.textContent, /outcome unconfirmed/);
   assert.equal(timer, null);
   await moveButton.onclick();
-  assert.equal(postCount, 2);
+  assert.equal(postCount, 3);
   phase = {...item, status:"rolling_back", pending:{connection_id:"west"}};
   await moveButton.onclick();
   assert.match(moveStatus.textContent, /Restoring the source/);
