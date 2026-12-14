@@ -140,7 +140,12 @@ func (c Config) Command(ctx context.Context, environment map[string]string, remo
 			cleanup()
 			return nil, nil, chmodErr
 		}
-		if _, writeErr := file.Write(c.PrivateKey); writeErr != nil {
+		key := c.PrivateKey
+		// OpenSSH rejects private keys whose final line lacks a newline.
+		if key[len(key)-1] != '\n' {
+			key = append(bytes.Clone(key), '\n')
+		}
+		if _, writeErr := file.Write(key); writeErr != nil {
 			_ = file.Close()
 			cleanup()
 			return nil, nil, writeErr

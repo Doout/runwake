@@ -46,6 +46,9 @@ func TestConfigCommandUsesNonInteractiveSafeDefaults(t *testing.T) {
 	if info, statErr := os.Stat(identity); statErr != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("identity permissions are not private: %v %v", info, statErr)
 	}
+	if key, readErr := os.ReadFile(identity); readErr != nil || string(key) != "private key\n" {
+		t.Fatalf("identity must end with a newline: %v", readErr)
+	}
 	cleanup()
 	if _, statErr := os.Stat(identity); !os.IsNotExist(statErr) {
 		t.Fatal("materialized identity was not removed")
