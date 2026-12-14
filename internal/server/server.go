@@ -47,6 +47,8 @@ type Server struct {
 	updateNow             func() time.Time
 	registry              imageRegistryChecker
 	registryChecks        chan struct{}
+	deploymentConnections sync.Map
+	deploymentPreviews    sync.Map
 	composeOperations     sync.Map
 	mutationMu            sync.Mutex
 	mutations             map[dockerMutationEndpoint]int
@@ -84,6 +86,9 @@ func New(config Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := config.State.RecoverInterruptedDeployments(); err != nil {
+		return nil, err
+	}
 	return &Server{
 		routebell: routebell,
 		updateNow: time.Now, registry: imageregistry.New(), registryChecks: make(chan struct{}, 4),
@@ -117,6 +122,11 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	api := http.NewServeMux()
+	api.HandleFunc("GET /api/v1/deployments", s.handleDeploymentList)
+	api.HandleFunc("POST /api/v1/deployments", s.handleDeploymentCreate)
+	api.HandleFunc("POST /api/v1/deployments/{id}/move/preview", s.handleDeploymentPreview)
+	api.HandleFunc("POST /api/v1/deployments/{id}/move", s.handleDeploymentMove)
+	api.HandleFunc("POST /api/v1/deployments/{id}/retire", s.handleDeploymentRetire)
 	api.HandleFunc("GET /api/v1/meta", s.handleMeta)
 	api.HandleFunc("GET /api/v1/update", s.handleUpdate)
 	api.HandleFunc("GET /api/v1/settings", s.handleSettingsGet)
