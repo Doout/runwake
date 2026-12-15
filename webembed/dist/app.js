@@ -10038,44 +10038,49 @@ current-context: runwake-openshift
     return [...base, ...views, ...recents, ...workloads];
   }
 
-  function showCommandPalette() {
+  function showCommandPalette(returnFocus = document.activeElement) {
     const commands = personalCommands();
-    showModal(`<div class="command-palette"><div class="command-palette-header"><label class="sr-only" for="command-search">Find a command or workload</label><input id="command-search" class="command-search" type="search" placeholder="Find a command or workload…" autocomplete="off" autofocus><button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close command palette" title="Close">×</button></div><div id="command-results" class="command-results">${commandMarkup(commands)}</div><footer><span><kbd>↑↓</kbd> Move</span><span><kbd>Enter</kbd> Open</span><span><kbd>Esc</kbd> Close</span></footer></div>`, "command-palette-modal");
-    const input = document.getElementById("command-search");
-    const results = document.getElementById("command-results");
-    const render = () => {
-      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-      const filtered = commands.filter(command => words.every(word => `${command.label} ${command.detail}`.toLowerCase().includes(word))).slice(0, 40);
-      results.innerHTML = commandMarkup(filtered);
-      results.scrollTop = 0;
-    };
-    input?.addEventListener("input", render);
-    input?.addEventListener("keydown", event => {
-      const items = [...results.querySelectorAll("[data-command-id]")];
-      if (!items.length) return;
-      const current = Math.max(0, items.findIndex(item => item.classList.contains("active")));
-      if (["ArrowDown", "ArrowUp"].includes(event.key)) {
-        event.preventDefault();
-        const next = items[(current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length];
-        items[current].classList.remove("active");
-        next.classList.add("active");
-        next.scrollIntoView({ block: "nearest" });
-      } else if (event.key === "Enter") {
-        event.preventDefault();
-        items[current].click();
+    showModal(`<ui-command class="command-palette">
+      <div class="command-palette-header">
+        <label class="sr-only" for="command-search">Find a command or workload</label>
+        <ui-command-input><input id="command-search" class="command-search" placeholder="Find a command or workload…" autocomplete="off" autofocus></ui-command-input>
+        <button type="button" class="btn ghost icon-button" data-action="close-modal" aria-label="Close command palette" title="Close">×</button>
+      </div>
+      <div class="command-results">
+        <ui-command-list>${commands.map(command => `<ui-command-item value="${html(command.id)}">
+          <strong>${html(command.label)}</strong><small>${html(command.detail)}</small>
+        </ui-command-item>`).join("")}</ui-command-list>
+        <ui-command-empty class="command-empty">No matching command or workload.</ui-command-empty>
+      </div>
+      <footer><span><kbd>↑↓</kbd> Move</span><span><kbd>Enter</kbd> Open</span><span><kbd>Esc</kbd> Close</span></footer>
+    </ui-command>`, "command-palette-modal", returnFocus);
+    const palette = modalRoot.querySelector("ui-command");
+    let lastQuery;
+    let matchingIDs;
+    palette.filter = (item, query) => {
+      if (query !== lastQuery) {
+        lastQuery = query;
+        const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+        const matches = commands.filter(command => {
+          const text = `${command.label} ${command.detail}`.toLowerCase();
+          return words.every(word => text.includes(word));
+        });
+        matchingIDs = new Set(matches.slice(0, 40).map(command => command.id));
       }
-    });
+      return matchingIDs.has(item.value);
+    };
+    palette.addEventListener("action", ({ detail }) => void executeCommand(detail.value));
   }
 
-  function commandMarkup(commands) {
-    return commands.length ? commands.map((command, index) => `<button type="button" class="${index === 0 ? "active" : ""}" data-action="execute-command" data-command-id="${html(command.id)}"><strong>${html(command.label)}</strong><small>${html(command.detail)}</small></button>`).join("") : `<div class="command-empty">No matching command or workload.</div>`;
-  }
-
-  function executeCommand(commandID) {
+  async function executeCommand(commandID) {
     const command = personalCommands().find(item => item.id === commandID);
     if (!command) return;
     closeModal();
-    command.run();
+    try {
+      await command.run();
+    } catch (error) {
+      if (!(error instanceof AuthenticationRequired)) toast(error.message, "error");
+    }
   }
 
   function exportDiagnostics() {
@@ -10113,8 +10118,8 @@ current-context: runwake-openshift
     }
   }
 
-  function showModal(content, className = "") {
-    if (!modalRoot.childElementCount) modalReturnFocus = document.activeElement;
+  function showModal(content, className = "", returnFocus = document.activeElement) {
+    if (!modalRoot.childElementCount) modalReturnFocus = returnFocus;
     const isConfirmation = className.split(/\s+/).includes("confirm-modal");
     if (isConfirmation) {
       modalRoot.innerHTML = `<ui-alert-dialog><ui-alert-dialog-backdrop class="sdk-alert-backdrop" hidden></ui-alert-dialog-backdrop><ui-alert-dialog-content class="modal ${className} sdk-alert-content" hidden tabindex="-1">${content}</ui-alert-dialog-content></ui-alert-dialog>`;
@@ -10779,7 +10784,6 @@ current-context: runwake-openshift
   });
   registerActionHandler("personal workflows", [
     "open-command-palette",
-    "execute-command",
     "new-investigation",
     "confirm-new-investigation",
     "activate-investigation",
@@ -10808,8 +10812,7 @@ current-context: runwake-openshift
     "manage-saved-views"
   ], async (action, { target, event }) => {
     switch (action) {
-        case "open-command-palette": showCommandPalette(); break;
-        case "execute-command": executeCommand(target.dataset.commandId || ""); break;
+        case "open-command-palette": showCommandPalette(target); break;
         case "new-investigation": showNewInvestigationModal(); break;
         case "confirm-new-investigation": {
           const name = document.getElementById("new-investigation-name")?.value.trim();

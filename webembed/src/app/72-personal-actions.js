@@ -1,6 +1,5 @@
   registerActionHandler("personal workflows", [
     "open-command-palette",
-    "execute-command",
     "new-investigation",
     "confirm-new-investigation",
     "activate-investigation",
@@ -29,8 +28,7 @@
     "manage-saved-views"
   ], async (action, { target, event }) => {
     switch (action) {
-        case "open-command-palette": showCommandPalette(); break;
-        case "execute-command": executeCommand(target.dataset.commandId || ""); break;
+        case "open-command-palette": showCommandPalette(target); break;
         case "new-investigation": showNewInvestigationModal(); break;
         case "confirm-new-investigation": {
           const name = document.getElementById("new-investigation-name")?.value.trim();

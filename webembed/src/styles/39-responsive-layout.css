@@ -117,7 +117,7 @@
   .tab,
   .log-menu-trigger,
   .connection-menu > button,
-  .command-results button { min-height: 44px; }
+  .command-results ui-command-item { min-height: 44px; }
   .btn.small { min-height: 40px; }
   .btn.icon-button,
   .icon-button { width: 44px; min-width: 44px; }
