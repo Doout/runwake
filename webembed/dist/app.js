@@ -236,10 +236,9 @@
 
   function shellIcon(name) {
     if (name === "brand") {
-      return `<svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke-width="4" stroke-linecap="round">
-        <path stroke="#abbfff" d="M4 10C12 -2 18 19 28 6"/>
-        <path stroke="#779aff" d="M4 18C12 6 18 27 28 14"/>
-        <path stroke="#487bff" d="M4 26C12 14 18 35 28 22"/>
+      return `<svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32">
+        <path fill="#b4ccff" d="M2 10 8 4H21C33 4 31 18 22 20L28 28H20L11 16H18C23 16 25 10 20 10Z"/>
+        <path fill="#5486ff" d="M7 14 15 12 10 28H3Z"/>
       </svg>`;
     }
     const paths = {
