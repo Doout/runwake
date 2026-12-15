@@ -29,6 +29,7 @@ func TestPlanAndValidation(t *testing.T) {
 		}
 	}
 	for _, bad := range [][]string{
+		{"--name", "controller"}, {"--name", "vaultwarden-tunnel"},
 		{"--name", "../path"}, {"--name", "-x"}, {"--name", "bad-"}, {"--name", "a;id"},
 		{"--server", "-V"}, {"--server", "user@-host"}, {"--node", "a@b@c"}, {"--node", "host\ncommand"},
 		{"--node", "host;id"}, {"--node", ""}, {"--port", "1023"}, {"--port", "65536"}, {"--uid", "0"}, {"extra"},

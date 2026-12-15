@@ -67,6 +67,9 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if !namePattern.MatchString(*name) || strings.HasSuffix(*name, "-") {
 		return errors.New("--name must start with a lowercase letter, contain up to 32 lowercase letters, digits or hyphens and end with a letter or digit")
 	}
+	if *name == "controller" || strings.HasSuffix(*name, "-tunnel") {
+		return errors.New("controller and names ending in -tunnel are reserved for storage services")
+	}
 	if *port < 1024 || *port > 65535 {
 		return errors.New("--port must be 1024–65535")
 	}

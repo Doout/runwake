@@ -4,6 +4,7 @@ set -euo pipefail
 usage() { echo "Usage: sudo $0 apply|status NAME PORT SSH_TARGET UID" >&2; exit 2; }
 [[ ( $# == 5 || $# == 6 ) && $EUID == 0 ]] || usage
 action=$1 name=$2 port=$3 target=$4 uid=$5
+[[ $name != controller && $name != *-tunnel ]] || usage
 imported=false
 if [[ $action == repair && $name == vaultwarden && $# == 5 ]]; then
   imported=true
@@ -13,7 +14,7 @@ fi
 [[ $name =~ ^[a-z][a-z0-9-]{0,31}$ && $port =~ ^[0-9]+$ && $port -ge 1024 && $port -le 65535 && $uid =~ ^[0-9]+$ && ( $uid -gt 0 || ( $action == status && $uid == 0 ) ) && $target =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$ ]] || usage
 registration=${6:-}
 if (( $# == 6 )); then
-  [[ $registration =~ ^[a-f0-9]{32}$ && $uid -gt 0 && $name != vaultwarden && $name != *-tunnel ]] || usage
+  [[ $registration =~ ^[a-f0-9]{32}$ && $uid -gt 0 && $name != vaultwarden ]] || usage
 fi
 target="runwake-nfs@${target##*@}"
 user=${SUDO_USER:?Run through sudo so the SSH user keys and known hosts are used}
