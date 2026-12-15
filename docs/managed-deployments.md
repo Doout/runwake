@@ -1,10 +1,10 @@
 # Managed deployments
 
-Runwake can create a single-container application on a direct Docker or Podman
-connection and move it to another node. Both connections must allow **Manage
-containers**. This is for new applications created by Runwake; it does not adopt
-existing containers or Compose projects. Moves are operator initiated, not
-automatic failover.
+Runwake creates single-container applications on direct Docker or Podman
+connections that allow **Manage containers**. You can move applications with no
+data mount or a managed local volume. NFS-backed deployments stay on their
+original node. Runwake manages new applications it creates. Moves are
+operator initiated.
 
 An optional Routebell integration gives a new deployment a stable HTTPS URL
 that follows it when it moves between configured nodes.
@@ -24,7 +24,7 @@ For a small ARM-compatible, long-running pilot:
 1. Open **Workloads → Deployments** and choose **Deploy application**.
 2. Enter `pilot-web` for the name, `docker.io/library/nginx:alpine` for the public image, and
    choose the first node. Both nodes need the same image build for their platform.
-3. Expand **Ports, storage and environment**, enter an available host TCP port
+3. Expand **Ports and environment**, enter an available host TCP port
    such as `8080` and container port `80`, then choose **Deploy**. The pilot
    does not need a data volume or environment variables.
 4. Open the application to see its status, placement, workload and logs. Check
@@ -137,7 +137,41 @@ after retrying. If the move stopped before shutting down the source, preview the
 move again after routing is restored. If Runwake can't verify the controller or
 the claim, check the socket, Routebell state and node mapping before trying again.
 
-## Data and availability
+## Use NFS data storage
+
+The [storage controller](../deploy/storage/) must pair the selected connection
+with the runtime on that node. Open **Workloads → Deployments → Deploy
+application** and select the paired node.
+
+1. In **Storage**, select **Existing NFS** or **New NFS**. Use the **NFS volume**
+   picker for an existing ready, unclaimed volume on the selected node. New
+   volumes require free capacity. The imported Vaultwarden volume is reserved
+   for that service.
+2. Set **Container path** to the absolute path where the application writes
+   its data. The image can declare at most one `VOLUME`, at that exact path.
+3. For **New NFS**, fill in **Volume name** and choose **Hourly**, **Daily**
+   or **Off** under **Backup schedule**. The form defaults to **Hourly**. Daily
+   backups run at 02:00 UTC. To change the schedule of an existing volume, use
+   **Storage & backups**.
+4. Choose **Deploy**. Runwake checks the managed mount and binds its data
+   directory read-write at the container path. The mount hides any image files
+   at that path. Populate the volume separately if the application needs
+   initial data.
+
+Only one Runwake deployment can claim an NFS volume at a time. Keep other
+applications from writing to it and verify that your application can write
+under the [configured storage identity](storage.md). After a host or runtime
+restart, open the previously running deployment and choose **Start if stopped**
+to verify the volume and start the container. If a storage check fails, inspect
+the deployment message and use **Check** or **Repair** in **Storage & backups**
+before trying again.
+
+If creation fails, inspect the deployment and storage job before retrying. A
+failed deployment can retain its volume claim until you remove the application.
+A failed volume registration stays in **Storage & backups**. Repair the volume
+there before selecting it again.
+
+## Local volume moves and availability
 
 An optional data mount creates one managed local named volume at the specified
 absolute container path. During a move Runwake stops the source and copies that
@@ -173,10 +207,11 @@ with separate application data backups.
 Open the application, choose **More actions → Remove application**, and enter
 its name to confirm. Runwake checks the current and retained placements before
 stopping and removing verified managed containers. The deployment record is
-retained as retired and named volumes are preserved for manual cleanup. An
-interrupted move, missing connection, or uncertain or changed container can
-block removal; inspect the recorded placements and resolve the situation before
-removing anything manually.
+retained as retired. Local named volumes are preserved for manual cleanup.
+For an NFS-backed app, removal releases the claim and preserves the storage
+registration, data and backup schedule. If an interrupted move, missing
+connection or uncertain container blocks removal, inspect the recorded
+placements before removing anything manually.
 
 For a deployment with a stable URL, Runwake suspends and drains the route before
 removing the containers and releases the hostname when removal is confirmed.

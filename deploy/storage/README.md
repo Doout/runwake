@@ -20,6 +20,37 @@ credentials and controller state on the host.
    Starting the controller records that enrollment. It only runs host storage
    commands in response to requested operations.
 
+## Pair a node for application deployments
+
+Add `connection_id` and `runtime_id` together to the matching entry in `nodes`
+in a private copy of the controller configuration. Each value must be unique
+within the configuration. Omit both fields on nodes that provide standalone
+storage only. Pair the controller's SSH target with a direct Runwake connection
+to the runtime on that same node and enable **Manage containers** on it.
+
+- `connection_id` comes from the signed-in
+  [`GET /api/v1/connections`](../../docs/api.md#get-apiv1connections) response.
+- `runtime_id` is the Docker daemon ID from `docker info --format '{{.ID}}'`
+  for the same Docker endpoint. With Podman, query `/info` on the local socket
+  used by the Runwake connection and record `Name` and `DockerRootDir`. From
+  an SSH session using the same pinned host keys as Runwake, take the verified
+  `SHA256:` host key fingerprint from `ssh -v` and remove the `SHA256:` prefix.
+  With these three values in `ssh_key`, `podman_name` and `podman_root`, compute
+  the ID on Linux as shown below. Use the exact values from the connected
+  runtime and the SSH host key negotiated for that connection.
+
+  ```sh
+  printf '%s\0%s\0%s' "$ssh_key" "$podman_name" "$podman_root" | sha256sum
+  ```
+
+  Set `runtime_id` to `podman:` followed by the lowercase hexadecimal digest.
+
+Use the private configuration when installing or updating the controller and
+restart it after changes. Recheck the pairing if you replace a runtime or
+change the Podman SSH host key, hostname or storage root. Verify on a
+disposable deployment by writing data to the NFS path, removing the app and
+deploying again with the same volume. Check that the data is still available.
+
 ## Install the controller
 
 Copy the bundle and verified binary to a private directory on the server.

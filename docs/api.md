@@ -203,11 +203,14 @@ Podman deployments require authenticated SSH to the node's local socket.
 
 Lists managed deployment records, including their current, pending and retained
 placements where present. Environment values are omitted from responses. A
-deployment with a managed Routebell URL includes `route.hostname` and
+deployment with NFS storage includes `nfs_volume` with the registered volume
+name. A deployment with a managed Routebell URL includes `route.hostname` and
 `route.status` (`active`, `maintenance`, `pending`, or `unavailable`).
 An `unavailable` status means Runwake could not verify the route.
 When managed routing is configured, the list also includes
 `routing` with `connection_ids`, `prefix`, `suffix`, `port_min`, and `port_max`.
+When the storage controller socket is configured, `storage_enabled` is `true`.
+Use `GET /api/v1/storage` to check controller availability and eligible volumes.
 
 When `RUNWAKE_BACKUP_STATUS_DIR` points to a dedicated operator-owned status
 directory mounted read-only in Runwake, the response also contains a `backups`
@@ -227,11 +230,11 @@ when the directory is unconfigured.
 ### `GET /api/v1/storage` and `POST /api/v1/storage`
 
 These authenticated administrator endpoints require the optional host controller.
-`GET` returns `nodes` (including available capacity), `volumes`, `busy`, and
-`backups`. Each volume includes its node, port, profile, schedule, state and
-most recent job when present. Backup status uses the status directory described
-above. A disabled controller returns `404`; an unreachable controller returns
-`503`.
+`GET` returns `nodes` (including available capacity and `connection_id` for
+paired nodes), `volumes`, `busy`, and `backups`. Each volume includes its node,
+port, profile, schedule, state and most recent job when present. Backup status
+uses the status directory described above. A disabled controller returns `404`,
+and an unreachable controller returns `503`.
 
 `POST` accepts JSON with `action` and `name`. Actions are `create`, `schedule`,
 `backup`, `verify`, `repair`, and `check`. Creation also takes a configured
@@ -245,7 +248,7 @@ for setup and backup limitations.
 ### `POST /api/v1/deployments`
 
 Creates a new single-container deployment. Ports and the data mount are
-optional; provide both TCP ports when publishing a port.
+optional. Provide both TCP ports when publishing a port.
 
 ```json
 {
@@ -266,9 +269,22 @@ connection, a valid hostname derived from the name, and both TCP ports. The
 host port must be in the configured range and the application must serve HTTP.
 The default is `false`. See [managed routing setup](managed-deployments.md#publish-a-stable-url-with-routebell).
 
+Supplying only `volume_path` creates a local named volume. To use managed NFS,
+set `volume_path` to the absolute container path and `nfs_volume` to the
+registered volume name. The volume must be ready and unclaimed, and the
+selected connection and runtime must match the storage controller's pairing.
+To provision a new volume, include `nfs_create: true` with an unused volume
+name and optionally set `nfs_schedule` to `hourly`, `daily`, or `off` (the API
+default). Existing volumes keep their schedules. NFS requests require
+`application/json` and a same-origin `Origin` header. Runwake derives the host
+mount source as `/mnt/runwake/<name>/data`. A pairing or volume claim conflict
+returns `409`.
+
 Returns the deployment on success. A failed or interrupted operation can leave
 a record and runtime resources for inspection. A `route_pending` deployment
-status means the application needs route publication or confirmation.
+status means the application needs route publication or confirmation. A failed
+NFS operation can return `502` and leave a registered volume or an application
+record holding its claim.
 
 ### `POST /api/v1/deployments/{id}/move/preview`
 
@@ -276,6 +292,7 @@ Accepts `{"connection_id":"destination-connection-id"}` and returns a move
 preview with a one-use token, image digest, placements, mount path and expiry.
 The token expires after five minutes. A move for a routed deployment requires an
 allowed destination connection and includes the stable hostname in `route`.
+Preview and apply return `409` for NFS deployments.
 
 ### `POST /api/v1/deployments/{id}/move`
 
@@ -286,6 +303,16 @@ maintenance and drains the old backend before Runwake stops the source. Runwake
 publishes the destination under the same hostname after readiness checks. An
 application without a managed route requires the operator to update any external
 traffic routing. Failures can require manual recovery.
+
+### `POST /api/v1/deployments/{id}/start`
+
+Starts a stopped NFS-backed container after verifying the mount. The deployment
+must be recorded as `running` with no pending placement. Requires administrator
+authentication, **Manage containers** and a same-origin `Origin` header with
+`application/json`. Send the current `generation` and `container_id`.
+The response contains `started: true` when the container starts and becomes
+ready, or `started: false` if it was already running and ready. A stale or
+changed placement returns `409`, and a mount or start failure returns `502`.
 
 ### `POST /api/v1/deployments/{id}/route/retry`
 
@@ -300,9 +327,11 @@ Accepts the exact deployment name and current generation, for example
 `{"name":"pilot-web","generation":1}`. It verifies and removes managed
 containers across current and retained placements, preserves named volumes,
 and retains an archived deployment record. The response identifies preserved
-volumes for manual cleanup. Uncertain placements or an interrupted move block
-removal. Retrying with the same generation resumes a retirement in progress;
-an already retired deployment is acknowledged idempotently.
+local named volumes for manual cleanup. For NFS, it releases the claim and
+keeps the registered volume, data and backup schedule. Uncertain placements or
+an interrupted move block removal. Retrying with the same generation resumes a
+retirement in progress. An already retired deployment is acknowledged
+idempotently.
 For a managed route, Runwake confirms suspension and drain before removing
 containers and releases the claim after confirming their removal.
 

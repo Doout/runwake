@@ -27,14 +27,19 @@ at 02:00 UTC. The operator CLI is not needed for routine management. The [legacy
 setup](storage-setup.md) remains available for standalone provisioning and status.
 
 Generic volumes expose the server’s NFS `live/data` directory at
-`/mnt/runwake/<name>/data` on the selected node. Backups copy that data.
-They do not coordinate application writes or provide database consistency.
-Generic backups reject symlinks, special files, nested filesystems and unreadable
-entries. Use an application-aware backup for databases and other workloads that require
-consistent snapshots. Vaultwarden is a special, operator-configured volume:
-its backup uses a SQLite online backup and also copies its keys, attachments
-and sends. Database and files can change at different times, so this is not an
-atomic snapshot of the whole application.
+`/mnt/runwake/<name>/data` on the selected node. The NFS export maps all client
+requests to the configured UID and its matching GID. Runwake can bind this
+directory into one [managed deployment](managed-deployments.md#use-nfs-data-storage)
+on a paired connection. Select an existing volume or create one during
+deployment. Protect access on the node and verify application writes and file
+permissions using the intended image.
+
+Generic backups copy the data directory while applications can still write to
+it. They reject symlinks, special files, nested filesystems and unreadable
+entries. Use an application-aware backup for databases and other workloads
+that require consistent snapshots. The operator-configured Vaultwarden volume
+uses a SQLite online backup and copies its keys, attachments and sends
+separately. Database and files can change at different times.
 
 Backups use a separate filesystem on the storage host, but are not a substitute
 for an off-host copy. Generic repositories are stored at
@@ -44,6 +49,7 @@ both and test recovery. Verification restores the latest snapshot in an isolated
 temporary directory. Retention keeps 24 hourly, 7 daily and 4 weekly snapshots.
 See the [Vaultwarden restore guide](storage-restore.md).
 The controller persists each registration before provisioning and keeps it
-when an operation fails. Use Repair to retry. Preserve the controller state
-file when upgrading or recovering the host. Storage and backup operations do
-not automatically attach a volume to an application or migrate existing data.
+when an operation fails. Use **Repair** to retry. Preserve the controller
+state file when upgrading or recovering the host. Removing a deployment keeps
+its NFS registration, data and backup schedule. To reuse the data after
+removal, choose **Existing NFS** when deploying on the same node.
