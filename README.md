@@ -21,7 +21,11 @@ It puts live logs, runtime events, and current CPU and memory usage in one inter
 
 Open a workload name for its **Overview**, which shows runtime details and the latest available resource sample. Choose **Logs** or **Metrics** for live evidence. The **Logs** link on each row goes straight to the log workbench.
 
+Choose **Preview** beside a row’s **Logs** link for a read-only summary and an on-demand snapshot of up to 50 recent log lines. The preview links to **Full logs** and **Overview**.
+
 Docker containers appear in collapsible Compose project groups or in **Standalone containers** on each connection. Groups with running containers appear first. Paused containers stay in their usual group as **Paused**. Containers stay in their group as **Stopped** when Runwake records a stop or when a service with an `always` or `unless-stopped` restart policy or Routebell lifecycle management exits cleanly. Other exits, including crashes and completed one-off jobs, appear under **Exited**. Group headers count running, stopped, and paused containers separately.
+
+Collapsed groups show warning and failure counts. Select a state count in the results header to filter the list by that state.
 
 In **Workloads → Inventory**, a Compose project header shows **Asleep** when Routebell confirms its group is asleep. **Last sleep** shows how long ago Routebell recorded a sleep. Hover over it for the exact time, which can predate a later stop performed outside Routebell. If Routebell has no recorded sleep, the header shows **Asleep** by itself. Choose **Wake project** to wake an eligible group through Routebell. The button requires **Manage containers**. [Connect Routebell](#routebell)
 
