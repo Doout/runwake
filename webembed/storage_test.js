@@ -55,6 +55,49 @@ const send = async (_, payload) => requests.push({...payload});
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 (async () => {
+  assert.match(context.storageJob({job:{action:"mount",status:"running"}}), /Mount running/);
+  assert.match(context.storageJob({job:{action:"check-mount",status:"failed"}}), /Mount check failed/);
+  assert.doesNotMatch(context.deploymentStorageFields(false), /NFS/);
+  assert.match(context.deploymentStorageFields(true), /value="none" checked.*value="hourly" checked/s);
+  const deploymentSnapshot = {
+    nodes:[{id:"west",connection_id:"docker-west",available:1},{id:"east",connection_id:"docker-east",available:0}],
+    volumes:[volume, {...volume,name:"attached"}, {...volume,name:"vaultwarden"}, {...volume,name:"protected",profile:"vaultwarden"},
+      {...broken,name:"broken"}, {...volume,name:"other",node:"east"}],
+  };
+  const attached = new Set(["attached"]);
+  const options = (node, data = deploymentSnapshot) => context.deploymentStorageOptions(data, node, attached);
+  assert.deepEqual(Array.from(options("docker-west").volumes), [volume]);
+  assert.equal(options("docker-west").create, true);
+  assert.equal(options("docker-east").create, false);
+  assert.equal(options("docker-east").volumes[0].name, "other");
+  for (const unavailable of [options("west"), options("docker-west", null), options("docker-west", {...deploymentSnapshot,busy:true})]) {
+    assert.equal(unavailable.create, false);
+    assert.equal(unavailable.volumes.length, 0);
+    assert.ok(unavailable.hint);
+  }
+  const fields = {storage:{value:"none"}, volume_path:{value:" /cache "}, nfs_volume:{...name, value:"cache", closest:() => ({})}, schedule:{value:"daily"}};
+  const selected = {value:"photos"};
+  const node = {value:"docker-west", addEventListener(type, fn) { this[type] = fn; }};
+  const picker = {querySelector:() => selected};
+  const controls = {"#deployment-node":node, "#deployment-volume-picker":picker, ".deployment-storage fieldset":{addEventListener() {}}};
+  context.api = async () => deploymentSnapshot;
+  const payload = context.bindDeploymentStorage({elements:fields, isConnected:true, querySelector:selector => controls[selector] || {}}, attached);
+  await tick();
+  assert.deepEqual({...payload()}, {});
+  fields.storage.value = "local";
+  assert.deepEqual({...payload()}, {volume_path:"/cache"});
+  fields.storage.value = "new";
+  for (fields.schedule.value of ["hourly","daily","off"]) {
+    assert.deepEqual({...payload()}, {volume_path:"/cache",nfs_volume:"cache",nfs_create:true,nfs_schedule:fields.schedule.value});
+  }
+  fields.storage.value = "existing";
+  assert.deepEqual({...payload()}, {volume_path:"/cache",nfs_volume:"photos"});
+  node.value = "docker-east";
+  node.valuechange({detail:node});
+  assert.throws(payload, /Choose an available/);
+  fields.storage.value = "new";
+  assert.throws(payload, /No free slots/);
+
   context.showStorageCreate(snapshot, send);
   assert.match(markup, /West · 2 free slots/);
   assert.doesNotMatch(markup, /East/);

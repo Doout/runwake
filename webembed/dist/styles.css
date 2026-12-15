@@ -3411,6 +3411,11 @@ kbd {
 @media (max-width: 650px) {
   .storage-schedule label, .storage-actions .btn { min-height: 44px; }
 }
+.deployment-storage { display: grid; gap: 8px; min-width: 0; }
+.deployment-storage .hint:empty { display: none; }
+.deployment-storage-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 10px; }
+.deployment-storage-fields > div { min-width: 0; }
+.deployment-storage label:has(input:disabled) { color: var(--muted); cursor: default; }
 .preview-backdrop { position: fixed; inset: 0; z-index: 50; background: var(--overlay); }
 .preview-panel {
   --preview-gutter: clamp(14px, 3vw, 22px);

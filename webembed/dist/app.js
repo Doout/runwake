@@ -4174,6 +4174,7 @@
 
   function drawDeployments() {
     state.deploymentRouting = null;
+    state.deploymentNFS = null;
     const actions = `<div class="deployment-page-actions">
       <button type="button" class="btn" id="jump-storage" hidden>Storage &amp; backups</button>
       <button type="button" class="btn" id="refresh-deployments">Refresh</button>
@@ -4205,6 +4206,7 @@
       const deployments = response.deployments.filter(item => item.status !== "retired");
       if (!results.isConnected) return;
       state.deploymentRouting = response.routing || null;
+      state.deploymentNFS = response.storage_enabled ? new Set(deployments.map(item => item.nfs_volume).filter(Boolean)) : null;
       results.innerHTML = deployments.length ? deploymentTable(deployments)
         : response.storage_enabled ? "<p>No deployments yet.</p>"
         : `<div class="fleet-empty"><strong>No deployments yet</strong><p>${deploymentNodes().length ? "Deploy a public container image to get started." : "Add a direct Docker or Podman connection with Manage containers access to deploy an application."}</p></div>`;
@@ -4292,6 +4294,7 @@
   }
 
   function deploymentTargets(item) {
+    if (item.nfs_volume) return [];
     const nodes = deploymentNodes(item.connection_id);
     if (!item.route) return nodes;
     const routing = state.deploymentRouting;
@@ -4310,6 +4313,7 @@
 
   function showDeploymentDetails(item) {
     const request = deploymentWorkload(item);
+    const canStart = item.nfs_volume && item.container_id && item.status === "running" && !item.pending;
     const placement = location => [
       connectionName(location.connection_id),
       location.container_id && `Container ${location.container_id}`,
@@ -4317,16 +4321,38 @@
     ].filter(Boolean).join(" · ");
     showModal(`<div class="modal-header"><h2 class="modal-title">${html(item.name)}</h2></div><div class="modal-body">
       <dl class="deployment-facts">${deploymentFact("Last recorded state", deploymentStatus(item))}${deploymentFact("Current node", connectionName(item.connection_id))}${item.container_id ? deploymentFact("Container", item.container_id) : ""}${deploymentFact("Image", item.image)}
-      ${deploymentFact("TCP port", item.host_port ? `${item.host_port} → ${item.container_port}` : "Unpublished")}${deploymentFact("Data mount", item.volume_path || "None")}${item.volume_name ? deploymentFact("Volume name", item.volume_name) : ""}
+      ${deploymentFact("TCP port", item.host_port ? `${item.host_port} → ${item.container_port}` : "Unpublished")}${deploymentFact("Data mount", item.volume_path || "None")}${item.nfs_volume ? deploymentFact("NFS volume", item.nfs_volume) : item.volume_name ? deploymentFact("Volume name", item.volume_name) : ""}
       ${item.route ? `<dt>Stable URL</dt><dd>${deploymentRouteLink(item.route)}</dd>${deploymentFact("Route status", item.route.status)}` : ""}
       ${item.pending ? deploymentFact("Pending placement", placement(item.pending)) : ""}${(item.retained || []).map(location => deploymentFact("Retained placement", placement(location))).join("")}</dl>
       ${item.message ? `<p class="notice">${html(item.message)}</p>` : ""}
-      ${item.status === "running" && !deploymentCanMove(item) ? `<p class="hint">${item.route ? "Moving requires an active route, an allowed host port and two managed nodes configured for Routebell." : "Moving requires Manage containers access on the current node and another direct Docker or Podman connection."}</p>` : ""}
+      ${item.nfs_volume ? `<p class="hint">NFS pins this application to its current node and disables automatic restarts.${canStart ? " After a reboot, use Start if stopped to check the mount before startup." : ""}${item.status === "failed" ? " Check the mount in Storage &amp; backups. Remove this failed deployment to release the volume before trying again." : ""}</p>` : item.status === "running" && !deploymentCanMove(item) ? `<p class="hint">${item.route ? "Moving requires an active route, an allowed host port and two managed nodes configured for Routebell." : "Moving requires Manage containers access on the current node and another direct Docker or Podman connection."}</p>` : ""}
+      ${canStart ? '<button type="button" class="btn small" id="detail-start">Start if stopped</button><p class="deployment-feedback" role="status"></p>' : ""}
       ${item.status === "route_pending" && item.route && !item.pending ? '<button type="button" class="btn small" id="detail-retry-route">Retry route</button><p class="deployment-feedback" role="status"></p>' : ""}
       ${deploymentCanRetire(item) ? '<details class="deployment-more"><summary>More actions</summary><button type="button" class="btn danger small" id="detail-retire">Remove application</button></details>' : ""}
       ${item.container_id ? `<div class="deployment-links"><a href="#/activity?${html(activityQuery(request, {view:"overview"}))}">Open workload</a><a href="#/activity?${html(activityQuery(request))}">Open logs</a></div>` : ""}</div>
       <div class="modal-footer"><button type="button" class="btn" data-action="close-modal">Close</button>${deploymentCanMove(item) ? '<button type="button" class="btn primary" id="detail-move">Move application</button>' : ""}</div>`, "deployment-modal");
     modalRoot.querySelectorAll(".deployment-links a").forEach(link => link.addEventListener("click", closeModal));
+    modalRoot.querySelector("#detail-start")?.addEventListener("click", async event => {
+      const button = event.currentTarget;
+      const feedback = button.nextElementSibling;
+      const report = (message, failed = false) => {
+        if (button.isConnected) feedback.textContent = message;
+        else toast(message, failed ? "error" : undefined);
+      };
+      button.disabled = true;
+      feedback.textContent = "Checking the NFS mount and application…";
+      try {
+        const result = await api(`/api/v1/deployments/${encodeURIComponent(item.id)}/start`, {
+          method:"POST", body:JSON.stringify({generation:item.generation, container_id:item.container_id}),
+        });
+        report(result.started ? `Started ${item.name}.` : `${item.name} is already running.`);
+      } catch (error) {
+        if (!(error instanceof AuthenticationRequired)) report(error.message, true);
+      } finally {
+        button.disabled = false;
+        void refreshDeploymentList();
+      }
+    });
     modalRoot.querySelector("#detail-retry-route")?.addEventListener("click", async event => {
       const button = event.currentTarget;
       const feedback = button.nextElementSibling;
@@ -4369,8 +4395,10 @@
       dismiss.textContent = "Close";
       try { await handler(); }
       catch (error) {
-        if (form.isConnected) feedback.textContent = error.message;
-        else if (!(error instanceof AuthenticationRequired)) toast(error.message, "error");
+        if (form.isConnected) {
+          feedback.textContent = error.message;
+          feedback.scrollIntoView({block:"nearest"});
+        } else if (!(error instanceof AuthenticationRequired)) toast(error.message, "error");
       }
       finally {
         submit.disabled = false;
@@ -4389,6 +4417,93 @@
     return env;
   }
 
+  function deploymentStorageOptions(snapshot, connectionID, attached) {
+    const node = snapshot?.nodes?.find(item => connectionID && item.connection_id === connectionID);
+    if (!node || snapshot.busy) return {create:false, volumes:[], hint:!snapshot ? "NFS unavailable. Refresh deployments and try again."
+      : !node ? "NFS is unavailable on this node." : "Storage is busy. Refresh deployments when the operation finishes."};
+    const volumes = (snapshot.volumes || []).filter(volume => volume.node === node.id && volume.profile === "nfs" &&
+      volume.name !== "vaultwarden" && volume.state === "ready" && !attached.has(volume.name));
+    const create = node.available > 0;
+    return {create, volumes, hint:!create ? "No free slots for new volumes on this node." : !volumes.length ? "No unattached NFS volumes are ready on this node." : ""};
+  }
+
+  function deploymentStorageFields(enabled) {
+    return `<div class="deployment-storage">
+      <fieldset class="storage-schedule"><legend>Storage</legend>
+        <label><input type="radio" name="storage" value="none" checked>None</label>
+        <label><input type="radio" name="storage" value="local">Local volume</label>
+        ${enabled ? `<label><input type="radio" name="storage" value="existing" disabled>Existing NFS</label>
+        <label><input type="radio" name="storage" value="new" disabled>New NFS</label>` : ""}
+      </fieldset>
+      <p class="hint" aria-live="polite" id="deployment-storage-hint"></p>
+      <div class="deployment-storage-fields" hidden>
+        ${enabled ? `<div id="deployment-volume-picker" hidden></div>
+        <label hidden>Volume name<input class="field" name="nfs_volume" disabled ${storageNameAttributes()}></label>` : ""}
+        <label>Container path<input class="field" name="volume_path" required disabled placeholder="/data" pattern="/.+" title="Enter an absolute directory path inside the container." spellcheck="false"></label>
+      </div>
+      ${enabled ? `<div id="deployment-schedule" hidden>${storageSchedule("hourly")}</div>` : ""}
+    </div>`;
+  }
+
+  function bindDeploymentStorage(form, attached) {
+    const fields = form.elements;
+    const node = form.querySelector("#deployment-node");
+    const hint = form.querySelector("#deployment-storage-hint");
+    const picker = form.querySelector("#deployment-volume-picker");
+    let snapshot, options;
+    function update() {
+      const mode = fields.storage.value;
+      const create = mode === "new";
+      const existing = mode === "existing";
+      form.querySelector(".deployment-storage-fields").hidden = fields.volume_path.disabled = mode === "none";
+      if (attached) {
+        fields.nfs_volume.closest("label").hidden = fields.nfs_volume.disabled = !create;
+        picker.hidden = !existing;
+        form.querySelector("#deployment-schedule").hidden = !create;
+      }
+      hint.textContent = mode === "local" ? "Runwake creates a named volume on the deployment node."
+        : existing || create ? "Runwake mounts the volume before startup. NFS pins the app to this node and disables automatic restarts."
+        : options?.hint || "";
+    }
+    function refresh(id) {
+      options = deploymentStorageOptions(snapshot, id, attached);
+      form.querySelector('[value="existing"]').disabled = !options.volumes.length;
+      form.querySelector('[value="new"]').disabled = !options.create;
+      const choices = options.volumes.map(volume => [volume.name, volume.name]);
+      picker.innerHTML = choices.length ? resourcePicker("deployment-volume", "NFS volume", "Choose a volume", choices, "", true) : "";
+      update();
+      if ((fields.storage.value === "existing" && !choices.length) || (fields.storage.value === "new" && !options.create)) {
+        hint.textContent = options.hint + " Choose another storage option or node.";
+      }
+    }
+    form.querySelector(".deployment-storage fieldset").addEventListener("change", update);
+    if (attached) {
+      hint.textContent = "Checking NFS availability…";
+      node.addEventListener("valuechange", event => refresh(event.detail.value));
+      fields.nfs_volume.addEventListener("input", () => validateStorageName(fields.nfs_volume, snapshot, attached));
+      api("/api/v1/storage").catch(() => null).then(result => {
+        if (!form.isConnected) return;
+        snapshot = result;
+        refresh(node.value);
+      });
+    }
+    return () => {
+      const mode = fields.storage.value;
+      if (mode === "none") return {};
+      const volume_path = fields.volume_path.value.trim();
+      if (!volume_path) throw new Error("Enter a container path.");
+      if (mode === "local") return {volume_path};
+      const available = deploymentStorageOptions(snapshot, node.value, attached);
+      if (mode === "new") {
+        if (!available.create) throw new Error(available.hint);
+        return {volume_path, nfs_volume:fields.nfs_volume.value, nfs_create:true, nfs_schedule:fields.schedule.value};
+      }
+      const volume = picker.querySelector("#deployment-volume")?.value;
+      if (!available.volumes.some(item => item.name === volume)) throw new Error("Choose an available NFS volume on this node.");
+      return {volume_path, nfs_volume:volume};
+    };
+  }
+
   function showDeploymentCreate() {
     const nodes = deploymentNodes();
     if (!nodes.length) return;
@@ -4398,11 +4513,12 @@
       <label>Public image<input class="field" name="image" required placeholder="e.g. nginx:alpine" spellcheck="false"></label>
       ${deploymentPicker(nodes, "Deployment node")}
       ${routing ? `<div><label class="deployment-route-choice"><input type="checkbox" name="publish_route" aria-describedby="deployment-route-hint"> Publish a stable URL</label><p class="hint" id="deployment-route-hint"></p><output class="deployment-url-preview" id="deployment-route-preview"></output></div>` : ""}
-      <details><summary>Ports, storage and environment</summary><div class="deployment-options">
+      ${deploymentStorageFields(state.deploymentNFS)}
+      <details><summary>Ports and environment</summary><div class="deployment-options">
         <fieldset class="deployment-ports"><legend>Published TCP port</legend><label>Host port<input type="number" class="field" name="host_port" min="1" max="65535"></label><label>Container port<input type="number" class="field" name="container_port" min="1" max="65535"></label></fieldset><p class="hint">Publishing a port makes it available on the host’s network interfaces. ${routing ? "Check firewall access on the deployment node." : "Configure external routes and firewall access separately."}</p>
-        <label>Data volume mount path<input class="field" name="volume_path" placeholder="/data" spellcheck="false"></label>
         <div><div id="deployment-variables"></div><button class="btn small" type="button" id="add-variable">Add environment variable</button></div>
       </div></details>`, "Deploy");
+    const storagePayload = bindDeploymentStorage(form, state.deploymentNFS);
     if (routing) {
       const fields = form.elements;
       const picker = form.querySelector("#deployment-node");
@@ -4418,7 +4534,7 @@
         fields.host_port.required = fields.container_port.required = publish;
         fields.name.maxLength = publish ? Math.min(63 - routing.prefix.length, 252 - routing.suffix.length - routing.prefix.length) : 63;
         fields.name.setCustomValidity(publish && (fields.name.value.length > fields.name.maxLength || fields.name.value.endsWith("-")) ? "Use a shorter DNS name ending in a letter or digit." : "");
-        hint.textContent = !eligible ? "Choose a node configured for Routebell to publish a URL." : publish ? `Publish a host port from ${routing.port_min} to ${routing.port_max} and enter the application’s container port.` : "Routebell keeps the same address when you move this application.";
+        hint.textContent = !eligible ? "Choose a node configured for Routebell to publish a URL." : publish ? `Publish a host port from ${routing.port_min} to ${routing.port_max} and enter the application’s container port.` : "Routebell assigns an HTTPS address based on the application name.";
         preview.textContent = publish && fields.name.validity.valid ? `https://${routing.prefix}${fields.name.value}.${routing.suffix}` : "";
       };
       picker.addEventListener("valuechange", event => update(event.detail.value));
@@ -4444,15 +4560,24 @@
       if (!node) throw new Error("Choose a deployment node.");
       const payload = { name: fields.name.value.trim(), image: fields.image.value.trim(), connection_id: node, env: deploymentEnvironment(form) };
       if (fields.publish_route?.checked) payload.publish_route = true;
-      if (fields.volume_path.value.trim()) payload.volume_path = fields.volume_path.value.trim();
+      Object.assign(payload, storagePayload());
       if (fields.host_port.value || fields.container_port.value) {
         if (!fields.host_port.value || !fields.container_port.value) throw new Error("Enter both the host port and the container port.");
         payload.host_port = Number(fields.host_port.value);
         payload.container_port = Number(fields.container_port.value);
       }
+      if (payload.nfs_volume) {
+        const feedback = form.querySelector(".deployment-feedback");
+        feedback.textContent = payload.nfs_create
+          ? "Creating and mounting the NFS volume before startup…" : "Checking the NFS mount before startup…";
+        feedback.scrollIntoView({block:"nearest"});
+      }
       let item;
       try { item = await api("/api/v1/deployments", {method:"POST", body:JSON.stringify(payload)}); }
-      finally { void refreshDeploymentList(); }
+      catch (error) {
+        if (!payload.nfs_volume || error instanceof AuthenticationRequired) throw error;
+        throw new Error(`${error.message} Check Deployments and Storage & backups before retrying. If the volume was created, choose Existing NFS.`);
+      } finally { void refreshDeploymentList(); }
       if (form.isConnected) showDeploymentDetails(item);
       else toast(`Deployed ${item.name}.`);
     });
@@ -4584,7 +4709,7 @@
     const form = deploymentForm(`Remove ${item.name}?`, `
       <p>${hasContainers ? `Runwake stops and removes this application’s containers on ${html([...new Set(locations.map(location => connectionName(location.connection_id)))].join(", "))}.` : "Runwake checks the node for containers before removing the failed deployment record."}</p>
       ${item.route ? `<p>Runwake takes ${deploymentRouteLink(item.route)} offline and releases the route.</p>` : ""}
-      ${item.volume_path ? "<p>Named data volumes remain on their nodes.</p>" : hasContainers ? "<p>Removing containers discards files in their writable layers.</p>" : ""}
+      ${item.nfs_volume ? `<p>NFS volume <strong>${html(item.nfs_volume)}</strong> and its backups are retained.</p>` : item.volume_path ? "<p>Named data volumes remain on their nodes.</p>" : hasContainers ? "<p>Removing containers discards files in their writable layers.</p>" : ""}
       ${volumes.length ? `<dl class="deployment-facts">${volumes.map(location => deploymentFact(connectionName(location.connection_id), location.volume_name)).join("")}</dl>` : ""}
       <label>Enter the application name to confirm<input class="field" name="confirmation" required autocomplete="off" spellcheck="false"></label>`, "Remove application", true);
     const button = form.querySelector('[type="submit"]');
@@ -4604,12 +4729,12 @@
       if (!form.isConnected) { toast(`Removed ${item.name}.`); return; }
       const retained = result.retained_volumes || [];
       showModal(`<div class="modal-header"><h2 class="modal-title">Removed ${html(item.name)}</h2></div><div class="modal-body">
-        ${retained.length ? `<p>Data volumes retained on their nodes</p><dl class="deployment-facts">${retained.map(location => deploymentFact(connectionName(location.connection_id), location.volume_name)).join("")}</dl>` : "<p>The application has been removed.</p>"}</div>
+        ${item.nfs_volume ? `<p>Retained NFS volume <strong>${html(item.nfs_volume)}</strong> and its backups.</p>` : retained.length ? `<p>Data volumes retained on their nodes</p><dl class="deployment-facts">${retained.map(location => deploymentFact(connectionName(location.connection_id), location.volume_name)).join("")}</dl>` : "<p>The application has been removed.</p>"}</div>
         <div class="modal-footer"><button type="button" class="btn" data-action="close-modal">Close</button></div>`, "deployment-modal");
     });
   }
   const storageSchedules = {off:"Off", hourly:"Hourly", daily:"Daily at 02:00 UTC"};
-  const storageActions = {create:"Creation", check:"Mount check", repair:"Repair", schedule:"Schedule update", backup:"Backup", verify:"Restore verification"};
+  const storageActions = {create:"Creation", check:"Mount check", mount:"Mount", "check-mount":"Mount check", repair:"Repair", schedule:"Schedule update", backup:"Backup", verify:"Restore verification"};
 
   function storageJob(volume) {
     const job = volume.job;
@@ -4756,21 +4881,29 @@
     </fieldset>`;
   }
 
+  function storageNameAttributes() {
+    return `required maxlength="32" pattern="[a-z]([a-z0-9\\-]*[a-z0-9])?" placeholder="e.g. photos" spellcheck="false" title="Use lowercase letters, digits or hyphens. Start with a letter and end with a letter or digit."`;
+  }
+
+  function validateStorageName(name, snapshot, attached) {
+    const reserved = ["controller", "vaultwarden"].includes(name.value) || name.value.endsWith("-tunnel") ||
+      attached?.has(name.value) || snapshot.volumes?.some(item => item.name === name.value) || snapshot.backups?.some(item => item.name === name.value);
+    name.setCustomValidity(reserved ? "This volume name is already in use or reserved." : "");
+  }
+
   function showStorageCreate(snapshot, submit) {
     const nodes = snapshot.nodes.filter(node => node.available > 0);
     const choices = nodes.map(node => [node.id, `${node.label || node.id} · ${node.available} free ${node.available === 1 ? "slot" : "slots"}`]);
     const form = deploymentForm("Create NFS volume", `
-      <label>Volume name<input class="field" name="name" required autofocus maxlength="32" pattern="[a-z]([a-z0-9\\-]*[a-z0-9])?" placeholder="e.g. photos" spellcheck="false" aria-describedby="volume-name-hint"></label>
+      <label>Volume name<input class="field" name="name" autofocus ${storageNameAttributes()} aria-describedby="volume-name-hint"></label>
       <p id="volume-name-hint" class="hint">Use up to 32 lowercase letters, digits or hyphens. Start with a letter and end with a letter or digit.</p>
       ${resourcePicker("storage-node", "Mount on node", "Choose a node", choices, nodes[0].id, true)}
       <div>Data directory<output class="deployment-url-preview"></output></div>
       ${storageSchedule("hourly")}
-      <p class="hint">Runwake mounts the directory on the node. Connect your application to it separately. For databases, use an application-aware backup.</p>`, "Create NFS volume");
+      <p class="hint">Runwake mounts the directory on the node. Choose Existing NFS when deploying an application on that node. For databases, use an application-aware backup.</p>`, "Create NFS volume");
     const name = form.elements.name;
     const preview = () => {
-      const reserved = ["controller", "vaultwarden"].includes(name.value) || name.value.endsWith("-tunnel") ||
-        snapshot.volumes.some(item => item.name === name.value) || snapshot.backups?.some(item => item.name === name.value);
-      name.setCustomValidity(reserved ? "This volume name is already in use or reserved." : "");
+      validateStorageName(name, snapshot);
       form.querySelector("output").textContent = `/mnt/runwake/${name.validity.valid ? name.value : "<name>"}/data`;
     };
     name.addEventListener("input", preview);

@@ -1,5 +1,5 @@
   const storageSchedules = {off:"Off", hourly:"Hourly", daily:"Daily at 02:00 UTC"};
-  const storageActions = {create:"Creation", check:"Mount check", repair:"Repair", schedule:"Schedule update", backup:"Backup", verify:"Restore verification"};
+  const storageActions = {create:"Creation", check:"Mount check", mount:"Mount", "check-mount":"Mount check", repair:"Repair", schedule:"Schedule update", backup:"Backup", verify:"Restore verification"};
 
   function storageJob(volume) {
     const job = volume.job;
@@ -146,21 +146,29 @@
     </fieldset>`;
   }
 
+  function storageNameAttributes() {
+    return `required maxlength="32" pattern="[a-z]([a-z0-9\\-]*[a-z0-9])?" placeholder="e.g. photos" spellcheck="false" title="Use lowercase letters, digits or hyphens. Start with a letter and end with a letter or digit."`;
+  }
+
+  function validateStorageName(name, snapshot, attached) {
+    const reserved = ["controller", "vaultwarden"].includes(name.value) || name.value.endsWith("-tunnel") ||
+      attached?.has(name.value) || snapshot.volumes?.some(item => item.name === name.value) || snapshot.backups?.some(item => item.name === name.value);
+    name.setCustomValidity(reserved ? "This volume name is already in use or reserved." : "");
+  }
+
   function showStorageCreate(snapshot, submit) {
     const nodes = snapshot.nodes.filter(node => node.available > 0);
     const choices = nodes.map(node => [node.id, `${node.label || node.id} · ${node.available} free ${node.available === 1 ? "slot" : "slots"}`]);
     const form = deploymentForm("Create NFS volume", `
-      <label>Volume name<input class="field" name="name" required autofocus maxlength="32" pattern="[a-z]([a-z0-9\\-]*[a-z0-9])?" placeholder="e.g. photos" spellcheck="false" aria-describedby="volume-name-hint"></label>
+      <label>Volume name<input class="field" name="name" autofocus ${storageNameAttributes()} aria-describedby="volume-name-hint"></label>
       <p id="volume-name-hint" class="hint">Use up to 32 lowercase letters, digits or hyphens. Start with a letter and end with a letter or digit.</p>
       ${resourcePicker("storage-node", "Mount on node", "Choose a node", choices, nodes[0].id, true)}
       <div>Data directory<output class="deployment-url-preview"></output></div>
       ${storageSchedule("hourly")}
-      <p class="hint">Runwake mounts the directory on the node. Connect your application to it separately. For databases, use an application-aware backup.</p>`, "Create NFS volume");
+      <p class="hint">Runwake mounts the directory on the node. Choose Existing NFS when deploying an application on that node. For databases, use an application-aware backup.</p>`, "Create NFS volume");
     const name = form.elements.name;
     const preview = () => {
-      const reserved = ["controller", "vaultwarden"].includes(name.value) || name.value.endsWith("-tunnel") ||
-        snapshot.volumes.some(item => item.name === name.value) || snapshot.backups?.some(item => item.name === name.value);
-      name.setCustomValidity(reserved ? "This volume name is already in use or reserved." : "");
+      validateStorageName(name, snapshot);
       form.querySelector("output").textContent = `/mnt/runwake/${name.validity.valid ? name.value : "<name>"}/data`;
     };
     name.addEventListener("input", preview);

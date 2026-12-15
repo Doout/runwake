@@ -14,7 +14,7 @@ const state = { connections: [
 ] };
 let timer, disconnected;
 const context = vm.createContext({
-  AbortController,
+  AbortController, AuthenticationRequired: class extends Error {},
   setTimeout(fn, ms) { assert.equal(ms, 4000); timer = fn; return 1; },
   clearTimeout() { timer = null; },
   MutationObserver: class { constructor(fn) { disconnected = fn; } observe() {} disconnect() {} },
@@ -60,6 +60,20 @@ context.showDeploymentDetails({...item, retained:[{connection_id:"west",volume_n
 assert.match(details, /west · Volume retained-data/);
 assert.match(details, /Open workload/);
 assert.match(details, /Open logs/);
+const nfs = {...item, nfs_volume:"photos"};
+let start;
+context.modalRoot.querySelector = selector => selector === "#detail-start" ? {addEventListener(_, handler) { start = handler; }} : null;
+context.showDeploymentDetails(nfs);
+assert.match(details, /NFS volume.*photos/s);
+assert.match(details, /Start if stopped/);
+assert.doesNotMatch(details, /Move application/);
+assert.equal(context.deploymentCanMove(nfs), false);
+assert.doesNotMatch(context.deploymentTable([nfs]), /data-move/);
+context.showDeploymentDetails({...nfs, status:"failed"});
+assert.match(details, /release the volume/);
+assert.doesNotMatch(details, /Start if stopped/);
+context.showDeploymentDetails({...nfs, pending:{connection_id:"west"}});
+assert.doesNotMatch(details, /Start if stopped/);
 const route = {hostname:"rw-store.apps.test", status:"active"};
 const routed = {...item, route, host_port:8100};
 assert.equal(context.deploymentCanMove(routed), false);
@@ -116,6 +130,25 @@ context.api = async (url, options) => {
   await refreshDeploymentList();
   assert.match(deploymentResults.innerHTML, /&lt;store>/);
   assert.equal(backupResults.innerHTML, "");
+  context.api = async () => ({storage_enabled:true, deployments:[nfs, {...nfs, nfs_volume:"docs", status:"failed"}, {...nfs, nfs_volume:"archive", status:"retired"}]});
+  context.loadStorage = () => {};
+  await refreshDeploymentList();
+  assert.deepEqual(Array.from(state.deploymentNFS), ["photos","docs"]);
+  const startButton = {isConnected:true, nextElementSibling:{}};
+  for (const started of [true, false]) {
+    context.api = async (url, options) => {
+      assert.equal(url, "/api/v1/deployments/app-1/start");
+      assert.equal(options.method, "POST");
+      assert.deepEqual(JSON.parse(options.body), {generation:2, container_id:item.container_id});
+      return {started};
+    };
+    await start({currentTarget:startButton});
+    assert.match(startButton.nextElementSibling.textContent, started ? /Started/ : /already running/);
+  }
+  context.api = async () => { throw new Error("Mount unavailable"); };
+  await start({currentTarget:startButton});
+  assert.equal(startButton.nextElementSibling.textContent, "Mount unavailable");
+  assert.equal(startButton.disabled, false);
   context.api = request;
   context.showDeploymentMove(item);
   assert.equal(rendered.action, "Preview move");
@@ -211,6 +244,12 @@ context.api = async (url, options) => {
   await submit();
   assert.deepEqual(requests.at(-1), {url:"/api/v1/deployments/app-1/retire", body:{name:item.name,generation:2}});
   assert.match(rendered.body, /retained-volume/);
+
+  context.showDeploymentRetire(nfs);
+  assert.match(rendered.body, /NFS volume.*photos.*retained/s);
+  confirmation.input();
+  await submit();
+  assert.match(rendered.body, /Retained NFS volume.*photos/s);
 
   const variable = (name, value) => ({querySelector: selector => ({value: selector.includes("key") ? name : value})});
   const envForm = {querySelectorAll: () => [variable("COLOR", "blue")]};
