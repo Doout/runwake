@@ -173,6 +173,7 @@
     const response = await fetch(path, { credentials: "same-origin", ...options, headers });
     if (response.status === 401) {
       state.authenticated = false;
+      closeWorkloadPreview();
       clearWorkloadImageChecks();
       clearWorkloadUpdateHistory();
       void refreshAuth();
@@ -414,6 +415,7 @@
 
   async function renderRoute() {
     if (!state.authReady || !state.authenticated) return;
+    closeWorkloadPreview();
     closeTopologyContextMenu();
     stopActivityStream();
     stopMetricStream();
@@ -485,6 +487,7 @@
     const response = await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" });
     if (!response.ok) throw new Error("Could not sign out. Try again.");
     state.authenticated = false;
+    closeWorkloadPreview();
     clearWorkloadImageChecks();
     clearWorkloadUpdateHistory();
     state.meta = null;
@@ -492,6 +495,7 @@
   }
 
   function renderLogin(status) {
+    closeWorkloadPreview();
     clearResourceInventory();
     clearWorkloadUpdateHistory();
     state.workloadRoutebell.clear();

@@ -173,6 +173,7 @@
     const response = await fetch(path, { credentials: "same-origin", ...options, headers });
     if (response.status === 401) {
       state.authenticated = false;
+      closeWorkloadPreview();
       clearWorkloadImageChecks();
       clearWorkloadUpdateHistory();
       void refreshAuth();
@@ -414,6 +415,7 @@
 
   async function renderRoute() {
     if (!state.authReady || !state.authenticated) return;
+    closeWorkloadPreview();
     closeTopologyContextMenu();
     stopActivityStream();
     stopMetricStream();
@@ -485,6 +487,7 @@
     const response = await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" });
     if (!response.ok) throw new Error("Could not sign out. Try again.");
     state.authenticated = false;
+    closeWorkloadPreview();
     clearWorkloadImageChecks();
     clearWorkloadUpdateHistory();
     state.meta = null;
@@ -492,6 +495,7 @@
   }
 
   function renderLogin(status) {
+    closeWorkloadPreview();
     clearResourceInventory();
     clearWorkloadUpdateHistory();
     state.workloadRoutebell.clear();
@@ -716,6 +720,7 @@
       more: "M5 12h.1M12 12h.1M19 12h.1",
       filter: "M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m6 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
       logs: "M4 5h16v14H4zM8 9l3 3-3 3m5 0h3",
+      preview: "M4 5h16v14H4zM13 5v14M16 9h1m-1 3h1m-1 3h1",
       layers: "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
       node: "M3 4h18v16H3ZM3 12h18M7 8h1m-1 8h1",
       cluster: "M12 2l9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v10",
@@ -1618,19 +1623,21 @@
 
   function workloadActionCell(item, request) {
     const logs = `<a class="workload-logs-link" href="#/activity?${html(activityQuery(request))}" aria-label="Open logs for ${html(item.name)}" title="Open logs for ${html(item.name)}">${workloadIcon("logs")}<span>Logs</span></a>`;
+    const previewLabel = html(`Preview ${item.name}`);
+    const preview = `<button type="button" class="workload-preview-trigger" data-action="open-workload-preview" aria-haspopup="dialog" aria-label="${previewLabel}" title="${previewLabel}">${workloadIcon("preview")}</button>`;
     const deploymentID = managedDeploymentID(item);
     if (deploymentID) {
       const query = new URLSearchParams({view:"deployments", app:deploymentID});
-      return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}<a class="workload-logs-link" href="#/workloads?${html(query.toString())}" title="Open deployment" aria-label="Open deployment for ${html(item.name)}">${workloadIcon("deployment")}</a></div></td>`;
+      return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}${preview}<a class="workload-logs-link" href="#/workloads?${html(query.toString())}" title="Open deployment" aria-label="Open deployment for ${html(item.name)}">${workloadIcon("deployment")}</a></div></td>`;
     }
     const manageable = item.platform === "docker" && canManageDockerConnection(item.connection_id) && item.uid;
     const autoUpdateAction = workloadAutoUpdateRowAction(item);
     if (!manageable && !autoUpdateAction) {
-      return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}</div></td>`;
+      return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}${preview}</div></td>`;
     }
     const menuID = `workload-actions-${item.connection_id}-${item.uid}`;
     const lifecycleAction = dockerContainerLifecycleAction(item);
-    return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}
+    return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}${preview}
       <div class="connection-action-menu workload-action-menu">
         <button type="button" class="connection-menu-trigger" data-action="toggle-connection-menu" title="Runtime actions" aria-label="Runtime actions for ${html(item.name)}" aria-haspopup="menu" aria-controls="${html(menuID)}" aria-expanded="false">
           <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.4"></circle><circle cx="10" cy="10" r="1.4"></circle><circle cx="16" cy="10" r="1.4"></circle></svg>
@@ -4606,6 +4613,132 @@
       idle = setTimeout(() => finish("ready"), 800);
     });
     return close;
+  }
+  let activeWorkloadPreview = null;
+
+  function closeWorkloadPreview() {
+    activeWorkloadPreview?.api.close();
+  }
+
+  function openWorkloadPreview(request, trigger) {
+    if (modalRoot.childElementCount) return;
+    closeWorkloadPreview();
+    const item = state.workloads.find(workload => matchesWorkloadRequest(workload, request));
+    const dialog = document.createElement("ui-dialog");
+    dialog.className = "workload-preview";
+    dialog.innerHTML = workloadPreviewMarkup(request, item);
+    activeWorkloadPreview = dialog;
+    let cancelLogs;
+    dialog.addEventListener("openchange", event => {
+      if (event.detail.value) return;
+      cancelLogs?.();
+      if (activeWorkloadPreview === dialog) activeWorkloadPreview = null;
+    });
+    dialog.addEventListener("openchangecomplete", event => {
+      if (event.detail.value) return;
+      dialog.remove();
+      if (activeWorkloadPreview || modalRoot.childElementCount || state.route?.path !== "/workloads") return;
+      // Inventory refreshes can replace a virtualized row while its dialog is open.
+      const row = trigger.isConnected ? null : [...document.querySelectorAll(".workload-table [data-metric-key]")]
+        .find(candidate => candidate.dataset.metricKey === metricKey(request));
+      const target = trigger.isConnected ? trigger : row?.querySelector('[data-action="open-workload-preview"]');
+      (target || document.getElementById("workload-search"))?.focus({ preventScroll: true });
+    });
+    document.body.append(dialog);
+    dialog.open = true;
+    if (item) cancelLogs = openInspectionLogPreview(request, snapshot => {
+      if (activeWorkloadPreview === dialog) renderWorkloadPreviewLogs(dialog, snapshot);
+    });
+  }
+
+  function workloadPreviewMarkup(request, item) {
+    const overview = `#/activity?${html(activityQuery(request, { view: "overview" }))}`;
+    const scope = [item?.kind || request.kind, item?.connection || connectionName(request.connection_id), request.topology_project || request.namespace].filter(Boolean).join(" / ");
+    return `<ui-dialog-backdrop class="preview-backdrop" hidden></ui-dialog-backdrop>
+      <ui-dialog-content class="preview-panel" initial-focus="ui-dialog-close button" hidden>
+        <header class="preview-toolbar">
+          <ui-dialog-description title="${html(scope)}">${workloadIcon(item?.platform === "docker" ? "cluster" : "layers")}${html(scope)}</ui-dialog-description>
+          <a href="${overview}">Overview ${workloadIcon("deployment")}</a>
+          <ui-dialog-close><button type="button" class="btn ghost icon-button" aria-label="Close preview" title="Close preview (Esc)">${activityIcon("M6 6l12 12M18 6 6 18")}</button></ui-dialog-close>
+        </header>
+        <section class="preview-summary">
+          <ui-dialog-title>${html(request.name)}</ui-dialog-title>
+          ${item ? workloadPreviewFacts(item) : '<p role="status">This workload is no longer in the inventory.</p>'}
+        </section>
+        <section class="preview-console" aria-label="Recent logs">
+          <header>${workloadIcon("logs")}<h2>Recent logs</h2>
+            <span class="preview-count"></span>
+            <a href="#/activity?${html(activityQuery(request))}">Full logs ${workloadIcon("deployment")}</a>
+          </header>
+          <div class="preview-message" role="status">${item ? "Loading recent logs…" : "Logs unavailable"}</div>
+          <div class="preview-lines mono" role="region" aria-label="Log output" tabindex="0" hidden></div>
+        </section>
+      </ui-dialog-content>`;
+  }
+
+  function workloadPreviewFacts(item) {
+    const docker = item.platform === "docker";
+    const stateText = workloadStateText(item);
+    const lifecycle = workloadLifecycleBucket(item);
+    const health = lifecycle === "running" ? item.docker?.health : "";
+    const status = health && !stateText.toLowerCase().includes(health.toLowerCase()) ? `${stateText} · ${health}` : stateText;
+    const evidence = docker ? dockerWorkloadStateDetail(item) : item.desired ? `${item.ready || 0}/${item.desired} ready` : "";
+    const images = docker ? [workloadImageReference(item).reference].filter(Boolean) : item.images || [];
+    const routes = workloadRouteLinks(item);
+    const key = metricKey(item);
+    const inactive = docker && ["dormant", "terminal"].includes(lifecycle);
+    const metric = workloadInventoryMetric(key, inactive);
+    return `<div class="preview-state">
+        <span class="workload-state-label ${statusBucket(item)}">${html(status)}</span>
+        ${evidence && !status.includes(evidence) ? `<span>${html(evidence)}</span>` : ""}
+      </div>
+      <dl class="preview-location">
+        ${images.length ? `<dt>${images.length > 1 ? "Images" : "Image"}</dt><dd>${images.map(image => `<code>${html(image)}</code>`).join("")}</dd>` : ""}
+        ${routes.length ? `<dt>${routes.length > 1 ? "Routes" : "Route"}</dt><dd>${routes.map(({ url }) => workloadRouteLink(url, true)).join("")}</dd>` : ""}
+      </dl>
+      <dl class="preview-metrics" data-metric-key="${html(key)}"${inactive ? ' data-workload-metric-inactive="true"' : ""}>
+        <div><dt>CPU</dt><dd data-metric-cell="cpu">${metricCPUCell(metric)}</dd></div>
+        <div><dt>Memory</dt><dd data-metric-cell="memory">${metricMemoryCell(metric)}</dd></div>
+        <div><dt>Restarts</dt><dd>${html(item.restarts ?? 0)}</dd></div>
+      </dl>`;
+  }
+
+  function renderWorkloadPreviewLogs(dialog, { status, lines }) {
+    const output = dialog.querySelector(".preview-lines");
+    const message = dialog.querySelector(".preview-message");
+    if (!lines.length) {
+      message.textContent = status === "unavailable" ? "Couldn’t load recent logs. Try opening full logs." : "No recent log output";
+      return;
+    }
+    message.hidden = true;
+    output.hidden = false;
+    dialog.querySelector(".preview-count").textContent = status === "unavailable" ? "Partial output"
+      : `${lines.length} ${lines.length === 1 ? "line" : "lines"}`;
+    for (const { timestamp, text, source, level } of lines) {
+      const row = document.createElement("div");
+      const time = document.createElement("time");
+      if (timestamp) {
+        time.dateTime = timestamp;
+        time.title = formatTime(timestamp, true);
+        time.textContent = formatTime(timestamp);
+      }
+      const entry = document.createElement("span");
+      if (source) {
+        const origin = document.createElement("bdi");
+        origin.textContent = source;
+        entry.append(origin, " ");
+      }
+      if (level === "warning" || level === "error") {
+        row.dataset.level = level;
+        const severity = document.createElement("strong");
+        severity.textContent = level === "warning" ? "WARN" : "ERROR";
+        entry.append(severity, " ");
+      }
+      entry.append(text);
+      row.append(time, entry);
+      output.append(row);
+    }
+    output.scrollTop = output.scrollHeight;
   }
 
   function renderTopology(params) {
@@ -11008,6 +11141,7 @@ current-context: runwake-openshift
     "confirm-restart-selected-containers",
     "confirm-delete-selected-containers",
     "open-selected-logs",
+    "open-workload-preview",
     "refresh-workloads",
     "check-workload-images",
     "toggle-workload-image-schedule",
@@ -11051,6 +11185,11 @@ current-context: runwake-openshift
           await performSelectedDockerRuntimeAction(target, "delete");
           break;
         case "open-selected-logs": openSelectedLogs(); break;
+        case "open-workload-preview": {
+          const row = target.closest("[data-workload]");
+          if (row) await openWorkloadPreview(JSON.parse(decodeURIComponent(row.dataset.workload)), target);
+          break;
+        }
         case "refresh-workloads":
           refreshWorkloads(state.filters.connection);
           break;
@@ -11687,6 +11826,7 @@ current-context: runwake-openshift
 
   document.addEventListener("keydown", event => {
     if (!state.authenticated) return;
+    if (document.querySelector("ui-dialog.workload-preview")) return;
     const selection = event.target.closest?.("[data-select-workload]");
     if (selection && event.shiftKey && event.key === " ") {
       event.preventDefault();

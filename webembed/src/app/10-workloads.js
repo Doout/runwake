@@ -125,6 +125,7 @@
       more: "M5 12h.1M12 12h.1M19 12h.1",
       filter: "M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m6 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
       logs: "M4 5h16v14H4zM8 9l3 3-3 3m5 0h3",
+      preview: "M4 5h16v14H4zM13 5v14M16 9h1m-1 3h1m-1 3h1",
       layers: "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
       node: "M3 4h18v16H3ZM3 12h18M7 8h1m-1 8h1",
       cluster: "M12 2l9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v10",
@@ -1027,19 +1028,21 @@
 
   function workloadActionCell(item, request) {
     const logs = `<a class="workload-logs-link" href="#/activity?${html(activityQuery(request))}" aria-label="Open logs for ${html(item.name)}" title="Open logs for ${html(item.name)}">${workloadIcon("logs")}<span>Logs</span></a>`;
+    const previewLabel = html(`Preview ${item.name}`);
+    const preview = `<button type="button" class="workload-preview-trigger" data-action="open-workload-preview" aria-haspopup="dialog" aria-label="${previewLabel}" title="${previewLabel}">${workloadIcon("preview")}</button>`;
     const deploymentID = managedDeploymentID(item);
     if (deploymentID) {
       const query = new URLSearchParams({view:"deployments", app:deploymentID});
-      return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}<a class="workload-logs-link" href="#/workloads?${html(query.toString())}" title="Open deployment" aria-label="Open deployment for ${html(item.name)}">${workloadIcon("deployment")}</a></div></td>`;
+      return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}${preview}<a class="workload-logs-link" href="#/workloads?${html(query.toString())}" title="Open deployment" aria-label="Open deployment for ${html(item.name)}">${workloadIcon("deployment")}</a></div></td>`;
     }
     const manageable = item.platform === "docker" && canManageDockerConnection(item.connection_id) && item.uid;
     const autoUpdateAction = workloadAutoUpdateRowAction(item);
     if (!manageable && !autoUpdateAction) {
-      return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}</div></td>`;
+      return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}${preview}</div></td>`;
     }
     const menuID = `workload-actions-${item.connection_id}-${item.uid}`;
     const lifecycleAction = dockerContainerLifecycleAction(item);
-    return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}
+    return `<td class="workload-action-cell"><div class="workload-row-actions">${logs}${preview}
       <div class="connection-action-menu workload-action-menu">
         <button type="button" class="connection-menu-trigger" data-action="toggle-connection-menu" title="Runtime actions" aria-label="Runtime actions for ${html(item.name)}" aria-haspopup="menu" aria-controls="${html(menuID)}" aria-expanded="false">
           <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.4"></circle><circle cx="10" cy="10" r="1.4"></circle><circle cx="16" cy="10" r="1.4"></circle></svg>

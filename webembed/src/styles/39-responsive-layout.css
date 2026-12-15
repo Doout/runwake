@@ -7,8 +7,10 @@
   .workload-table .workload-action-cell { background: inherit; padding-inline: 4px; }
   .workload-table .workload-action-cell:has([aria-expanded="true"]) { z-index: 4; }
   .workload-logs-link > span { display: none; }
-  .workload-table th:last-child { width: 80px; }
-  .workload-table-scroll { scroll-padding-inline-end: 80px; }
+  .workload-row-actions { --workload-action-size: 28px; }
+  .workload-row-actions .connection-menu-trigger { width: var(--workload-action-size); }
+  .workload-table th:last-child { width: 98px; }
+  .workload-table-scroll { scroll-padding-inline-end: 98px; }
   .workload-toolbar .search-wrap { flex-basis: min(28vw, 280px); }
 }
 @media (max-width: 900px) {
@@ -51,10 +53,10 @@
   .header-actions .btn { flex: 1; }
   .toolbar, .form-grid, .runtime-permission-options { grid-template-columns: 1fr; }
   .workload-table th:nth-child(1) { width: 48px; }
-  .workload-table th:nth-child(2) { width: min(calc(100vw - 252px), 170px); }
+  .workload-table th:nth-child(2) { width: min(calc(100vw - 270px), 170px); }
   .workload-table th:nth-child(3) { width: 98px; }
   .workload-sleep-summary { gap: 4px; }
-  .workload-sleep-summary .workload-running-toggle { max-width: calc(100vw - 204px); }
+  .workload-sleep-summary .workload-running-toggle { max-width: calc(100vw - 222px); }
   .workload-sleep-summary .workload-running-toggle > .workload-icon, .workload-asleep > :not(:first-child) { display: none; }
   .workload-wake-project { min-width: 94px; padding-inline: 5px; }
   .workload-sleep-details { flex: 0 1 auto; margin-left: auto; }

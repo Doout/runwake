@@ -15,6 +15,7 @@ const request = { connection_id: "cluster", kind: "Deployment", namespace: "dev"
 const state = { settings: {}, connections: [{ id: "cluster" }], metrics: new Map(), selectedWorkloads: new Set(), workloadErrors: {}, workloads: [], route: { path: "/activity" }, activityRenderID: 1 };
 const overview = {};
 const requests = [];
+let dispatchWorkloadAction;
 const context = vm.createContext({
   state, navigation, URL, URLSearchParams, AbortController,
   html: value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
@@ -24,8 +25,13 @@ const context = vm.createContext({
   loadWorkloads: ids => { requests.push([...ids]); state.workloads = [workload]; },
   resourceReturnParams: () => ({}),
   openResourceScope: () => "/resources",
+  registerActionHandler(domain, actions, handler) {
+    assert.equal(domain, "workloads");
+    assert.ok(actions.includes("open-workload-preview"));
+    dispatchWorkloadAction = handler;
+  },
 });
-for (const file of ["10-workloads", "11-workload-image-checks", "12-workload-support", "14-workload-image-updates", "15-workload-auto-updates", "16-container-route-links", "20-topology", "39-workload-overview", "40-activity-shell"]) {
+for (const file of ["10-workloads", "11-workload-image-checks", "12-workload-support", "14-workload-image-updates", "15-workload-auto-updates", "16-container-route-links", "20-topology", "39-workload-overview", "40-activity-shell", "73-workload-actions"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "src/app", file + ".js"), "utf8"), context);
 }
 
@@ -39,6 +45,23 @@ async function run() {
   const clusterRow = context.workloadRow(workload);
   assert.doesNotMatch(clusterRow, /kubernetes\.example|workload-tree|workload-routes/);
   assert.match(clusterRow, /colspan="3" headers="inventory-location inventory-state"[^>]*>.*Deployment.*dev.*1\/2 ready/);
+  assert.match(clusterRow, /data-action="open-workload-preview" aria-haspopup="dialog" aria-label="Preview queue" title="Preview queue"/);
+  const quotedRow = context.workloadRow({ ...workload, name: 'queue "worker"' });
+  assert.match(quotedRow, /aria-label="Preview queue &quot;worker&quot;" title="Preview queue &quot;worker&quot;"/);
+  const trigger = {
+    closest(selector) {
+      assert.equal(selector, "[data-workload]");
+      return { dataset: { workload: clusterRow.match(/ data-workload="([^"]+)"/)[1] } };
+    },
+  };
+  let opened;
+  context.openWorkloadPreview = (target, source) => { opened = [target, source]; };
+  await dispatchWorkloadAction("open-workload-preview", { target: trigger });
+  assert.equal(opened[0].connection_id, "cluster");
+  assert.equal(opened[0].kind, "Deployment");
+  assert.equal(opened[0].namespace, "dev");
+  assert.equal(opened[0].name, "queue");
+  assert.equal(opened[1], trigger);
 
   const stopped = { connection_id: "docker", platform: "docker", kind: "Container", name: "job", docker: { exit_code: 0, finished_at: "2026-10-19T12:00:00Z", mounts: [{ source: "/src", destination: "/data", read_only: true }] } };
   state.metrics.set(context.metricKey(stopped), { cpu_percent: 0, memory_bytes: 1048576 });
@@ -58,6 +81,7 @@ async function run() {
   context.relativeTime = value => value;
   assert.match(context.workloadRow(managedStop), /workload-state-label other"[^>]*>Stopped<\/span>.*Exit code 143/);
   assert.match(context.workloadRow(managedStop), /Open logs for job/);
+  assert.match(context.workloadRow(managedStop), /data-action="open-workload-preview"[^>]*aria-label="Preview job"/);
   assert.match(context.workloadRow(managedStop), /data-workload-metric-inactive="true"/);
   assert.doesNotMatch(context.workloadRow(managedStop), /0\.00%|1\.00 MiB/);
   assert.match(context.activityMetaHTML(managedStop, null, managedStop), /class="status other">Stopped<\/span>/);

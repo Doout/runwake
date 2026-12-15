@@ -5,6 +5,7 @@
     "confirm-restart-selected-containers",
     "confirm-delete-selected-containers",
     "open-selected-logs",
+    "open-workload-preview",
     "refresh-workloads",
     "check-workload-images",
     "toggle-workload-image-schedule",
@@ -48,6 +49,11 @@
           await performSelectedDockerRuntimeAction(target, "delete");
           break;
         case "open-selected-logs": openSelectedLogs(); break;
+        case "open-workload-preview": {
+          const row = target.closest("[data-workload]");
+          if (row) await openWorkloadPreview(JSON.parse(decodeURIComponent(row.dataset.workload)), target);
+          break;
+        }
         case "refresh-workloads":
           refreshWorkloads(state.filters.connection);
           break;

@@ -89,6 +89,7 @@
 
   document.addEventListener("keydown", event => {
     if (!state.authenticated) return;
+    if (document.querySelector("ui-dialog.workload-preview")) return;
     const selection = event.target.closest?.("[data-select-workload]");
     if (selection && event.shiftKey && event.key === " ") {
       event.preventDefault();
