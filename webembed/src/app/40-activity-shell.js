@@ -116,7 +116,7 @@
           <button type="button" class="btn small icon-button" data-action="toggle-log-shortcuts" aria-label="Keyboard shortcuts" aria-controls="log-shortcut-panel" aria-expanded="false" title="Keyboard shortcuts">${activityIcon("M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15.5h8")}</button>
         </div>
         <div id="log-filter-panel" class="log-tool-panel log-filter-popover" aria-label="Log filters" hidden>
-          <div class="log-tool-panel-heading"><div><strong>Filter logs</strong><small>Narrow this live buffer without changing it.</small></div><button type="button" class="btn ghost small" data-action="clear-log-filters" disabled>Reset</button></div>
+          <div class="log-tool-panel-heading"><div><strong>Filter logs</strong><small>Show only matching records in this stream.</small></div><button type="button" class="btn ghost small" data-action="clear-log-filters" disabled>Reset</button></div>
           <div class="log-filter-grid">
             <div class="log-filter-primary">
               <label>Level<select id="log-level-filter"><option value="">All levels</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option><option value="debug">Debug / trace</option><option value="system">Runtime events</option></select></label>
@@ -198,8 +198,8 @@
               <div id="log-results" class="log-results"><div class="log-inspector-empty">Search or apply filters to build a jump list.</div></div>
             </section>
             <section id="log-record-inspector" class="log-record-inspector">
-              <div class="log-inspector-heading"><div><strong>Record</strong><small>Select a line to inspect or reformat.</small></div>${investigationsAvailable() ? `<button type="button" class="btn ghost small" data-action="pin-selected-record" disabled>Pin</button>` : ""}</div>
-              <div id="log-record-detail" class="log-record-detail"><div class="log-inspector-empty">Select a log line.</div></div>
+              <div class="log-inspector-heading"><div><strong>Record details</strong></div>${investigationsAvailable() ? `<button type="button" class="btn ghost small" data-action="pin-selected-record" disabled>Pin</button>` : ""}</div>
+              <div id="log-record-detail" class="log-record-detail"><div class="log-inspector-empty">Select a line in the log to see its details.</div></div>
             </section>
           </aside>
         </div>

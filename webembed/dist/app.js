@@ -6121,8 +6121,7 @@
         : [registryStatus, registryCheck?.detail].filter(Boolean).join(". ");
     const registrySource = registryCheck?.registry_host
       || (registryCheck?.source === "registry" && registryCheck.status !== "unknown" ? "Public registry" : "");
-    const runtime = overviewFacts("Runtime", [
-      ["Image", isContainer ? workloadImageReference(workload).reference : workload.images],
+    const imageChecks = overviewFacts("Image checks", [
       ["Image comparison", imageComparison],
       ["Local tag", imageUpdate?.reference],
       ["Container image ID", imageUpdate?.running_id],
@@ -6133,6 +6132,9 @@
       ["Checked", overviewTime(registryCheck?.checked_at)],
       ["Running image config ID", registryCheck?.running_id],
       ["Registry image config ID", registryCheck?.registry_id],
+    ]);
+    const runtime = overviewFacts("Runtime", [
+      ["Image", isContainer ? workloadImageReference(workload).reference : workload.images],
       ["Health", docker.health],
       ["Wake manager", docker.wake_manager === "routebell" ? "Routebell" : ""],
       ["Restart policy", docker.restart_policy],
@@ -6174,7 +6176,11 @@
     return `${error ? `<p class="overview-message" role="status">Workload details unavailable · ${html(error)}</p>` : ""}
       <section class="overview-usage"><header><h2>Resource usage</h2><a href="${html(metricsURL)}">Live metrics <span aria-hidden="true">→</span></a></header>
       ${readings.length ? `<dl class="overview-readings">${readings.map(([label, value]) => `<div><dt>${html(label)}</dt><dd>${html(value)}</dd></div>`).join("")}</dl>${measuredAt ? `<p>Sampled ${html(measuredAt)}</p>` : ""}` : `<p>${html(sample?.error || "No resource sample available.")}</p>`}
-      </section>${routeSection}<div class="overview-columns">${runtime}${placement}</div>`;
+      </section>
+      <div class="overview-columns">
+        ${runtime || imageChecks ? `<div>${runtime}${imageChecks}</div>` : ""}
+        ${placement || routeSection ? `<div>${placement}${routeSection}</div>` : ""}
+      </div>`;
   }
 
   function normalizedActivityMeta(value) {
@@ -6294,7 +6300,7 @@
           <button type="button" class="btn small icon-button" data-action="toggle-log-shortcuts" aria-label="Keyboard shortcuts" aria-controls="log-shortcut-panel" aria-expanded="false" title="Keyboard shortcuts">${activityIcon("M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15.5h8")}</button>
         </div>
         <div id="log-filter-panel" class="log-tool-panel log-filter-popover" aria-label="Log filters" hidden>
-          <div class="log-tool-panel-heading"><div><strong>Filter logs</strong><small>Narrow this live buffer without changing it.</small></div><button type="button" class="btn ghost small" data-action="clear-log-filters" disabled>Reset</button></div>
+          <div class="log-tool-panel-heading"><div><strong>Filter logs</strong><small>Show only matching records in this stream.</small></div><button type="button" class="btn ghost small" data-action="clear-log-filters" disabled>Reset</button></div>
           <div class="log-filter-grid">
             <div class="log-filter-primary">
               <label>Level<select id="log-level-filter"><option value="">All levels</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option><option value="debug">Debug / trace</option><option value="system">Runtime events</option></select></label>
@@ -6376,8 +6382,8 @@
               <div id="log-results" class="log-results"><div class="log-inspector-empty">Search or apply filters to build a jump list.</div></div>
             </section>
             <section id="log-record-inspector" class="log-record-inspector">
-              <div class="log-inspector-heading"><div><strong>Record</strong><small>Select a line to inspect or reformat.</small></div>${investigationsAvailable() ? `<button type="button" class="btn ghost small" data-action="pin-selected-record" disabled>Pin</button>` : ""}</div>
-              <div id="log-record-detail" class="log-record-detail"><div class="log-inspector-empty">Select a log line.</div></div>
+              <div class="log-inspector-heading"><div><strong>Record details</strong></div>${investigationsAvailable() ? `<button type="button" class="btn ghost small" data-action="pin-selected-record" disabled>Pin</button>` : ""}</div>
+              <div id="log-record-detail" class="log-record-detail"><div class="log-inspector-empty">Select a line in the log to see its details.</div></div>
             </section>
           </aside>
         </div>

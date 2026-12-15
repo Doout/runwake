@@ -30,8 +30,7 @@
         : [registryStatus, registryCheck?.detail].filter(Boolean).join(". ");
     const registrySource = registryCheck?.registry_host
       || (registryCheck?.source === "registry" && registryCheck.status !== "unknown" ? "Public registry" : "");
-    const runtime = overviewFacts("Runtime", [
-      ["Image", isContainer ? workloadImageReference(workload).reference : workload.images],
+    const imageChecks = overviewFacts("Image checks", [
       ["Image comparison", imageComparison],
       ["Local tag", imageUpdate?.reference],
       ["Container image ID", imageUpdate?.running_id],
@@ -42,6 +41,9 @@
       ["Checked", overviewTime(registryCheck?.checked_at)],
       ["Running image config ID", registryCheck?.running_id],
       ["Registry image config ID", registryCheck?.registry_id],
+    ]);
+    const runtime = overviewFacts("Runtime", [
+      ["Image", isContainer ? workloadImageReference(workload).reference : workload.images],
       ["Health", docker.health],
       ["Wake manager", docker.wake_manager === "routebell" ? "Routebell" : ""],
       ["Restart policy", docker.restart_policy],
@@ -83,5 +85,9 @@
     return `${error ? `<p class="overview-message" role="status">Workload details unavailable · ${html(error)}</p>` : ""}
       <section class="overview-usage"><header><h2>Resource usage</h2><a href="${html(metricsURL)}">Live metrics <span aria-hidden="true">→</span></a></header>
       ${readings.length ? `<dl class="overview-readings">${readings.map(([label, value]) => `<div><dt>${html(label)}</dt><dd>${html(value)}</dd></div>`).join("")}</dl>${measuredAt ? `<p>Sampled ${html(measuredAt)}</p>` : ""}` : `<p>${html(sample?.error || "No resource sample available.")}</p>`}
-      </section>${routeSection}<div class="overview-columns">${runtime}${placement}</div>`;
+      </section>
+      <div class="overview-columns">
+        ${runtime || imageChecks ? `<div>${runtime}${imageChecks}</div>` : ""}
+        ${placement || routeSection ? `<div>${placement}${routeSection}</div>` : ""}
+      </div>`;
   }
