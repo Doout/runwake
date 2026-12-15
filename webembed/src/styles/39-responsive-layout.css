@@ -119,6 +119,24 @@
   .modal-backdrop { padding: 0; align-items: end; }
   .modal, .modal.wide { width: 100%; max-height: 94vh; border-radius: var(--radius-overlay) 12px 0 0; }
 }
+@media (max-width: 480px) {
+  .workload-running-toggle, .workload-sleep-summary {
+    /* Leave space for the sticky actions column and the table border. */
+    max-width: calc(100vw - 2 * var(--page-gutter) - 100px);
+  }
+  .workload-sleep-summary .workload-running-toggle { max-width: none; flex: 1 1 0; }
+  .workload-running-toggle > .workload-icon { display: none; }
+  .workload-group-compact { display: block; color: var(--muted); white-space: nowrap; }
+  .workload-running-detail, .workload-sleep-details, .workload-group-compact + .workload-asleep {
+    display: block;
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 @media (max-width: 360px) {
   .workload-name-heading-full { display: none; }
   .workload-name-heading-compact { display: inline; }

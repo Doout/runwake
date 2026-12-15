@@ -717,6 +717,11 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .workload-running-identity { display: flex; flex: 1; min-width: 0; align-items: center; gap: 9px; }
 .workload-running-name, .workload-running-connection { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .workload-running-name { font-weight: 680; }
+.workload-running-detail { display: contents; }
+.workload-group-compact { display: none; }
+:is(.workload-group-health, .workload-group-compact) { flex: none; font-size: var(--font-size-label); font-weight: 620; }
+:is(.workload-group-health, .workload-group-compact).bad { color: var(--failure-text); }
+:is(.workload-group-health, .workload-group-compact).warn { color: var(--warning-text); }
 .workload-running-connection { color: var(--muted); font-size: var(--font-size-data); font-weight: 500; display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
 .workload-running-connection > span { overflow: hidden; text-overflow: ellipsis; }
 .workload-running-connection .workload-icon { width: 13px; height: 13px; }

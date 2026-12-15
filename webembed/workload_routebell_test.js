@@ -9,6 +9,7 @@ async function run() {
   const group = {
     key: JSON.stringify(["one", "gallery"]), project: "gallery", connectionID: "one", connection: "Lab",
     metricKeys: [], running: 0, stopped: 2, paused: 0, updates: 0, items: [],
+    issues: { bad: { count: 0, names: [] }, warn: { count: 0, names: [] } },
   };
   const sleep = { project: "gallery", group: "routebell-gallery", state: "asleep", slept_at: "2026-11-30T00:00:00Z", can_wake: true };
   const connection = { id: "one", kind: "docker", mode: "direct", access_mode: "manage" };
@@ -63,6 +64,9 @@ async function run() {
   assert.equal(context.workloadLifecycleBucket({ ...stopped, labels: { "com.docker.compose.oneoff": "true" } }), "terminal");
   assert.equal(context.workloadLifecycleBucket({ ...stopped, docker: { ...stopped.docker, exit_code: 1 } }), "terminal");
   assert.match(render(), /aria-expanded="false"[\s\S]*<\/button>\s*<button[^>]*data-action="wake-workload-project"/);
+  group.issues.warn = { count: 1, names: ["worker"] };
+  assert.match(render(), /data-action="wake-workload-project"[\s\S]*class="workload-group-health warn" title="1 warning · worker"/);
+  group.issues.warn = { count: 0, names: [] };
   connection.access_mode = "view";
   assert.match(render(), /Asleep/);
   assert.doesNotMatch(render(), /Wake project/);

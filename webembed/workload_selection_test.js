@@ -174,7 +174,7 @@ function checkGroupedSelectionAndOffsets() {
   assert.match(heading, /<h1 class="page-title">Workloads<\/h1>/);
   assert.match(heading, /href="#\/workloads" aria-current="page">.*Inventory<\/a>/);
   assert.match(heading, /data-state="good"[^>]*><strong>7<\/strong> ready/);
-  assert.match(heading, /data-state="other"[^>]*><strong>1<\/strong> other/);
+  assert.match(heading, /data-state="other"[^>]*><strong>1<\/strong> exited/);
   state.filters.status = "good";
   context.setWorkloadViewItems([a]);
   assert.match(context.workloadResultState(), /data-state="" title="Clear state filter"><strong>1<\/strong> ready/);
@@ -340,6 +340,10 @@ function checkDormantProjects() {
   assert.equal(context.statusBucket(stopped), "other", "a confirmed stop ignores last-run health and the termination code");
   assert.equal(context.workloadStateText(paused), "Paused");
   assert.equal(context.statusBucket(paused), "other");
+  assert.match(context.workloadResultState(), /data-state="other"[^>]*title="Show matching workloads · 1 stopped · 2 paused · 1 exited"[^>]*><strong>4<\/strong> inactive/);
+  context.setWorkloadViewItems([...context.filteredWorkloads(), { name: "job", platform: "kubernetes", kind: "Pod", state: "Succeeded" }]);
+  assert.match(context.workloadResultState(), /data-state="other"[^>]*><strong>5<\/strong> other/);
+  refresh();
   const overview = context.workloadOverviewModel(context.filteredWorkloads());
   assert.equal(overview.groups[0].label, "gallery");
   const archive = overview.groups.find(group => group.label === "archive");
@@ -364,6 +368,42 @@ function checkDormantProjects() {
   state.filters.status = "";
   refresh();
   assert.equal(state.workloadExitedOpen, false);
+}
+
+async function checkCollapsedGroupHealth() {
+  const container = (name, state = "running", severity = "") => ({
+    ...item(name), state, severity, docker: { state: "running", compose_project: "gallery" },
+  });
+  const ready = container("ready");
+  const warnings = ["web", "cache", "search", "queue"].map(name => container(name, "running · unhealthy"));
+  const failed = container("database", "running", "error");
+  state.workloads = [ready, ...warnings, failed];
+  state.filters = { search: "", connection: [], namespace: [], status: "" };
+  const refresh = () => context.setWorkloadViewItems(context.filteredWorkloads());
+  refresh();
+  const groupKey = JSON.stringify(["one", "gallery"]);
+  const render = () => context.workloadRunningHeader(state.workloadRunningGroups.get(groupKey), 0);
+  assert.doesNotMatch(render(), /workload-group-health/);
+  state.workloadCollapsedGroups.add(groupKey);
+  refresh();
+  assert.match(render(), /class="workload-group-health bad" title="1 failed · database"/);
+  assert.match(render(), /class="workload-group-health warn" title="4 warnings · web, cache, search and 1 more"/);
+  assert.match(render(), /sr-only">4 warnings · web, cache, search and 1 more/);
+  assert.equal(state.workloadViewItems.length, 0);
+
+  const updateWorkloadView = context.updateWorkloadView;
+  context.updateWorkloadView = refresh;
+  context.document.querySelector = () => null;
+  context.CSS = { escape: value => value };
+  try {
+    await handleAction("filter-workload-state", { target: { dataset: { state: "warn" } } });
+    assert.match(render(), /aria-expanded="true"/);
+    assert.deepEqual(Array.from(state.workloadViewItems, workload => workload.name), warnings.map(workload => workload.name));
+  } finally {
+    context.updateWorkloadView = updateWorkloadView;
+    delete context.document.querySelector;
+    delete context.CSS;
+  }
 }
 
 function checkStoppedServices() {
@@ -532,6 +572,7 @@ async function run() {
   checkGroupedSelectionAndOffsets();
   checkGroupMetrics();
   checkDormantProjects();
+  await checkCollapsedGroupHealth();
   checkStoppedServices();
   checkOpenRuntimeMenuDuringScroll();
   await checkSelectionMenu();

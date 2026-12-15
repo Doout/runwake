@@ -1115,30 +1115,47 @@
     if (state.workloadExitedScope !== scope) {
       state.workloadExitedScope = scope;
       state.workloadCollapsedGroups = new Set();
-      state.workloadExitedOpen = Boolean(search.trim() || status === "bad" || status === "other");
+      state.workloadExitedOpen = Boolean(search.trim() || status === "bad" || status === "warn" || status === "other");
     }
     const main = [];
     const exited = [];
     const groups = new Map();
+    const counts = { good: 0, warn: 0, bad: 0, other: 0, stopped: 0, paused: 0, exited: 0 };
     for (const item of items) {
       const lifecycle = workloadLifecycleBucket(item);
+      const bucket = statusBucket(item);
+      counts[bucket]++;
+      const dormant = lifecycle === "dormant" ? dockerDormantState(item) : "";
+      if (bucket === "other") {
+        if (dormant) counts[dormant]++;
+        else if (item.platform === "docker" && lifecycle === "terminal" && dockerRuntimeState(item) === "exited") counts.exited++;
+      }
       if (item.platform === "docker" && lifecycle === "terminal") {
         exited.push(item);
       } else if (item.platform === "docker" && (lifecycle === "running" || lifecycle === "dormant")) {
         const project = composeProjectName(item);
         const key = workloadRunningGroupKey(item.connection_id, project);
         if (!groups.has(key)) {
-          const group = { key, project, connectionID: item.connection_id, connection: item.connection || item.connection_id, items: [], metricKeys: [], running: 0, stopped: 0, paused: 0, updates: 0 };
+          const group = {
+            key, project, connectionID: item.connection_id, connection: item.connection || item.connection_id,
+            items: [], metricKeys: [], running: 0, stopped: 0, paused: 0, updates: 0,
+            issues: { bad: { count: 0, names: [] }, warn: { count: 0, names: [] } },
+          };
           groups.set(key, group);
           main.push({ group });
         }
         const group = groups.get(key);
         group.items.push(item);
+        if (bucket === "bad" || bucket === "warn") {
+          const issue = group.issues[bucket];
+          issue.count++;
+          if (issue.names.length < 3) issue.names.push(item.name);
+        }
         if (lifecycle === "running") {
           group.running++;
           if (hasRegistryImageUpdate(workloadRegistryImageResult(item))) group.updates++;
         } else {
-          group[dockerDormantState(item)]++;
+          group[dormant]++;
         }
       } else {
         main.push({ item });
@@ -1175,11 +1192,6 @@
     state.workloadViewItems = visible;
     if (state.workloadSelectionAnchor && !state.workloadViewItems.some(item => metricKey(item) === state.workloadSelectionAnchor)) {
       state.workloadSelectionAnchor = "";
-    }
-    const counts = { good: 0, warn: 0, bad: 0, other: 0 };
-    for (const item of items) {
-      const bucket = statusBucket(item);
-      if (bucket in counts) counts[bucket]++;
     }
     state.workloadStateCounts = counts;
     state.workloadViewVersion += 1;
@@ -1914,32 +1926,55 @@
       .map(([count, label]) => `${count.toLocaleString()} ${label}`);
   }
 
+  function workloadGroupHealth({ issues }) {
+    return ["bad", "warn"].map(bucket => {
+      const { count, names } = issues[bucket];
+      if (!count) return "";
+      const label = `${count.toLocaleString()} ${bucket === "bad" ? "failed" : count === 1 ? "warning" : "warnings"}`;
+      const remaining = count - names.length;
+      const evidence = html(`${label} · ${names.join(", ")}${remaining ? ` and ${remaining.toLocaleString()} more` : ""}`);
+      return `<span class="workload-group-health ${bucket}" title="${evidence}"><span aria-hidden="true">${label}</span><span class="sr-only">${evidence}</span></span>`;
+    }).join("");
+  }
+
   function workloadRunningHeader(group, index) {
     const open = !state.workloadCollapsedGroups.has(group.key);
     const title = group.project || "Standalone containers";
     const running = group.running;
     const totalRunning = group.metricKeys.length;
     const count = running < totalRunning ? `${running.toLocaleString()} of ${totalRunning.toLocaleString()}` : running.toLocaleString();
-    const counts = [running ? `${count} running` : "", ...workloadDormantCounts(group)].filter(Boolean).join(" · ");
+    const dormantCounts = workloadDormantCounts(group);
+    const counts = [running ? `${count} running` : "", ...dormantCounts].filter(Boolean).join(" · ");
     const routebell = workloadRoutebellSleep(group);
     const waking = routebell && state.workloadWakeRequests.has(group.key);
     const canWake = routebell?.can_wake && canManageDockerConnection(group.connectionID);
+    const health = open ? "" : workloadGroupHealth(group);
+    const failures = open ? 0 : group.issues.bad.count;
+    const warnings = open ? 0 : group.issues.warn.count;
+    const updates = group.updates ? `${group.updates.toLocaleString()} ${group.updates === 1 ? "update" : "updates"}` : "";
+    const status = running ? `${running.toLocaleString()} running`
+      : dormantCounts.length > 1 ? `${(group.stopped + group.paused).toLocaleString()} inactive` : dormantCounts[0];
+    const compactLabel = failures && warnings ? `${(failures + warnings).toLocaleString()} issues`
+      : failures ? `${failures.toLocaleString()} failed`
+      : warnings ? `${warnings.toLocaleString()} ${warnings === 1 ? "warning" : "warnings"}`
+      : routebell ? "" : updates || status;
+    const compact = compactLabel ? `<span class="workload-group-compact ${failures ? "bad" : warnings ? "warn" : ""}" aria-hidden="true">${compactLabel}</span>` : "";
     const connection = `<span class="workload-running-connection" title="${html(group.connection)}">${workloadIcon("node")}<span>${html(group.connection)}</span></span>`;
-    const details = `<span class="workload-exited-count">${counts}</span>
-      ${group.updates ? `<span class="workload-image-update" title="Running containers with a new build or a newer published tag">${group.updates.toLocaleString()} ${group.updates === 1 ? "update" : "updates"}</span>` : ""}
+    const details = `<span class="workload-exited-count" title="${counts}">${counts}</span>
+      ${updates ? `<span class="workload-image-update" title="Running containers with a new build or a newer published tag">${updates}</span>` : ""}
       <span class="workload-exited-selection">${open ? "" : workloadHiddenSelection(group.items)}</span>`;
     const disclosure = `<button type="button" class="workload-exited-toggle workload-running-toggle" data-action="toggle-running-workloads" data-group="${html(group.key)}" aria-expanded="${open}">
       <span class="workload-exited-chevron" aria-hidden="true"></span>
       ${workloadIcon("layers")}
       <span class="workload-running-identity"><span class="workload-running-name" title="${html(title)}">${html(title)}</span>
-        ${routebell ? workloadAsleepEvidence(routebell) : details + connection}</span>
+        ${compact}${routebell ? workloadAsleepEvidence(routebell) : `<span class="workload-running-detail">${health}${details}${connection}</span>`}</span>
     </button>`;
     return `<tr class="workload-running-header" data-running-group="${html(group.key)}" aria-rowindex="${index + 2}">
     <td colspan="6" class="workload-running-summary">
       ${routebell ? `<div class="workload-sleep-summary">
         ${disclosure}
         ${canWake ? `<button type="button" class="workload-wake-project" data-action="wake-workload-project" data-group="${html(group.key)}" aria-label="${html(waking ? `Waking ${title}` : `Wake project ${title}`)}" aria-disabled="${Boolean(waking)}">${waking ? "Waking…" : "Wake project"}</button>` : ""}
-        <span class="workload-sleep-details">${connection}${details}</span>
+        <span class="workload-sleep-details">${health}${connection}${details}</span>
       </div>` : disclosure}
     </td>
     <td class="workload-group-cpu">${workloadGroupMetricCell(group, "cpu")}</td>
@@ -2021,11 +2056,17 @@
   function workloadResultState() {
     const selected = state.filters.status;
     const counts = state.workloadStateCounts;
-    const labels = { good: "ready", warn: counts.warn === 1 ? "needs attention" : "need attention", bad: "failed", other: "other" };
+    const known = counts.stopped + counts.paused + counts.exited === counts.other;
+    const inactive = known ? ["stopped", "paused", "exited"].filter(state => counts[state]) : [];
+    const inactiveLabel = inactive.length > 1 ? "inactive" : inactive[0];
+    const labels = { good: "ready", warn: counts.warn === 1 ? "needs attention" : "need attention", bad: "failed", other: inactiveLabel || "other" };
     return Object.entries(labels).filter(([bucket]) => selected ? selected === bucket : counts[bucket])
       .map(([bucket, label]) => {
-        const title = selected ? "Clear state filter" : "Show matching workloads";
-        return `<button type="button" class="workload-state-filter ${bucket}" data-action="filter-workload-state" data-state="${selected ? "" : bucket}" title="${title}"><strong>${counts[bucket].toLocaleString()}</strong> ${label}${selected ? '<span aria-hidden="true">×</span><span class="sr-only">Clear state filter</span>' : ""}</button>`;
+        const breakdown = bucket === "other" && inactive.length > 1
+          ? inactive.map(state => `${counts[state].toLocaleString()} ${state}`).join(" · ") : "";
+        const action = selected ? "Clear state filter" : "Show matching workloads";
+        const title = breakdown ? `${action} · ${breakdown}` : action;
+        return `<button type="button" class="workload-state-filter ${bucket}" data-action="filter-workload-state" data-state="${selected ? "" : bucket}" title="${title}"><strong>${counts[bucket].toLocaleString()}</strong> ${label}${breakdown ? `<span class="sr-only">${breakdown}</span>` : ""}${selected ? '<span aria-hidden="true">×</span><span class="sr-only">Clear state filter</span>' : ""}</button>`;
       }).join("");
   }
 

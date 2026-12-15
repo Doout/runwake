@@ -717,6 +717,11 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .workload-running-identity { display: flex; flex: 1; min-width: 0; align-items: center; gap: 9px; }
 .workload-running-name, .workload-running-connection { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .workload-running-name { font-weight: 680; }
+.workload-running-detail { display: contents; }
+.workload-group-compact { display: none; }
+:is(.workload-group-health, .workload-group-compact) { flex: none; font-size: var(--font-size-label); font-weight: 620; }
+:is(.workload-group-health, .workload-group-compact).bad { color: var(--failure-text); }
+:is(.workload-group-health, .workload-group-compact).warn { color: var(--warning-text); }
 .workload-running-connection { color: var(--muted); font-size: var(--font-size-data); font-weight: 500; display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
 .workload-running-connection > span { overflow: hidden; text-overflow: ellipsis; }
 .workload-running-connection .workload-icon { width: 13px; height: 13px; }
@@ -3644,6 +3649,24 @@ kbd {
   .inventory-status strong { grid-column: 2; margin-top: -5px; padding-bottom: 8px; color: var(--muted); }
   .modal-backdrop { padding: 0; align-items: end; }
   .modal, .modal.wide { width: 100%; max-height: 94vh; border-radius: var(--radius-overlay) 12px 0 0; }
+}
+@media (max-width: 480px) {
+  .workload-running-toggle, .workload-sleep-summary {
+    /* Leave space for the sticky actions column and the table border. */
+    max-width: calc(100vw - 2 * var(--page-gutter) - 100px);
+  }
+  .workload-sleep-summary .workload-running-toggle { max-width: none; flex: 1 1 0; }
+  .workload-running-toggle > .workload-icon { display: none; }
+  .workload-group-compact { display: block; color: var(--muted); white-space: nowrap; }
+  .workload-running-detail, .workload-sleep-details, .workload-group-compact + .workload-asleep {
+    display: block;
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 @media (max-width: 360px) {
   .workload-name-heading-full { display: none; }
