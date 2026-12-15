@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,9 @@ type controllerConfig struct {
 }
 
 type nodeConfig struct {
+	ConnectionID string `json:"connection_id,omitempty"`
+	RuntimeID    string `json:"runtime_id,omitempty"`
+
 	ID     string `json:"id"`
 	Label  string `json:"label"`
 	Target string `json:"target"`
@@ -49,17 +53,26 @@ func (c controllerConfig) node(id string) (nodeConfig, bool) {
 	return nodeConfig{}, false
 }
 
+var identityPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,255}$`)
+
 func (c controllerConfig) validate() error {
 	if len(c.Nodes) == 0 {
 		return errors.New("configure at least one storage node")
 	}
 	nodes := map[string]bool{}
+	connections, runtimes := map[string]bool{}, map[string]bool{}
 	ports := map[int]bool{}
 	for i, n := range c.Nodes {
 		if !validName(n.ID) || nodes[n.ID] || !nodePattern.MatchString(n.Target) || n.UID < 1 || n.UID > 2147483647 || len(n.Label) > 128 || strings.ContainsAny(n.Label, "\r\n") {
 			return fmt.Errorf("invalid or duplicate storage node at index %d", i)
 		}
 		nodes[n.ID] = true
+		if n.ConnectionID != "" || n.RuntimeID != "" {
+			if !identityPattern.MatchString(n.ConnectionID) || !identityPattern.MatchString(n.RuntimeID) || connections[n.ConnectionID] || runtimes[n.RuntimeID] {
+				return fmt.Errorf("invalid or duplicate storage deployment mapping at index %d", i)
+			}
+			connections[n.ConnectionID], runtimes[n.RuntimeID] = true, true
+		}
 		if n.Label == "" {
 			c.Nodes[i].Label = n.ID
 		}
@@ -128,7 +141,7 @@ func loadAllocations(path string, c controllerConfig) ([]allocation, error) {
 		}
 		names[a.Name], ports[a.Port] = true, true
 		if job := a.Job; job != nil && job.Status == "running" {
-			a.Job = &Job{Action: job.Action, Status: "interrupted", Message: "Controller restarted. Check the volume before retrying.", At: time.Now().UTC()}
+			a.Job = &Job{ID: job.ID, Action: job.Action, Status: "interrupted", Message: "Controller restarted. Check the volume before retrying.", At: time.Now().UTC()}
 			if a.State == "pending" {
 				a.State = "failed"
 			}

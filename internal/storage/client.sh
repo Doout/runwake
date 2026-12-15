@@ -18,7 +18,7 @@ if [[ $action == repair && $name == vaultwarden && $# == 3 ]]; then
     imported=true
     action=apply
 fi
-[[ $action == apply || $action == status ]] || fail 'action must be apply or status'
+[[ $action == apply || $action == status || ( $action == mount && $# == 5 ) ]] || fail 'action must be apply or status'
 [[ $name =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || fail 'invalid storage name'
 if [[ ! $port =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
     fail 'invalid port'
@@ -67,6 +67,9 @@ require_expected_mount() {
     ) || fail "$mount_path is not mounted"
     [[ $actual_source == "$source" && $fstype == nfs4 ]] ||
         fail "unexpected source or filesystem at $mount_path"
+    if [[ -n $registration && ,$options, != *,rw,* ]]; then
+        fail "managed mount at $mount_path must be writable"
+    fi
     for option in "port=$port" hard nodev nosuid noexec; do
         [[ ,$options, == *",$option,"* ]] || fail "mount at $mount_path is missing $option"
     done

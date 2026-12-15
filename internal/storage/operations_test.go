@@ -21,6 +21,10 @@ func fakeHostCommands(t *testing.T) string {
 echo "${0##*/} $*" >> "$LOG/args"
 /bin/cat > "$LOG/${0##*/}-$5"
 echo 'secret host diagnostics' >&2
+if [ "$FAIL_ONCE" = "${0##*/}" ] && [ ! -f "$LOG/failed" ]; then
+    : > "$LOG/failed"
+    exit 1
+fi
 if [ "$FAIL" = "${0##*/}" ]; then exit 1; fi
 `), 0700)
 		if err != nil {
@@ -105,5 +109,44 @@ func TestNodeFailureStopsBeforeBackup(t *testing.T) {
 	err := runOperation(context.Background(), managedVolume())
 	if err == nil || err.Error() != "node mount or volume verification failed" || strings.Count(readLog(t, dir, "args"), "\n") != 2 {
 		t.Fatalf("unexpected failure: %v", err)
+	}
+}
+
+func TestMountHostOperations(t *testing.T) {
+	for _, tc := range []struct {
+		action, failOnce, fail, want string
+		err                          error
+	}{
+		{"mount", "", "", "sudo/status ssh/status", nil},
+		{"check-mount", "", "", "sudo/status ssh/status", nil},
+		{"mount", "sudo", "", "sudo/status sudo/mount sudo/status ssh/status", nil},
+		{"mount", "ssh", "", "sudo/status ssh/status ssh/mount ssh/status", nil},
+		{"mount", "", "sudo", "sudo/status sudo/mount", errExport},
+		{"check-mount", "", "ssh", "sudo/status ssh/status", errMount},
+	} {
+		t.Run(tc.action+tc.failOnce+tc.fail, func(t *testing.T) {
+			dir := fakeHostCommands(t)
+			t.Setenv("FAIL_ONCE", tc.failOnce)
+			t.Setenv("FAIL", tc.fail)
+			op := managedVolume()
+			op.Action = tc.action
+			if err := runOperation(context.Background(), op); !errors.Is(err, tc.err) {
+				t.Fatal(err)
+			}
+			var steps []string
+			for _, line := range strings.Split(strings.TrimSpace(readLog(t, dir, "args")), "\n") {
+				if strings.Contains(line, "nfs-data") || !strings.Contains(line, op.ID) {
+					t.Fatal(line)
+				}
+				_, args, ok := strings.Cut(line, "bash -s -- ")
+				if !ok {
+					t.Fatal(line)
+				}
+				steps = append(steps, strings.Fields(line)[0]+"/"+strings.Fields(args)[0])
+			}
+			if strings.Join(steps, " ") != tc.want {
+				t.Fatalf("got %v want %s", steps, tc.want)
+			}
+		})
 	}
 }

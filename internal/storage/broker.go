@@ -34,7 +34,7 @@ func (b *broker) snapshot() Snapshot {
 		s.Volumes = append(s.Volumes, a.Volume)
 	}
 	for _, n := range b.config.Nodes {
-		node := Node{ID: n.ID, Label: n.Label}
+		node := Node{ID: n.ID, Label: n.Label, ConnectionID: n.ConnectionID, RuntimeID: n.RuntimeID}
 		for _, p := range n.Ports {
 			if !used[p] {
 				node.Available++
@@ -43,6 +43,14 @@ func (b *broker) snapshot() Snapshot {
 		s.Nodes = append(s.Nodes, node)
 	}
 	return s
+}
+
+func randomID() (string, error) {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", errors.New("could not generate storage ID")
+	}
+	return hex.EncodeToString(id[:]), nil
 }
 
 func (b *broker) allocate(a Action) (allocation, error) {
@@ -54,15 +62,15 @@ func (b *broker) allocate(a Action) (allocation, error) {
 		if slices.ContainsFunc(b.records, func(r allocation) bool { return r.Port == port }) {
 			continue
 		}
-		var id [16]byte
-		if _, err := rand.Read(id[:]); err != nil {
-			return allocation{}, errors.New("could not reserve volume")
+		id, err := randomID()
+		if err != nil {
+			return allocation{}, err
 		}
 		schedule := a.Schedule
 		if schedule == "" {
 			schedule = "off"
 		}
-		return allocation{ID: hex.EncodeToString(id[:]), Target: n.Target, UID: n.UID, Volume: Volume{Name: a.Name, Node: n.ID, Port: port, Profile: "nfs", Schedule: schedule}}, nil
+		return allocation{ID: id, Target: n.Target, UID: n.UID, Volume: Volume{Name: a.Name, Node: n.ID, Port: port, Profile: "nfs", Schedule: schedule}}, nil
 	}
 	return allocation{}, errors.New("no free storage ports on this node")
 }
@@ -102,7 +110,11 @@ func (b *broker) start(a Action) (int, error) {
 	if a.Action == "schedule" {
 		op.Schedule = a.Schedule
 	}
-	r.Job = &Job{Action: a.Action, Status: "running", Message: "Operation in progress.", At: time.Now().UTC()}
+	jobID, err := randomID()
+	if err != nil {
+		return 503, err
+	}
+	r.Job = &Job{ID: jobID, Action: a.Action, Status: "running", Message: "Operation in progress.", At: time.Now().UTC()}
 	if err := saveAllocations(b.path, next); err != nil {
 		b.writeFailed = true
 		return 503, errors.New("could not persist storage state")
@@ -117,7 +129,7 @@ func (b *broker) start(a Action) (int, error) {
 func (b *broker) execute(i int, op operation) {
 	defer b.workers.Done()
 	timeout := 45 * time.Minute
-	if op.Action == "check" {
+	if op.Action == "check" || op.Action == "check-mount" {
 		timeout = 2 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(b.ctx, timeout)
@@ -126,7 +138,7 @@ func (b *broker) execute(i int, op operation) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	r := &b.records[i]
-	job := &Job{Action: op.Action, Status: "succeeded", Message: "Operation completed.", At: time.Now().UTC()}
+	job := &Job{ID: r.Job.ID, Action: op.Action, Status: "succeeded", Message: "Operation completed.", At: time.Now().UTC()}
 	if err != nil {
 		job.Status, job.Message = "failed", "Storage operation failed."
 		switch {

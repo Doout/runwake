@@ -10,7 +10,7 @@ if [[ $action == repair && $name == vaultwarden && $# == 5 ]]; then
   imported=true
   action=apply
 fi
-[[ $action == apply || $action == status ]] || usage
+[[ $action == apply || $action == status || ( $action == mount && $# == 6 ) ]] || usage
 [[ $name =~ ^[a-z][a-z0-9-]{0,31}$ && $port =~ ^[0-9]+$ && $port -ge 1024 && $port -le 65535 && $uid =~ ^[0-9]+$ && ( $uid -gt 0 || ( $action == status && $uid == 0 ) ) && $target =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$ ]] || usage
 registration=${6:-}
 if (( $# == 6 )); then
@@ -140,6 +140,7 @@ check_or_install_unit() {
 }
 image=runwake-storage-ganesha:bookworm
 labels=()
+restore_export=false
 children=(attachments sends)
 if [[ -n $registration ]]; then
   image=runwake-storage-ganesha:managed-$registration
@@ -169,6 +170,15 @@ if [[ -n $registration ]]; then
   for path in "$config" "$base/live" "$base/live/data" "$base/live/.runwake-volume" "$config/Dockerfile" "$config/ganesha.conf"; do
     [[ ! -L $path ]] || fail 'Unexpected symlink'
   done
+  # Deployment may restore services only for the original registered data.
+  # Never fall through to initial provisioning on a missing registration or data path.
+  if [[ $action == mount ]]; then
+    [[ -d $base/live && $(stat -c '%u:%g:%a' "$base/live") == 0:0:755 &&
+       -d $base/live/data && $(stat -c '%u:%g:%a' "$base/live/data") == "$uid:$uid:700" &&
+       -f $base/live/.runwake-volume && $(cat "$base/live/.runwake-volume") == "$name" ]] || fail 'Missing or unsafe volume data'
+    restore_export=true
+    action=apply
+  fi
   if docker network inspect "$network" >/dev/null 2>&1; then
     [[ $(docker network inspect -f '{{index .Labels "runwake.registration"}}' "$network") == "$registration" &&
        $(docker network inspect -f '{{index .Options "com.docker.network.bridge.enable_icc"}}' "$network") == false ]] || fail 'Foreign network'
@@ -206,22 +216,24 @@ fi
 check_or_install_unit "$service" export_unit
 check_or_install_unit "$unit" tunnel_unit
 install -d -m 700 -o root -g root /etc/runwake-storage "$base" "$config"
-install -d -m 755 -o root -g root "$base/live"
-for child in "${children[@]}" .runwake-volume; do
-  [[ ! -L $base/live/$child ]] || { echo "Unexpected symlink: $child" >&2; exit 1; }
-done
-for child in "${children[@]}"; do
-  install -d -m 700 -o "$uid" -g "$uid" "$base/live/$child"
-done
-if [[ -e $base/live/.runwake-volume ]]; then
-  [[ $(cat "$base/live/.runwake-volume") == "$name" ]] || { echo 'Volume marker mismatch' >&2; exit 1; }
-else
-  printf '%s\n' "$name" > "$base/live/.runwake-volume"
+if [[ $restore_export == false ]]; then
+  install -d -m 755 -o root -g root "$base/live"
+  for child in "${children[@]}" .runwake-volume; do
+    [[ ! -L $base/live/$child ]] || { echo "Unexpected symlink: $child" >&2; exit 1; }
+  done
+  for child in "${children[@]}"; do
+    install -d -m 700 -o "$uid" -g "$uid" "$base/live/$child"
+  done
+  if [[ -e $base/live/.runwake-volume ]]; then
+    [[ $(cat "$base/live/.runwake-volume") == "$name" ]] || { echo 'Volume marker mismatch' >&2; exit 1; }
+  else
+    printf '%s\n' "$name" > "$base/live/.runwake-volume"
+    chown root:root "$base/live/.runwake-volume"
+    chmod 644 "$base/live/.runwake-volume"
+  fi
   chown root:root "$base/live/.runwake-volume"
   chmod 644 "$base/live/.runwake-volume"
 fi
-chown root:root "$base/live/.runwake-volume"
-chmod 644 "$base/live/.runwake-volume"
 cat > "$config/Dockerfile" <<'DOCKER'
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends nfs-ganesha nfs-ganesha-vfs && mkdir -p /var/run/ganesha && rm -rf /var/lib/apt/lists/*

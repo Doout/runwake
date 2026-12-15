@@ -68,7 +68,7 @@ func TestBrokerReservations(t *testing.T) {
 	}
 	requestBroker(t, b, `{"action":"check","name":"vaultwarden"}`, 409)
 	interrupted, err := loadAllocations(b.path, b.config)
-	if err != nil || interrupted[1].Job.Status != "interrupted" || interrupted[1].State != "failed" {
+	if err != nil || interrupted[1].Job.ID != accepted.Volumes[1].Job.ID || interrupted[1].Job.Status != "interrupted" || interrupted[1].State != "failed" {
 		t.Fatal(interrupted, err)
 	}
 	close(release)
@@ -168,4 +168,52 @@ func TestBrokerVerifyWhenMountFailed(t *testing.T) {
 	if v.State != "failed" || v.Job.Status != "succeeded" {
 		t.Fatal(v)
 	}
+}
+
+func TestControllerDeploymentMapping(t *testing.T) {
+	b := testBroker(t)
+	n := &b.config.Nodes[0]
+	n.ConnectionID, n.RuntimeID = "conn-1", "podman:123"
+	if err := b.config.validate(); err != nil {
+		t.Fatal(err)
+	}
+	got := requestBroker(t, b, "", 200).Nodes[0]
+	if got.ConnectionID != n.ConnectionID || got.RuntimeID != n.RuntimeID {
+		t.Fatal(got)
+	}
+	for _, pair := range [][2]string{{"conn-1", "docker"}, {"conn-2", "podman:123"}, {"conn-2", ""}, {"", "docker"}, {"conn-2", "bad id"}} {
+		c := b.config
+		c.Nodes = append(c.Nodes, nodeConfig{ID: "node2", Target: "operator@node2", UID: 1001, ConnectionID: pair[0], RuntimeID: pair[1]})
+		if c.validate() == nil {
+			t.Fatalf("accepted invalid mapping %q", pair)
+		}
+	}
+}
+
+func TestBrokerMountJobs(t *testing.T) {
+	b := testBroker(t)
+	for _, body := range []string{
+		`{"action":"mount","name":"vaultwarden"}`,
+		`{"action":"check-mount","name":"vaultwarden"}`,
+		`{"action":"mount","name":"unknown"}`,
+		`{"action":"check-mount","name":"a","schedule":"off"}`,
+	} {
+		requestBroker(t, b, body, 400)
+	}
+	seen := map[string]bool{}
+	for _, body := range []string{createVolume, `{"action":"mount","name":"a"}`, `{"action":"check-mount","name":"a"}`, `{"action":"check","name":"a"}`} {
+		accepted := requestBroker(t, b, body, 202).Volumes[1].Job
+		b.workers.Wait()
+		records, err := loadAllocations(b.path, b.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := records[1]
+		if accepted.ID == "" || seen[accepted.ID] || accepted.ID == v.ID || accepted.ID != v.Job.ID || v.Job.Status != "succeeded" || v.Schedule != "daily" || v.State != "ready" {
+			t.Fatalf("unexpected job transition %+v -> %+v", accepted, v.Job)
+		}
+		seen[accepted.ID] = true
+	}
+	b.records[1].State = "failed"
+	requestBroker(t, b, `{"action":"mount","name":"a"}`, 409)
 }

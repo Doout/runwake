@@ -29,7 +29,7 @@ func runOperation(ctx context.Context, op operation) error {
 	client := []string{op.Name, port}
 	backup := []string{op.Name, op.Target, port}
 	switch {
-	case op.Profile == "nfs" && op.Name != "vaultwarden" && registrationPattern.MatchString(op.ID):
+	case op.Profile == "nfs" && ValidVolumeName(op.Name) && registrationPattern.MatchString(op.ID):
 		server = append(server, op.ID)
 		client = append(client, op.ID, uid)
 		backup = append(backup, "nfs-data", op.ID)
@@ -39,12 +39,32 @@ func runOperation(ctx context.Context, op operation) error {
 		return errors.New("invalid storage profile")
 	}
 	timeout := 45 * time.Minute
-	if op.Action == "check" {
+	if op.Action == "check" || op.Action == "check-mount" {
 		timeout = time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	switch op.Action {
+	case "mount", "check-mount":
+		if op.Profile != "nfs" {
+			return errors.New("invalid storage profile")
+		}
+		// Restore the tunnel before probing a hard NFS mount, which may
+		// block indefinitely while the export is unavailable.
+		ensure := func(script, node string, params []string) error {
+			err := runHostScript(ctx, script, node, "status", params)
+			if err == nil || op.Action == "check-mount" || ctx.Err() != nil {
+				return err
+			}
+			if err := runHostScript(ctx, script, node, "mount", params); err != nil {
+				return err
+			}
+			return runHostScript(ctx, script, node, "status", params)
+		}
+		if err := ensure("server.sh", "", server); err != nil {
+			return err
+		}
+		return ensure("client.sh", op.Target, client)
 	case "create", "repair", "check", "schedule":
 		mode := "apply"
 		if op.Action == "check" {
