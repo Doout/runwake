@@ -1,0 +1,10 @@
+[Unit]
+Description=Start Vaultwarden when its storage is available
+
+[Timer]
+OnBootSec=30s
+OnCalendar=minutely
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

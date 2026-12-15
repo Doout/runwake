@@ -1,0 +1,45 @@
+[Unit]
+Description=Vaultwarden
+RequiresMountsFor=/mnt/runwake/vaultwarden
+BindsTo=mnt-runwake-vaultwarden.mount
+Requires=user@@UID@.service
+After=mnt-runwake-vaultwarden.mount user@@UID@.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=all
+User=runwake
+Environment=XDG_RUNTIME_DIR=/run/user/@UID@
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/@UID@/bus
+EnvironmentFile=/etc/runwake/vaultwarden.env
+ExecStartPre=/usr/local/libexec/runwake-storage-client status vaultwarden ${VAULTWARDEN_NFS_PORT}
+ExecStartPre=/usr/bin/test -d /mnt/runwake/vaultwarden/attachments
+ExecStartPre=/usr/bin/test ! -L /mnt/runwake/vaultwarden/attachments
+ExecStartPre=/usr/bin/test -w /mnt/runwake/vaultwarden/attachments
+ExecStartPre=/usr/bin/test -d /mnt/runwake/vaultwarden/sends
+ExecStartPre=/usr/bin/test ! -L /mnt/runwake/vaultwarden/sends
+ExecStartPre=/usr/bin/test -w /mnt/runwake/vaultwarden/sends
+ExecStartPre=/usr/bin/test -d /home/runwake/vaultwarden/data
+ExecStartPre=/usr/bin/test ! -L /home/runwake/vaultwarden/data
+ExecStartPre=/usr/bin/test ! -e /home/runwake/vaultwarden/data/config.json
+ExecStartPre=/usr/bin/test ! -L /home/runwake/vaultwarden/data/config.json
+ExecStartPre=/usr/bin/test ! -L /home/runwake/vaultwarden/data/db.sqlite3
+ExecStartPre=/usr/bin/test -s /home/runwake/vaultwarden/data/db.sqlite3
+ExecStartPre=/usr/bin/test ! -L /home/runwake/vaultwarden/data/rsa_key.pem
+ExecStartPre=/usr/bin/test -s /home/runwake/vaultwarden/data/rsa_key.pem
+ExecStart=/usr/bin/podman run --rm --name runwake-vaultwarden --pull=never --sdnotify=conmon \
+    --publish ${VAULTWARDEN_BIND}:80 \
+    --volume /home/runwake/vaultwarden/data:/data \
+    --volume /mnt/runwake/vaultwarden/attachments:/data/attachments \
+    --volume /mnt/runwake/vaultwarden/sends:/data/sends \
+    --env DOMAIN \
+    --env SIGNUPS_ALLOWED=false \
+    --env INVITATIONS_ALLOWED=false \
+    ${VAULTWARDEN_IMAGE}
+ExecStop=/usr/bin/podman stop --ignore --time 20 runwake-vaultwarden
+Restart=on-failure
+RestartSec=15s
+TimeoutStartSec=90s
+TimeoutStopSec=45s
