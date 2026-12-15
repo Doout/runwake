@@ -22,7 +22,7 @@
   vertical-align: middle;
   color: var(--text);
 }
-.deployment-table tbody th .table-text-action:hover { color: var(--accent); }
+.workload-management-page .deployment-table tbody th .table-text-action:hover:not(:disabled) { color: var(--accent-text); }
 .deployment-status { display: inline-flex; align-items: center; gap: 6px; text-transform: capitalize; }
 .deployment-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .deployment-status[data-status="running"] { color: var(--success-text); }
@@ -56,5 +56,5 @@
 .deployment-route-choice + .hint { margin-top: 4px; }
 .deployment-url-preview { display: block; overflow-wrap: anywhere; }
 .deployment-url-preview:not(:empty) { margin-top: 4px; }
-.deployment-url { color: var(--accent); overflow-wrap: anywhere; }
+.deployment-url { color: var(--accent-text); overflow-wrap: anywhere; }
 .deployment-table .deployment-url { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }

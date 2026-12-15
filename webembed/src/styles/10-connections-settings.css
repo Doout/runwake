@@ -1,15 +1,21 @@
-.connection-onboarding { max-width: 680px; padding-block: 24px; }
+.connection-onboarding {
+  max-width: 600px;
+  padding: 18px 16px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-overlay);
+  background: var(--surface);
+}
 .connection-onboarding h2, .ssh-profile-empty h2 {
   margin: 0;
   color: var(--text);
   font-size: var(--font-size-title);
   font-weight: 650;
 }
-.connection-choice-list { margin-top: 18px; display: grid; }
+.connection-choice-list { margin-top: 12px; display: grid; }
 .connection-choice {
   min-width: 0;
-  min-height: 64px;
-  padding: 10px 0;
+  min-height: 60px;
+  padding: 10px 2px;
   border: 0;
   border-top: 1px solid var(--border);
   background: transparent;
@@ -20,7 +26,7 @@
   gap: 12px;
   text-align: left;
 }
-.connection-choice:hover { background: var(--surface-row); }
+.connection-choice:hover { color: var(--accent-text); background: var(--surface-2); }
 .connection-choice strong, .connection-choice small { display: block; }
 .connection-choice small {
   margin-top: 3px;
@@ -28,10 +34,16 @@
   font-size: var(--font-size-data);
   line-height: 1.4;
 }
-.connection-choice-arrow { color: var(--accent); font-size: var(--font-size-title); }
-.connection-filter-empty { padding-block: 26px; color: var(--muted); }
+.connection-choice-arrow { color: var(--accent-text); font-size: var(--font-size-title); }
+.connection-filter-empty {
+  padding: 20px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-overlay);
+  background: var(--surface);
+  color: var(--muted);
+}
 
-.field-with-unit { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 54px; align-items: center; gap: 6px; }
+.field-with-unit { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 48px; align-items: center; gap: 8px; }
 .field-with-unit .field { font-variant-numeric: tabular-nums; }
 .field-with-unit span {
   color: var(--muted);

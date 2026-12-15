@@ -567,7 +567,7 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .workload-area-nav a[aria-current] { font-weight: 620; color: var(--text); border-bottom-color: var(--accent); }
 .workload-update-filter { white-space: nowrap; }
 .workload-toolbar .workload-update-filter[aria-pressed="true"] { background: var(--blue-bg); border-color: var(--accent); color: var(--info-text); }
-.fleet-surface { color: var(--muted); font-size: var(--font-size-body); overflow-wrap: anywhere; }
+.fleet-surface { min-width: 0; color: var(--muted); font-size: var(--font-size-body); overflow-wrap: anywhere; }
 .fleet-heading, .fleet-roster-heading, .update-history-controls, .update-history-footer {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 18px;
 }
@@ -578,7 +578,14 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .fleet-heading p { margin: 3px 0 0; }
 .fleet-heading .resource-picker, .update-history-controls .resource-picker { width: min(16rem, 100%); }
 .fleet-schedule-heading { margin: 0 0 12px; font-size: var(--font-size-title); color: var(--text); }
-.fleet-maintenance { container: maintenance-window / inline-size; margin-top: 20px; padding: 14px 0 0; border-top: 1px solid var(--border); }
+.fleet-maintenance {
+  container: maintenance-window / inline-size;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-overlay);
+  background: var(--surface);
+}
 .fleet-maintenance h3 { margin-bottom: 4px; }
 .fleet-maintenance p { margin: 0; }
 .fleet-maintenance-summary, .fleet-maintenance-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
@@ -598,14 +605,21 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .workload-image-schedule-error { color: var(--warning-text); }
 .fleet-surface .btn[aria-disabled="true"] { color: var(--muted); cursor: wait; }
 .fleet-roster-heading { padding: 24px 0 12px; }
-.fleet-roster-filter { display: flex; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.fleet-roster-filter { display: flex; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .fleet-roster-filter a { display: inline-grid; place-items: center; min-height: 30px; padding: 0 12px; color: var(--muted); text-decoration: none; }
 .fleet-roster-filter a[aria-current] { color: var(--text); background: var(--surface-2); border-radius: 4px; }
 .fleet-roster-note { margin-bottom: 10px; }
-.fleet-empty, .update-history-footer { padding: 20px 12px; border-top: 1px solid var(--border); }
-.fleet-table-scroll { max-width: 100%; min-width: 0; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.fleet-empty {
+  margin: 0;
+  padding: 16px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-overlay);
+  background: var(--surface);
+}
+.update-history-footer { padding: 12px 0; }
+.fleet-table-scroll { max-width: 100%; min-width: 0; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-overlay); background: var(--surface); }
 .fleet-table-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.fleet-table { background: var(--surface); font-size: var(--font-size-data); color: var(--text-soft); }
+.fleet-table { background: var(--surface); font-size: var(--font-size-body); color: var(--text-soft); }
 .fleet-table :is(th, td) { text-align: start; white-space: nowrap; overflow-wrap: normal; }
 .fleet-table th { height: auto; padding: 8px 12px; }
 .fleet-table td { padding: 4px 12px; }

@@ -1,7 +1,13 @@
-.watchtower-panel { margin: 0 0 12px; padding: 12px 0; border-block: 1px solid var(--border); }
+.watchtower-panel {
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-overlay);
+  background: var(--surface);
+}
 .watchtower-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
-.watchtower-panel h2 { margin: 0; font-size: 14px; }
-.watchtower-panel h3 { margin: 16px 0 8px; font-size: 14px; }
+.watchtower-panel h2 { margin: 0; font-size: var(--font-size-title); }
+.watchtower-panel h3 { margin: 16px 0 8px; font-size: var(--font-size-body); }
 .watchtower-panel p { color: var(--muted); margin: 8px 0; line-height: 1.5; }
 .watchtower-panel code, .watchtower-panel small { overflow-wrap: anywhere; }
 .watchtower-workers, .watchtower-groups ul { list-style: none; margin: 0; padding: 0; }
@@ -12,31 +18,19 @@
 .watchtower-groups summary span { color: var(--muted); margin-left: 6px; }
 .watchtower-groups li { padding: 4px 0 4px 18px; overflow-wrap: anywhere; }
 
-.workload-management-page .fleet-surface,
-.workload-management-page .fleet-table-scroll { min-width: 0; }
-.workload-management-page .fleet-table-scroll {
-  border: 0;
-  border-block: 1px solid var(--border);
-  border-radius: 0;
-}
-.workload-management-page .fleet-table {
-  background: var(--bg);
-  color: var(--text-soft);
-  font-size: 13px;
-}
 .workload-management-page .fleet-table thead th {
-  height: 32px;
-  padding: 0 10px;
-  background: var(--bg);
+  height: 36px;
+  padding: 0 14px;
+  background: var(--surface-header);
   color: var(--muted);
   font-size: var(--font-size-data);
-  font-weight: 550;
+  font-weight: 600;
   letter-spacing: normal;
   text-transform: none;
 }
 .workload-management-page .fleet-table tbody :is(th, td) {
-  height: 40px;
-  padding: 0 10px;
+  height: 42px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--border-soft);
   font-size: inherit;
 }
@@ -57,17 +51,14 @@
   padding-inline: 6px;
   border: 0;
   background: transparent;
-  color: var(--muted);
+  color: var(--accent-text);
   text-decoration: none;
   white-space: nowrap;
 }
-.workload-management-page .fleet-table .table-text-action:hover:not(:disabled) {
-  color: var(--accent);
-  background: var(--surface-3);
-}
-.workload-management-page .fleet-empty {
-  margin: 0;
-  padding: 14px 0;
+.workload-management-page .fleet-table .table-text-action:is(:disabled, [aria-disabled="true"]) { color: var(--muted); }
+.workload-management-page .fleet-table .table-text-action:hover:not(:disabled, [aria-disabled="true"]) {
+  color: var(--accent-text);
+  background: var(--blue-bg);
 }
 .workload-management-page .fleet-empty strong { color: var(--text); }
 .workload-management-page .fleet-empty p { margin: 5px 0 0; }
@@ -87,8 +78,10 @@
 #workload-update-history .outcome-col { width: 10.75rem; }
 #workload-update-history .actions-col { width: 11.5rem; }
 #workload-update-history .history-day th {
-  height: 34px;
+  height: 30px;
   background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--font-size-data);
 }
 #workload-update-history .update-history-footer {
   border: 0;
@@ -107,20 +100,16 @@
 }
 .fleet-automation-controls .resource-picker { width: min(15rem, 100%); }
 .fleet-automation-controls p { margin: 0; }
-#workload-auto-updates .fleet-schedule-heading { margin: 0 0 5px; font-size: 14px; }
-#workload-auto-updates .fleet-roster-heading { padding: 12px 0 8px; gap: 6px; }
-#workload-auto-updates .fleet-roster-heading h3 { font-size: 14px; }
-#workload-auto-updates .fleet-roster-filter { padding: 0; gap: 12px; border: 0; }
+#workload-auto-updates .fleet-schedule-heading { margin: 0 0 4px; }
+#workload-auto-updates .fleet-roster-heading { padding: 16px 0 8px; gap: 8px; }
 #workload-auto-updates .fleet-roster-filter a {
-  padding: 0 2px;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
+  min-height: 28px;
+  padding-inline: 10px;
 }
 #workload-auto-updates .fleet-roster-filter a[aria-current] {
-  background: transparent;
-  border-bottom-color: var(--accent);
+  color: var(--accent-text);
+  background: var(--blue-bg);
 }
-#workload-auto-updates .fleet-maintenance { margin-top: 12px; padding-top: 10px; }
 .fleet-maintenance-bar {
   display: flex;
   align-items: center;
@@ -136,6 +125,7 @@
 #workload-auto-updates .schedule-table { min-width: 32rem; }
 
 @media (max-width: 650px) {
+  .workload-management-page .fleet-table :is(thead, tbody) :is(th, td) { padding-inline: 10px; }
   .workload-management-page .fleet-table .table-text-action { min-height: 44px; }
   #workload-update-history .update-history-controls .resource-picker { flex: 1 1 135px; width: auto; }
   #workload-update-history #update-history-trigger { width: auto; }

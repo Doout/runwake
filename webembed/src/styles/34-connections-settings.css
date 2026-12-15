@@ -4,25 +4,26 @@
   max-width: none;
 }
 :is(.connections-page, .settings-page) .page-header {
-  min-height: 52px;
-  margin-bottom: 14px;
+  min-height: 54px;
+  margin-bottom: 16px;
   border-bottom: 1px solid var(--border);
   align-items: center;
-  gap: 24px;
+  justify-content: flex-start;
+  gap: 20px;
 }
 :is(.connections-page, .settings-page) .header-actions { margin-inline-start: auto; }
 .connection-filters.view-tabs,
 .settings-tabs.view-tabs {
-  align-self: stretch;
+  align-self: center;
   height: auto;
   border: 0;
-  align-items: stretch;
-  gap: 18px;
+  align-items: center;
 }
-:is(.connection-filters, .settings-tabs) .view-tab { height: auto; white-space: nowrap; }
+:is(.connection-filters, .settings-tabs) .view-tab { white-space: nowrap; }
 
 .connection-status-strip {
-  min-height: 29px;
+  min-height: 28px;
+  margin-bottom: 6px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -44,7 +45,13 @@
   background: var(--yellow);
 }
 .connection-registry-scroll,
-.ssh-profile-list { overflow-x: auto; }
+.ssh-profile-list {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-overlay);
+  background: var(--surface);
+}
 .connection-registry-scroll:focus-visible,
 .ssh-profile-list:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
@@ -53,7 +60,7 @@
 .ssh-profile-columns,
 .ssh-profile-row {
   min-width: 0;
-  padding-inline: 8px;
+  padding-inline: 14px;
   display: grid;
   column-gap: 14px;
   align-items: center;
@@ -64,11 +71,12 @@
 .ssh-profile-row { grid-template-columns: minmax(120px, 1.1fr) minmax(110px, 1fr) minmax(124px, .9fr) minmax(110px, .85fr) minmax(70px, .7fr) 132px; }
 .connection-registry-head,
 .ssh-profile-columns {
-  min-height: 34px;
+  min-height: 36px;
   border-bottom: 1px solid var(--border);
+  background: var(--surface-header);
   color: var(--muted);
   font-size: var(--font-size-label);
-  font-weight: 550;
+  font-weight: 600;
   white-space: nowrap;
 }
 .connection-registry-row,
@@ -77,7 +85,9 @@
   border-bottom: 1px solid var(--border-soft);
 }
 .connection-registry-row:hover,
-.ssh-profile-row:hover { background: var(--surface-row); }
+.ssh-profile-row:hover { background: var(--surface-2); }
+.connection-registry-row:last-child,
+.ssh-profile-row:last-child { border-bottom: 0; }
 .connection-runtime { min-width: 0; display: flex; align-items: center; gap: 8px; }
 .ssh-profile-identity { min-width: 0; }
 .registry-record-name {
@@ -108,7 +118,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.connection-kind { flex: none; }
+.connection-kind {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 2px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: var(--font-size-label);
+}
 .connection-registry-row .connection-route {
   min-width: 0;
   overflow: hidden;
@@ -163,7 +180,7 @@
   padding: 5px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  background: var(--surface-row);
+  background: var(--surface);
   box-shadow: var(--shadow-menu);
   position: absolute;
   z-index: 40;
@@ -207,21 +224,24 @@
 .connection-edit-route span, .connection-edit-route strong { color: var(--muted); font-size: var(--font-size-data); }
 .connection-edit-route strong { font-weight: 550; overflow-wrap: anywhere; }
 
+.settings-instrument { display: grid; gap: 12px; }
 .settings-group {
+  min-width: 0;
   margin: 0;
-  padding-block: 14px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-overlay);
+  background: var(--surface);
   display: grid;
-  grid-template-columns: minmax(148px, .55fr) minmax(0, 2fr);
-  column-gap: 24px;
+  grid-template-columns: clamp(148px, 19%, 220px) minmax(0, 1fr);
+  column-gap: 22px;
 }
-.settings-group-heading { padding-top: 9px; }
+.settings-group-heading { padding-top: 7px; }
 .settings-group-heading h2,
 .settings-group-disclosure > summary strong {
   margin: 0;
   color: var(--text);
-  font-size: var(--font-size-body);
+  font-size: var(--font-size-title);
   font-weight: 670;
 }
 .settings-group-heading p,
@@ -234,11 +254,11 @@
 }
 .settings-row-list { min-width: 0; display: grid; }
 .settings-row {
-  min-height: 58px;
+  min-height: 50px;
   padding-block: 8px;
   border-bottom: 1px solid var(--border-soft);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(136px, 20%);
+  grid-template-columns: minmax(0, 1fr) minmax(142px, 20%);
   align-items: center;
   gap: 16px;
 }
@@ -249,7 +269,7 @@
 .settings-row small { color: var(--muted); font-size: var(--font-size-data); font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; }
 .settings-group-disclosure { display: block; padding-block: 0; }
 .settings-group-disclosure > summary {
-  min-height: 68px;
+  min-height: 64px;
   padding-block: 12px;
   list-style: none;
   cursor: pointer;
@@ -269,9 +289,15 @@
 .settings-group-disclosure[open] .settings-chevron { transform: rotate(90deg); }
 .settings-group-body { padding-block: 9px 18px; }
 .settings-security-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.settings-security-layout > label { display: grid; min-width: 0; gap: 5px; }
 .settings-security-layout > label:last-child { grid-column: 1 / -1; }
 #settings-save:disabled { border-color: transparent; background: transparent; color: var(--muted); opacity: 1; }
-.ssh-profile-empty { padding-block: 28px; }
+.ssh-profile-empty {
+  padding: 18px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-overlay);
+  background: var(--surface);
+}
 .ssh-profile-empty p { margin: 5px 0 0; color: var(--muted); font-size: var(--font-size-data); }
 
 .registry-record-modal { overflow-wrap: anywhere; }
@@ -287,7 +313,7 @@
 .registry-record-modal dt { color: var(--muted); }
 .registry-record-modal dd { margin: 0; white-space: pre-wrap; }
 
-@media (max-width: 930px) {
+@media (max-width: 1050px) {
   .connection-registry-head,
   .connection-registry-row { grid-template-columns: minmax(145px, 1fr) minmax(0, 1.15fr) 115px 92px 36px; }
   :is(.connection-registry-head, .connection-registry-row) .connection-contact,
@@ -296,7 +322,7 @@
   .ssh-profile-row { grid-template-columns: minmax(95px, 1fr) minmax(90px, 1fr) minmax(95px, .9fr) minmax(95px, .9fr) 120px; }
 }
 
-@media (min-width: 651px) and (max-width: 760px) {
+@media (min-width: 651px) and (max-width: 930px) {
   .ssh-profile-columns,
   .ssh-profile-row { grid-template-columns: minmax(95px, 1fr) minmax(90px, 1fr) minmax(95px, .9fr) 120px; }
   :is(.ssh-profile-columns, .ssh-profile-row) .ssh-profile-verification { display: none; }
@@ -305,19 +331,20 @@
 @media (max-width: 650px) {
   :is(.connections-page, .settings-page) .page-header { align-items: center; flex-direction: row; flex-wrap: wrap; gap: 8px 12px; }
   :is(.connections-page, .settings-page) .header-actions { width: auto; }
+  :is(.connections-page, .settings-page) .header-actions .btn { min-height: 44px; }
   :is(.connection-filters, .settings-tabs).view-tabs { order: 1; flex-basis: 100%; overflow-x: auto; }
   :is(.connection-filters, .settings-tabs) .view-tab { min-height: 44px; }
   .connection-registry-head,
   .connection-registry-row,
   .ssh-profile-columns,
-  .ssh-profile-row { padding-inline: 0; column-gap: 8px; }
+  .ssh-profile-row { padding-inline: 8px; column-gap: 8px; }
   .connection-registry-head,
   .connection-registry-row { grid-template-columns: minmax(0, 1fr) minmax(56px, max-content) 84px 44px; }
   :is(.connection-registry-head, .connection-registry-row) .connection-route { display: none; }
   .connection-kind { display: none; }
   .connection-registry-row .connection-menu-trigger { width: 44px; height: 44px; }
   .registry-record-name { min-height: 44px; }
-  .settings-group { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .settings-group { grid-template-columns: minmax(0, 1fr); gap: 5px; padding-inline: 12px; }
   .settings-group-heading { padding-top: 0; }
   .settings-group .settings-row { grid-template-columns: minmax(0, 1fr) minmax(130px, 25%); gap: 10px; }
   .settings-row > .btn { padding-inline: 9px; }
