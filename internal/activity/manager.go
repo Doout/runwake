@@ -88,7 +88,7 @@ func (m *Manager) Subscribe(ctx context.Context, connection model.Connection, re
 		once.Do(func() {
 			m.mu.Lock()
 			current := m.streams[key]
-			if current != nil {
+			if current == stream {
 				if existing, ok := current.subscribers[subID]; ok {
 					delete(current.subscribers, subID)
 					close(existing.channel)
