@@ -1,4 +1,4 @@
-@media (max-width: 1030px) {
+@media (max-width: 1142px) {
   .workload-table .workload-action-cell, .workload-table th:last-child, .workload-table .workload-running-actions {
     position: sticky;
     right: 0;
@@ -6,11 +6,14 @@
   }
   .workload-table .workload-action-cell { background: inherit; padding-inline: 4px; }
   .workload-table .workload-action-cell:has([aria-expanded="true"]) { z-index: 4; }
+  .workload-logs-link > span { display: none; }
   .workload-table th:last-child { width: 80px; }
   .workload-table-scroll { scroll-padding-inline-end: 80px; }
   .workload-toolbar .search-wrap { flex-basis: min(28vw, 280px); }
 }
 @media (max-width: 900px) {
+  .workload-heading { flex-wrap: wrap; }
+  #workload-result-state { order: 1; width: 100%; }
   .toolbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .search-wrap { grid-column: 1 / -1; }
 }
@@ -48,14 +51,29 @@
   .header-actions .btn { flex: 1; }
   .toolbar, .form-grid, .runtime-permission-options { grid-template-columns: 1fr; }
   .workload-table th:nth-child(1) { width: 48px; }
-  .workload-table th:nth-child(2) { width: clamp(92px, calc(100vw - 226px), 170px); }
+  .workload-table th:nth-child(2) { width: min(calc(100vw - 252px), 170px); }
   .workload-table th:nth-child(3) { width: 98px; }
-  .workload-area-nav { gap: 16px; }
-  .workload-area-header { flex-wrap: wrap; gap: 6px; }
-  .workload-management-page .workload-area-nav { flex-basis: 100%; }
-  .workload-management-page .workload-area-header:has(.workload-area-nav + *) { padding-bottom: 8px; }
+  .workload-sleep-summary { gap: 4px; }
+  .workload-sleep-summary .workload-running-toggle { max-width: calc(100vw - 204px); }
+  .workload-sleep-summary .workload-running-toggle > .workload-icon, .workload-asleep > :not(:first-child) { display: none; }
+  .workload-wake-project { min-width: 94px; padding-inline: 5px; }
+  .workload-sleep-details { flex: 0 1 auto; margin-left: auto; }
+  .workload-area-nav { gap: 14px; }
+  .workload-area-nav a { font-size: 12px; }
+  .workload-area-nav .workload-icon { display: none; }
+  .workload-heading { gap: 4px; }
+  .workload-heading .page-title { font-size: 21px; }
+  .workload-heading .workload-add { padding-inline: 9px; }
+  #workload-result-state { gap: 0 10px; }
+  .workload-state-filter { font-size: 12px; }
   .workload-toolbar { padding-block: 8px; gap: 6px; }
-  .workload-toolbar .search-wrap { flex: 1 1 50%; min-width: 0; }
+  .workload-toolbar .search-wrap { flex: 1 1 90px; min-width: 0; }
+  .workload-toolbar .workload-update-filter { order: 1; width: 100%; min-height: 34px; background: var(--warning-surface); border-color: var(--warning-border); color: var(--warning-text); }
+  .workload-toolbar .workload-filter-toggle { min-width: 40px; padding-inline: 6px; }
+  .workload-filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .workload-table .workload-select-cell > .workload-icon { left: 5px; }
+  .workload-tree { left: 12px; }
+  .workload-exited-toggle { padding-left: 9px; }
   .workload-toolbar .field { font-size: 16px; }
   .workload-toolbar .field, .workload-toolbar .btn, .workload-more-options-menu button { min-height: 40px; }
   .workload-header-actions .workload-header-action { width: 40px; }
@@ -80,7 +98,7 @@
   .metric-plots { grid-template-columns: 1fr; }
   .form-grid .full, .search-wrap { grid-column: auto; }
   #workload-result-range { display: none; }
-  .workload-results-meta, .workload-result-summary, #workload-result-actions { flex-wrap: wrap; gap: 6px; }
+  .workload-results-meta, #workload-result-actions { flex-wrap: wrap; gap: 6px; }
   .workload-results-meta { margin-left: auto; }
   .workload-overview-bar, .workload-overview-actions { flex-wrap: wrap; }
   .saved-view-strip { align-items: flex-start; flex-wrap: wrap; }
@@ -98,6 +116,11 @@
   .inventory-status strong { grid-column: 2; margin-top: -5px; padding-bottom: 8px; color: var(--muted); }
   .modal-backdrop { padding: 0; align-items: end; }
   .modal, .modal.wide { width: 100%; max-height: 94vh; border-radius: var(--radius-overlay) 12px 0 0; }
+}
+@media (max-width: 360px) {
+  .workload-area-nav { justify-content: space-between; gap: 6px; }
+  .workload-area-nav a { font-size: 11px; }
+  .workload-toolbar .field::placeholder { font-size: 12px; }
 }
 @media (max-width: 1100px) {
   .topology-map { grid-template-columns: minmax(170px, .66fr) minmax(280px, 1.1fr) minmax(240px, .9fr); gap: 36px; }

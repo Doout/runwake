@@ -72,13 +72,16 @@
         case "load-workload-metrics":
           loadWorkloadMetrics(state.workloadRenderID, state.filters.connection, true);
           break;
-        case "filter-workload-state":
+        case "filter-workload-state": {
+          const previousState = state.filters.status;
           state.filters.status = target.dataset.state;
           state.workloadBrowseMode = "list";
           syncWorkloadFilterControls();
           updateWorkloadView(true);
-          document.getElementById("workload-search")?.focus({ preventScroll: true });
+          const button = document.querySelector(`.workload-state-filter[data-state="${CSS.escape(previousState)}"]`);
+          (button || document.getElementById("workload-filter-toggle"))?.focus({ preventScroll: true });
           break;
+        }
         case "show-workload-list":
           state.workloadBrowseMode = "list";
           updateWorkloadView(true);

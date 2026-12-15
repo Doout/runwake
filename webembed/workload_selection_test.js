@@ -170,6 +170,17 @@ function checkGroupedSelectionAndOffsets() {
   assert.deepEqual(Array.from(state.workloadExitedItems, workload => workload.name), ["stopped"]);
   assert.equal(state.workloadMainCount, 7);
   assert.equal(state.workloadMainRowCount, 12);
+  const heading = context.workloadAreaNavigation("inventory");
+  assert.match(heading, /<h1 class="page-title">Workloads<\/h1>/);
+  assert.match(heading, /href="#\/workloads" aria-current="page">.*Inventory<\/a>/);
+  assert.match(heading, /data-state="good"[^>]*><strong>7<\/strong> ready/);
+  assert.match(heading, /data-state="other"[^>]*><strong>1<\/strong> other/);
+  state.filters.status = "good";
+  context.setWorkloadViewItems([a]);
+  assert.match(context.workloadResultState(), /data-state="" title="Clear state filter"><strong>1<\/strong> ready/);
+  assert.doesNotMatch(context.workloadResultState(), /other/);
+  state.filters.status = "";
+  context.setWorkloadViewItems(items);
 
   state.workloadImageCheckResults = new Map();
   b.docker.image_update = { source: "local_tag" };

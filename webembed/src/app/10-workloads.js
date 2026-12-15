@@ -115,6 +115,10 @@
 
   function workloadIcon(name) {
     const paths = {
+      inventory: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+      deployments: "M4 15v5h16v-5M12 15V3M6 9l6-6 6 6",
+      history: "M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2",
+      automation: "M13 2 4 14h7l-1 8 10-13h-8z",
       save: "M6 3h12v18l-6-4-6 4Z",
       refresh: "M20 10a8 8 0 1 0-1 7M20 4v6h-6",
       add: "M5 12h14M12 5v14",
@@ -132,13 +136,20 @@
 
   function workloadAreaNavigation(area, actions = "") {
     const links = [
-      ["inventory", "Workloads", "/workloads"],
+      ["inventory", "Inventory", "/workloads"],
       ["deployments", "Deployments", "/workloads?view=deployments"],
       ["history", "Update history", "/workloads?update_history=1"],
       ["automation", "Automation", "/workloads?view=automation"],
     ];
-    return `<header class="workload-area-header"><h1 class="sr-only">${links.find(([key]) => area === key)[1]}</h1><nav class="workload-area-nav" aria-label="Workloads views">${links.map(([key, title, path]) =>
-      `<a href="#${path}" ${area === key ? 'aria-current="page"' : ""}>${title}</a>`).join("")}</nav>${actions}</header>`;
+    return `<header class="workload-area-header">
+      <div class="workload-heading">
+        <h1 class="page-title">Workloads</h1>
+        ${area === "inventory" ? `<div id="workload-result-state">${workloadResultState()}</div>` : ""}
+        ${actions}
+      </div>
+      <nav class="workload-area-nav" aria-label="Workloads views">${links.map(([key, title, path]) =>
+        `<a href="#${path}" ${area === key ? 'aria-current="page"' : ""}>${workloadIcon(key)}${title}</a>`).join("")}</nav>
+    </header>`;
   }
 
   function drawWorkloads() {
@@ -162,7 +173,7 @@
     if (state.workloadReturnScope !== JSON.stringify([filters, state.workloadBrowseMode, state.watchtowerConnectionID])) state.workloadWindowScrollTop = 0;
     const body = `
       <section class="page workloads-page" aria-busy="${state.workloadRefreshing}">
-        ${workloadAreaNavigation(area)}
+        ${workloadAreaNavigation(area, state.connections.length ? `<button type="button" class="btn primary workload-add" data-action="add-connection">${workloadIcon("add")}Add connection</button>` : "")}
         <div id="watchtower-panel">${watchtowerPanel()}</div>
         <div id="workload-errors">${workloadErrorNotice()}</div>
         <div id="metrics-availability">${metricsAvailability()}</div>
@@ -171,13 +182,12 @@
           ${savedWorkloadViews()}
           <div class="workload-toolbar">
             <div class="search-wrap"><label class="sr-only" for="workload-search">Search workloads</label><input id="workload-search" class="field" type="search" placeholder="Search workloads" value="${html(filters.search)}"></div>
-            <button class="btn workload-filter-toggle" type="button" id="workload-filter-toggle" aria-controls="workload-filter-grid" aria-expanded="false">${workloadIcon("filter")}Filters<span id="workload-filter-count" class="workload-filter-count" ${workloadActiveFilterCount() ? "" : "hidden"}>${html(workloadActiveFilterCount())}</span></button>
+            <button class="btn workload-filter-toggle" type="button" id="workload-filter-toggle" aria-controls="workload-filter-grid" aria-expanded="false">${workloadIcon("filter")}<span class="workload-filter-label">Filters</span><span id="workload-filter-count" class="workload-filter-count" ${workloadActiveFilterCount() ? "" : "hidden"}>${html(workloadActiveFilterCount())}</span></button>
             <button type="button" id="workload-image-update-filter" class="btn workload-update-filter" data-action="toggle-workload-image-updates" aria-pressed="false" hidden>Updates available</button>
             <div class="workload-header-actions">
               <button type="button" class="btn workload-header-action" data-action="save-workload-view" aria-label="Save workload view" title="Save workload view">${workloadIcon("save")}</button>
               <button type="button" id="refresh-workloads" class="btn workload-header-action" data-action="refresh-workloads" aria-label="${html(workloadRefreshTitle())}" title="${html(workloadRefreshTitle())}" ${state.workloadRefreshing ? "disabled" : ""}>${workloadIcon("refresh")}</button>
               <details id="workload-more-options" class="workload-more-options" hidden><summary class="btn workload-header-action" aria-label="More options" title="More options">${workloadIcon("more")}</summary><div class="workload-more-options-menu"><button type="button" id="check-workload-images" data-action="check-workload-images" aria-describedby="workload-image-check-reason">Check images</button><span id="workload-image-check-reason"></span></div></details>
-              <button type="button" class="btn workload-header-action" data-action="add-connection" aria-label="Add connection" title="Add connection">${workloadIcon("add")}</button>
             </div>
           </div>
           <div class="workload-filter-grid" id="workload-filter-grid" hidden>
@@ -570,7 +580,7 @@
     if (state.workloadSelectionAnchor && !state.workloadViewItems.some(item => metricKey(item) === state.workloadSelectionAnchor)) {
       state.workloadSelectionAnchor = "";
     }
-    const counts = { warn: 0, bad: 0 };
+    const counts = { good: 0, warn: 0, bad: 0, other: 0 };
     for (const item of items) {
       const bucket = statusBucket(item);
       if (bucket in counts) counts[bucket]++;
@@ -618,7 +628,10 @@
     }
     updateWorkloadSelectionBar({ announce: false });
     const stateSummary = document.getElementById("workload-result-state");
-    if (stateSummary) stateSummary.innerHTML = workloadResultState();
+    if (stateSummary) {
+      const summary = workloadResultState();
+      if (stateSummary.innerHTML !== summary) stateSummary.innerHTML = summary;
+    }
     updateNamespaceOptions();
     const watchtower = document.getElementById("watchtower-panel");
     if (watchtower && state.watchtowerConnectionID) {
@@ -881,7 +894,7 @@
         </table>
       </div>
       <div class="workload-results-bar">
-        <span class="workload-result-summary"><strong id="workload-result-total">${html(workloadResultTotal(items.length))}</strong><span id="workload-result-state">${workloadResultState()}</span></span>
+        <strong id="workload-result-total">${html(workloadResultTotal(items.length))}</strong>
         <span class="workload-results-meta"><span id="workload-selection-bar">${workloadSelectionBar()}</span><span id="workload-result-actions">${workloadResultActions()}</span><span id="workload-result-range">${html(workloadResultRange(0, workloadItemOffset(initialEnd), state.workloadViewItems.length))}</span></span>
       </div>
     </div>`;
@@ -1013,7 +1026,7 @@
   }
 
   function workloadActionCell(item, request) {
-    const logs = `<a class="workload-logs-link" href="#/activity?${html(activityQuery(request))}" aria-label="Open logs for ${html(item.name)}" title="Open logs for ${html(item.name)}">${workloadIcon("logs")}</a>`;
+    const logs = `<a class="workload-logs-link" href="#/activity?${html(activityQuery(request))}" aria-label="Open logs for ${html(item.name)}" title="Open logs for ${html(item.name)}">${workloadIcon("logs")}<span>Logs</span></a>`;
     const deploymentID = managedDeploymentID(item);
     if (deploymentID) {
       const query = new URLSearchParams({view:"deployments", app:deploymentID});
@@ -1150,7 +1163,7 @@
       ? String(runtime?.health || /^running · (healthy|unhealthy|starting)$/i.exec(stateText)?.[1] || "").toLowerCase() : "";
     const visibleState = health === "starting" ? "Health starting" : ["healthy", "unhealthy"].includes(health) ? health : stateText;
     const detail = evidence.join(" · ");
-    const detailMarkup = detail ? `<span class="workload-state-detail" title="${html(detail)}">${docker ? " · " : ""}${html(detail)}</span>` : "";
+    const detailMarkup = detail ? `<span class="${docker ? "sr-only" : "workload-state-detail"}" title="${html(detail)}">${html(detail)}</span>` : "";
     const location = imageReference ? reference : [project && !grouped ? project : "", !docker ? item.kind : "", !docker ? item.namespace || "Cluster wide" : "", item.connection].filter(Boolean).join(" / ");
     const branch = grouped ? '<span class="workload-tree" aria-hidden="true"></span>' : !docker ? workloadIcon("cluster") : "";
     return `<tr class="clickable" ${grouped ? 'data-grouped=""' : ""} ${rowIndex >= 0 ? `aria-rowindex="${rowIndex + 2}"` : ""} data-workload="${encoded}" data-metric-key="${html(selectionKey)}"${inactiveMetric ? ' data-workload-metric-inactive="true"' : ""}>
@@ -1408,12 +1421,14 @@
   }
 
   function workloadResultState() {
-    if (state.filters.status) return "";
-    const { warn, bad } = state.workloadStateCounts;
-    return [[bad, "bad", "failed"], [warn, "warn", warn === 1 ? "needs attention" : "need attention"]]
-      .filter(([count]) => count > 0)
-      .map(([count, bucket, label]) => `<button type="button" class="workload-state-filter ${bucket}" data-action="filter-workload-state" data-state="${bucket}" title="Show matching workloads">${count.toLocaleString()} ${label}</button>`)
-      .join("");
+    const selected = state.filters.status;
+    const counts = state.workloadStateCounts;
+    const labels = { good: "ready", warn: counts.warn === 1 ? "needs attention" : "need attention", bad: "failed", other: "other" };
+    return Object.entries(labels).filter(([bucket]) => selected ? selected === bucket : counts[bucket])
+      .map(([bucket, label]) => {
+        const title = selected ? "Clear state filter" : "Show matching workloads";
+        return `<button type="button" class="workload-state-filter ${bucket}" data-action="filter-workload-state" data-state="${selected ? "" : bucket}" title="${title}"><strong>${counts[bucket].toLocaleString()}</strong> ${label}${selected ? '<span aria-hidden="true">×</span><span class="sr-only">Clear state filter</span>' : ""}</button>`;
+      }).join("");
   }
 
   function workloadResultRange(start, end, total) {
