@@ -741,6 +741,7 @@ details.disclosure[open] summary { margin-bottom: 16px; }
   font-weight: 620;
 }
 .workload-wake-project:hover { background: var(--surface-2); }
+.workload-wake-compact { display: none; }
 .workload-wake-project[aria-disabled="true"] { color: var(--muted); cursor: progress; }
 .workload-table .workload-wake-project:focus-visible { outline-offset: -3px; }
 .workload-sleep-details { flex: 1 1 auto; padding-right: 8px; }
@@ -3655,8 +3656,12 @@ kbd {
     /* Leave space for the sticky actions column and the table border. */
     max-width: calc(100vw - 2 * var(--page-gutter) - 100px);
   }
-  .workload-sleep-summary .workload-running-toggle { max-width: none; flex: 1 1 0; }
+  .workload-sleep-summary .workload-running-toggle { max-width: none; flex: 1 1 0; gap: 5px; }
+  .workload-sleep-summary .workload-running-identity { gap: 5px; }
   .workload-running-toggle > .workload-icon { display: none; }
+  .workload-wake-project { min-width: 62px; }
+  .workload-wake-label { display: none; }
+  .workload-wake-compact { display: inline; }
   .workload-group-compact { display: block; color: var(--muted); white-space: nowrap; }
   .workload-running-detail, .workload-sleep-details, .workload-group-compact + .workload-asleep {
     display: block;

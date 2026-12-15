@@ -88,7 +88,7 @@ async function run() {
   rejectWake(new Error("Routebell could not be reached"));
   await waiting;
   assert.deepEqual(notifications.pop(), ["Could not wake gallery. Routebell could not be reached", "error"]);
-  assert.match(render(), /aria-disabled="false">Wake project/);
+  assert.match(render(), /aria-label="Wake project gallery" aria-disabled="false"><span class="workload-wake-label">Wake project<\/span><span class="workload-wake-compact">Wake<\/span>/);
 
   const succeeded = wake();
   completeWake({ ...sleep, state: "awake" });

@@ -741,6 +741,7 @@ details.disclosure[open] summary { margin-bottom: 16px; }
   font-weight: 620;
 }
 .workload-wake-project:hover { background: var(--surface-2); }
+.workload-wake-compact { display: none; }
 .workload-wake-project[aria-disabled="true"] { color: var(--muted); cursor: progress; }
 .workload-table .workload-wake-project:focus-visible { outline-offset: -3px; }
 .workload-sleep-details { flex: 1 1 auto; padding-right: 8px; }

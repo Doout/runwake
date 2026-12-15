@@ -1934,7 +1934,7 @@
       const remaining = count - names.length;
       const evidence = html(`${label} · ${names.join(", ")}${remaining ? ` and ${remaining.toLocaleString()} more` : ""}`);
       return `<span class="workload-group-health ${bucket}" title="${evidence}"><span aria-hidden="true">${label}</span><span class="sr-only">${evidence}</span></span>`;
-    }).join("");
+    }).join(" ");
   }
 
   function workloadRunningHeader(group, index) {
@@ -1967,14 +1967,14 @@
       <span class="workload-exited-chevron" aria-hidden="true"></span>
       ${workloadIcon("layers")}
       <span class="workload-running-identity"><span class="workload-running-name" title="${html(title)}">${html(title)}</span>
-        ${compact}${routebell ? workloadAsleepEvidence(routebell) : `<span class="workload-running-detail">${health}${details}${connection}</span>`}</span>
+        ${compact} ${routebell ? workloadAsleepEvidence(routebell) : `<span class="workload-running-detail">${health} ${details} ${connection}</span>`}</span>
     </button>`;
     return `<tr class="workload-running-header" data-running-group="${html(group.key)}" aria-rowindex="${index + 2}">
     <td colspan="6" class="workload-running-summary">
       ${routebell ? `<div class="workload-sleep-summary">
         ${disclosure}
-        ${canWake ? `<button type="button" class="workload-wake-project" data-action="wake-workload-project" data-group="${html(group.key)}" aria-label="${html(waking ? `Waking ${title}` : `Wake project ${title}`)}" aria-disabled="${Boolean(waking)}">${waking ? "Waking…" : "Wake project"}</button>` : ""}
-        <span class="workload-sleep-details">${health}${connection}${details}</span>
+        ${canWake ? `<button type="button" class="workload-wake-project" data-action="wake-workload-project" data-group="${html(group.key)}" aria-label="${html(waking ? `Waking ${title}` : `Wake project ${title}`)}" aria-disabled="${Boolean(waking)}">${waking ? "Waking…" : '<span class="workload-wake-label">Wake project</span><span class="workload-wake-compact">Wake</span>'}</button>` : ""}
+        <span class="workload-sleep-details">${health} ${connection} ${details}</span>
       </div>` : disclosure}
     </td>
     <td class="workload-group-cpu">${workloadGroupMetricCell(group, "cpu")}</td>
