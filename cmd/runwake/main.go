@@ -31,6 +31,23 @@ func run(args []string) error {
 		args = args[1:]
 	}
 	switch command {
+	case "storage-controller":
+		flags := flag.NewFlagSet(command, flag.ContinueOnError)
+		config := flags.String("config", "", "trusted storage node configuration file")
+		state := flags.String("state", "", "private controller state file")
+		socket := flags.String("socket", "", "controller Unix socket")
+		if err := flags.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+		if flags.NArg() != 0 {
+			return errors.New("unexpected storage controller arguments")
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return storage.ServeController(ctx, *config, *state, *socket)
 	case "storage":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -136,6 +153,7 @@ func usage() {
 Usage:
   runwake desktop [flags]  Start a private local Runwake session and open it
   runwake serve [flags]    Host Runwake for browser access
+  runwake storage-controller [flags]  Serve the host storage API over a Unix socket
   runwake storage [action] Manage NFS storage and Vaultwarden backups over SSH
   runwake version          Print the version
 
