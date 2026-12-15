@@ -23,3 +23,10 @@ func TestEnvBool(t *testing.T) {
 		})
 	}
 }
+
+func TestStoragePlan(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	if err := run([]string{"storage", "plan", "--server", "server", "--node", "odroid@node1", "--name", "vaultwarden", "--uid", "1001"}); err != nil {
+		t.Fatal(err)
+	}
+}

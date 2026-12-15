@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Doout/runwake/internal/app"
+	"github.com/Doout/runwake/internal/storage"
 )
 
 func main() {
@@ -30,6 +31,10 @@ func run(args []string) error {
 		args = args[1:]
 	}
 	switch command {
+	case "storage":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return storage.Run(ctx, args, os.Stdout, os.Stderr)
 	case "serve":
 		return runServer(args, false)
 	case "desktop":
@@ -131,6 +136,7 @@ func usage() {
 Usage:
   runwake desktop [flags]  Start a private local Runwake session and open it
   runwake serve [flags]    Host Runwake for browser access
+  runwake storage [action] Manage NFS storage and Vaultwarden backups over SSH
   runwake version          Print the version
 
 Common environment variables:
