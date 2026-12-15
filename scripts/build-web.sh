@@ -5,6 +5,8 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 MODE=${1:-build}
 APP_OUTPUT="$ROOT/webembed/dist/app.js"
 STYLE_OUTPUT="$ROOT/webembed/dist/styles.css"
+THEME_SOURCE="$ROOT/webembed/src/theme.js"
+THEME_OUTPUT="$ROOT/webembed/dist/theme.js"
 APP_TEMP=$(mktemp)
 STYLE_TEMP=$(mktemp)
 INDEX_TEMP=$(mktemp)
@@ -75,12 +77,13 @@ if command -v sha256sum >/dev/null 2>&1; then
 else
   HASH_COMMAND="shasum -a 256"
 fi
-ASSET_VERSION=$(cat "$APP_TEMP" "$STYLE_TEMP" "$ROOT/webembed/dist/ui-sdk.js" "$ROOT/webembed/dist/terminal-text.js" "$ROOT/webembed/dist/navigation.js" "$ROOT/webembed/dist/personal.js" | $HASH_COMMAND | cut -c1-16)
+ASSET_VERSION=$(cat "$APP_TEMP" "$STYLE_TEMP" "$THEME_SOURCE" "$ROOT/webembed/dist/ui-sdk.js" "$ROOT/webembed/dist/terminal-text.js" "$ROOT/webembed/dist/navigation.js" "$ROOT/webembed/dist/personal.js" | $HASH_COMMAND | cut -c1-16)
 sed "s/@ASSET_VERSION@/$ASSET_VERSION/g" "$ROOT/webembed/src/index.html" > "$INDEX_TEMP"
 
 if [ "$MODE" = "--check" ]; then
   cmp -s "$APP_TEMP" "$APP_OUTPUT" || { echo "webembed/dist/app.js is stale; run make web-build" >&2; exit 1; }
   cmp -s "$STYLE_TEMP" "$STYLE_OUTPUT" || { echo "webembed/dist/styles.css is stale; run make web-build" >&2; exit 1; }
+  cmp -s "$THEME_SOURCE" "$THEME_OUTPUT" || { echo "webembed/dist/theme.js is stale; run make web-build" >&2; exit 1; }
   cmp -s "$INDEX_TEMP" "$ROOT/webembed/dist/index.html" || { echo "webembed/dist/index.html is stale; run make web-build" >&2; exit 1; }
   echo "embedded web assets match their source modules"
   exit 0
@@ -93,6 +96,7 @@ fi
 
 mv "$APP_TEMP" "$APP_OUTPUT"
 mv "$STYLE_TEMP" "$STYLE_OUTPUT"
+cp "$THEME_SOURCE" "$THEME_OUTPUT"
 mv "$INDEX_TEMP" "$ROOT/webembed/dist/index.html"
 trap - EXIT HUP INT TERM
 echo "embedded web assets rebuilt"

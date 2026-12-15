@@ -83,7 +83,7 @@ func main() {
 		Height:                   780,
 		MinWidth:                 900,
 		MinHeight:                600,
-		BackgroundColour:         &options.RGBA{R: 13, G: 15, B: 18, A: 255},
+		BackgroundColour:         &options.RGBA{R: 16, G: 25, B: 43, A: 255},
 		AssetServer:              &assetserver.Options{Assets: assets},
 		OnDomReady:               shell.domReady,
 		OnShutdown:               shell.shutdown,

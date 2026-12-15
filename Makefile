@@ -64,6 +64,7 @@ vuln: vuln-install
 check: format-check test vet lint
 	$(MAKE) web-check
 	node --check webembed/dist/app.js
+	node webembed/theme_test.js
 	node --check webembed/dist/personal.js
 	node webembed/personal_test.js
 	node --check webembed/dist/navigation.js

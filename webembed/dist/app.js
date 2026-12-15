@@ -234,18 +234,26 @@
   }
 
   function shellIcon(name) {
+    if (name === "brand") {
+      return `<svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke-width="4" stroke-linecap="round">
+        <path stroke="#abbfff" d="M4 10C12 -2 18 19 28 6"/>
+        <path stroke="#779aff" d="M4 18C12 6 18 27 28 14"/>
+        <path stroke="#487bff" d="M4 26C12 14 18 35 28 22"/>
+      </svg>`;
+    }
     const paths = {
-      brand: "M2 10Q6 3 12 7T22 4 M2 15Q6 8 12 12T22 9 M2 20Q6 13 12 17T22 14",
-      workloads: "M3 7l9-5 9 5v10l-9 5-9-5Z M3 7l9 5 9-5M12 12v10M8 5l9 5",
+      workloads: "M3 7l9-5 9 5v10l-9 5-9-5Z M3 7l9 5 9-5M12 12v10M7.5 4.5l9 5v4",
       resources: "M2 7l10-5 10 5-10 5Z M2 12l10 5 10-5M2 17l10 5 10-5",
-      investigations: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6M7 10h2l1-2 2 4 1-2h1",
-      connections: "M3 4h18v6H3z M3 14h18v6H3zM6 7h1M6 17h1",
-      settings: "M3 6h9m4 0h5M3 18h4m4 0h10M12 4h4v4h-4zM7 16h4v4H7z",
+      investigations: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6M6 10h2l1.5-3 2 6 1.5-3h1",
+      connections: "M5 3h14q2 0 2 2v3q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM5 14h14q2 0 2 2v3q0 2-2 2H5q-2 0-2-2v-3q0-2 2-2ZM7 6.5h1m-1 11h1",
+      settings: "M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
       commands: "M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V9",
-      signout: "M11 4H4v16h7M10 12h11m-5-5 5 5-5 5",
+      signout: "M10 4H5q-2 0-2 2v12q0 2 2 2h5M9 12h12m-5-5 5 5-5 5",
+      moon: "M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z",
+      sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
       more: "M5 12h.1M12 12h.1M19 12h.1",
     };
-    return `<svg class="${name === "brand" ? "brand-mark" : "nav-icon"}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name === "brand" ? 2.6 : name === "more" ? 3.5 : 1.7}" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
+    return `<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name === "more" ? 3.5 : 1.75}" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
   }
 
   function shell(content, active = "workloads") {
@@ -257,6 +265,10 @@
     const utilities = `
       <button type="button" class="nav-button sidebar-command" data-action="open-command-palette" aria-label="Commands">${shellIcon("commands")}<span class="nav-label">Commands <kbd>⌘K</kbd></span></button>
       ${navButton("settings", "Settings", active)}
+      <button type="button" class="nav-button" data-theme-toggle>
+        <span class="nav-to-dark">${shellIcon("moon")}<span class="nav-label">Dark mode</span></span>
+        <span class="nav-to-light">${shellIcon("sun")}<span class="nav-label">Light mode</span></span>
+      </button>
       <button type="button" class="nav-button" data-action="sign-out" aria-label="Sign out">${shellIcon("signout")}<span class="nav-label">Sign out</span></button>`;
     app.className = "shell";
     app.innerHTML = `
@@ -277,6 +289,11 @@
         </div>
       </aside>
       <main class="main">${content}</main>`;
+    for (const toggle of app.querySelectorAll("[data-theme-toggle]")) {
+      toggle.addEventListener("click", () => {
+        window.setRunwakeTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+      });
+    }
     const mobileMenu = document.getElementById("nav-utilities");
     mobileMenu.addEventListener("click", event => {
       if (event.target.closest("button")) mobileMenu.hidePopover();
@@ -284,7 +301,7 @@
   }
 
   function navButton(name, label, active, detail = "") {
-    return `<button type="button" class="nav-button ${name === active ? "active" : ""}" data-nav="/${name}" aria-label="${label}" ${name === active ? 'aria-current="page"' : ""}>
+    return `<button type="button" class="nav-button ${name === active ? "active" : ""}" data-nav="/${name}" aria-label="${label}" ${detail ? `title="${detail}" aria-description="${detail}"` : ""} ${name === active ? 'aria-current="page"' : ""}>
       ${shellIcon(name)}<span class="nav-label">${label}${detail ? `<small>${detail}</small>` : ""}</span>
     </button>`;
   }

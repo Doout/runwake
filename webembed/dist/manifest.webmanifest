@@ -4,8 +4,8 @@
   "description": "Live container logs and exact runtime events.",
   "start_url": "/#/workloads",
   "display": "standalone",
-  "background_color": "#0d0f12",
-  "theme_color": "#0d0f12",
+  "background_color": "#10192b",
+  "theme_color": "#10192b",
   "icons": [
     {
       "src": "/icon.svg",
