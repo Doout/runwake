@@ -120,6 +120,8 @@
   .modal, .modal.wide { width: 100%; max-height: 94vh; border-radius: var(--radius-overlay) 12px 0 0; }
 }
 @media (max-width: 360px) {
+  .workload-name-heading-full { display: none; }
+  .workload-name-heading-compact { display: inline; }
   .workload-area-nav { justify-content: space-between; gap: 6px; }
   .workload-area-nav a { font-size: 11px; }
   .workload-toolbar .field::placeholder { font-size: 12px; }

@@ -777,7 +777,7 @@
           <div id="workload-inventory-status">${workloadInventoryStatus()}</div>
           ${savedWorkloadViews()}
           <div class="workload-toolbar">
-            <div class="search-wrap"><label class="sr-only" for="workload-search">Search workloads</label><input id="workload-search" class="field" type="search" placeholder="Search workloads" value="${html(filters.search)}"></div>
+            <div class="search-wrap"><label class="sr-only" for="workload-search">Search workloads</label><input id="workload-search" class="field" type="search" placeholder="Search" value="${html(filters.search)}"></div>
             <button class="btn workload-filter-toggle" type="button" id="workload-filter-toggle" aria-controls="workload-filter-grid" aria-expanded="false">${workloadIcon("filter")}<span class="workload-filter-label">Filters</span><span id="workload-filter-count" class="workload-filter-count" ${workloadActiveFilterCount() ? "" : "hidden"}>${html(workloadActiveFilterCount())}</span></button>
             <button type="button" id="workload-image-update-filter" class="btn workload-update-filter" data-action="toggle-workload-image-updates" aria-pressed="false" hidden>Updates available</button>
             <div class="workload-header-actions">
@@ -1474,7 +1474,7 @@
     return `<div class="workload-results">
       <div id="workload-table-scroll" class="table-wrap workload-table-scroll" tabindex="0" role="region" aria-label="Workload results">
         <table class="data-table workload-table" aria-rowcount="${workloadTableRowCount()}">
-          <thead><tr aria-rowindex="1"><th class="workload-select-heading"><span class="sr-only">Select</span></th><th>Workload</th><th id="inventory-state">State</th><th id="inventory-location">Image / scope</th><th>Route</th><th>Update</th><th>CPU</th><th>Memory</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <thead><tr aria-rowindex="1"><th class="workload-select-heading"><span class="sr-only">Select</span></th><th aria-label="Workload"><span class="workload-name-heading-full" aria-hidden="true">Workload</span><span class="workload-name-heading-compact" aria-hidden="true">Name</span></th><th id="inventory-state">State</th><th id="inventory-location">Image / scope</th><th>Route</th><th>Update</th><th>CPU</th><th>Memory</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody id="workload-main-rows">${workloadWindowRows(0, initialEnd, 0, state.workloadMainRowCount)}</tbody>
           <tbody id="workload-exited-header" class="workload-exited-header" ${state.workloadExitedItems.length ? "" : "hidden"}>
             <tr aria-rowindex="${state.workloadMainRowCount + 2}"><td colspan="9">

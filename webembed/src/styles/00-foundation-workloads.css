@@ -419,6 +419,7 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .workload-table th:nth-child(7) { width: 7%; }
 .workload-table th:nth-child(8) { width: 9%; }
 .workload-table th:nth-child(9) { width: 144px; }
+.workload-name-heading-compact { display: none; }
 .workload-table th:nth-child(7), .workload-table th:nth-child(8), .workload-table [data-metric-cell] { text-align: right; }
 .workload-table tr.clickable { height: 40px; background: var(--surface-row); }
 .workload-table tr.clickable:hover { background: var(--surface-2); }

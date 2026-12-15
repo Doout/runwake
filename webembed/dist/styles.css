@@ -419,6 +419,7 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .workload-table th:nth-child(7) { width: 7%; }
 .workload-table th:nth-child(8) { width: 9%; }
 .workload-table th:nth-child(9) { width: 144px; }
+.workload-name-heading-compact { display: none; }
 .workload-table th:nth-child(7), .workload-table th:nth-child(8), .workload-table [data-metric-cell] { text-align: right; }
 .workload-table tr.clickable { height: 40px; background: var(--surface-row); }
 .workload-table tr.clickable:hover { background: var(--surface-2); }
@@ -3645,6 +3646,8 @@ kbd {
   .modal, .modal.wide { width: 100%; max-height: 94vh; border-radius: var(--radius-overlay) 12px 0 0; }
 }
 @media (max-width: 360px) {
+  .workload-name-heading-full { display: none; }
+  .workload-name-heading-compact { display: inline; }
   .workload-area-nav { justify-content: space-between; gap: 6px; }
   .workload-area-nav a { font-size: 11px; }
   .workload-toolbar .field::placeholder { font-size: 12px; }
