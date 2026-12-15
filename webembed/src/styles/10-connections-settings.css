@@ -49,19 +49,5 @@
   color: var(--muted);
   font-size: var(--font-size-label);
 }
-.policy-choices { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 4px; }
-.policy-choices legend { margin-bottom: 4px; color: var(--text); }
-.policy-choice {
-  min-height: 44px;
-  padding: 5px 0;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: flex-start;
-  gap: 8px;
-  cursor: pointer;
-}
-.policy-choice input { margin: 3px 0 0; accent-color: var(--accent); }
-.policy-choice span { display: grid; gap: 2px; }
-.policy-choice strong { font-size: var(--font-size-data); }
-.policy-choice small { color: var(--muted); font-size: var(--font-size-label); font-weight: 400; line-height: 1.4; }
 .code-section + .code-section { margin-top: 22px; }
 .code-section .section-head { margin-bottom: 8px; }

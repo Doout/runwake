@@ -266,24 +266,6 @@
           </div>
         </section>
 
-        <details class="settings-group settings-group-disclosure">
-          <summary>
-            <span><strong>Legacy Kubernetes over SSH</strong><small>External commands are used only for Kubernetes connections routed through an SSH host.</small></span>
-            <span class="settings-group-summary"><span class="settings-policy-label">${settings.exec_plugin_policy === "deny" ? "Never run" : settings.exec_plugin_policy === "allow" ? "Any helper" : "Known helpers"}</span><span class="settings-chevron" aria-hidden="true">›</span></span>
-          </summary>
-          <div class="settings-group-body">
-            <div class="settings-security-layout">
-              <label>Default remote kubectl executable<input class="field mono" name="kubectl_path" value="${html(settings.kubectl_path || "kubectl")}"><span class="hint">Used only on SSH hosts; direct connections call the Kubernetes API.</span></label>
-              <fieldset class="policy-choices">
-                <legend>Credential helper policy</legend>
-                ${settingsPolicyChoice("deny", "Never run", "Static tokens and certificates only.", settings.exec_plugin_policy)}
-                ${settingsPolicyChoice("allowlist", "Known helpers", "Run only commands named below.", settings.exec_plugin_policy)}
-                ${settingsPolicyChoice("allow", "Any helper", "Trust every command in a kubeconfig.", settings.exec_plugin_policy)}
-              </fieldset>
-              <label id="exec-allowlist-field">Allowed commands<input class="field mono" name="exec_plugin_allowlist" value="${html((settings.exec_plugin_allowlist || []).join(", "))}"><span class="hint">For example: aws, gke-gcloud-auth-plugin, kubelogin, oc.</span></label>
-            </div>
-          </div>
-        </details>
       </form>
     </section>`, "settings");
     const form = document.getElementById("settings-form");
@@ -296,8 +278,6 @@
     };
     form.addEventListener("input", markDirty);
     form.addEventListener("change", markDirty);
-    document.querySelectorAll('[name="exec_plugin_policy"]').forEach(input => input.addEventListener("change", updateExecAllowlistVisibility));
-    updateExecAllowlistVisibility();
   }
 
   function settingsTabs(active) {
@@ -458,16 +438,6 @@
     }
   }
 
-  function settingsPolicyChoice(value, title, copy, selected) {
-    return `<label class="policy-choice"><input type="radio" name="exec_plugin_policy" value="${value}" ${selected === value ? "checked" : ""}><span><strong>${title}</strong><small>${copy}</small></span></label>`;
-  }
-
-  function updateExecAllowlistVisibility() {
-    const field = document.getElementById("exec-allowlist-field");
-    const policy = document.querySelector('[name="exec_plugin_policy"]:checked')?.value;
-    if (field) field.hidden = policy !== "allowlist";
-  }
-
   async function saveSettings(event) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -478,14 +448,9 @@
     let saved = false;
     try {
       const settings = {
-        public_url: String(state.settings?.public_url || "").trim(),
-        default_agent_image: String(state.settings?.default_agent_image || "").trim(),
         default_tail_lines: Number(data.get("default_tail_lines") || 0),
         overview_metrics_interval_seconds: Number(data.get("overview_metrics_interval_seconds") || 30),
         selected_metrics_interval_seconds: Number(data.get("selected_metrics_interval_seconds") || 2),
-        kubectl_path: String(data.get("kubectl_path") || "kubectl").trim(),
-        exec_plugin_policy: String(data.get("exec_plugin_policy") || "allowlist"),
-        exec_plugin_allowlist: listFrom(data.get("exec_plugin_allowlist")),
       };
       state.settings = await api("/api/v1/settings", { method: "PUT", body: JSON.stringify(settings) });
       toast("Settings saved");

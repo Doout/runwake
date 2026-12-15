@@ -963,20 +963,6 @@ details.disclosure[open] summary { margin-bottom: 16px; }
   color: var(--muted);
   font-size: var(--font-size-label);
 }
-.policy-choices { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 4px; }
-.policy-choices legend { margin-bottom: 4px; color: var(--text); }
-.policy-choice {
-  min-height: 44px;
-  padding: 5px 0;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: flex-start;
-  gap: 8px;
-  cursor: pointer;
-}
-.policy-choice input { margin: 3px 0 0; accent-color: var(--accent); }
-.policy-choice span { display: grid; gap: 2px; }
-.policy-choice strong { font-size: var(--font-size-data); }
-.policy-choice small { color: var(--muted); font-size: var(--font-size-label); font-weight: 400; line-height: 1.4; }
 .code-section + .code-section { margin-top: 22px; }
 .code-section .section-head { margin-bottom: 8px; }
 .page:is(.activity-page, .topology-page) { width: 100%; padding-top: env(safe-area-inset-top, 0); }
@@ -2112,15 +2098,13 @@ details.disclosure[open] summary { margin-bottom: 16px; }
   column-gap: 22px;
 }
 .settings-group-heading { padding-top: 7px; }
-.settings-group-heading h2,
-.settings-group-disclosure > summary strong {
+.settings-group-heading h2 {
   margin: 0;
   color: var(--text);
   font-size: var(--font-size-title);
   font-weight: 670;
 }
-.settings-group-heading p,
-.settings-group-disclosure > summary small {
+.settings-group-heading p {
   margin: 4px 0 0;
   color: var(--muted);
   font-size: var(--font-size-data);
@@ -2142,30 +2126,8 @@ details.disclosure[open] summary { margin-bottom: 16px; }
 .settings-row > .btn { justify-self: end; }
 .settings-row strong { color: var(--text); font-size: var(--font-size-body); }
 .settings-row small { color: var(--muted); font-size: var(--font-size-data); font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; }
-.settings-group-disclosure { display: block; padding-block: 0; }
-.settings-group-disclosure > summary {
-  min-height: 64px;
-  padding-block: 12px;
-  list-style: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.settings-group-disclosure > summary::-webkit-details-marker { display: none; }
-.settings-group-disclosure > summary:hover strong { color: var(--accent-text); }
-.settings-group-disclosure > summary:focus-visible,
 .ssh-profile-details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.settings-group-disclosure > summary small { display: block; }
-.settings-group-summary { display: flex; align-items: center; gap: 12px; }
-.settings-policy-label { color: var(--muted); font-size: var(--font-size-data); white-space: nowrap; }
 .settings-chevron { color: var(--muted); font-size: var(--font-size-title); line-height: 1; transition: transform .14s ease; }
-.settings-group-disclosure[open] .settings-chevron { transform: rotate(90deg); }
-.settings-group-body { padding-block: 9px 18px; }
-.settings-security-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
-.settings-security-layout > label { display: grid; min-width: 0; gap: 5px; }
-.settings-security-layout > label:last-child { grid-column: 1 / -1; }
 #settings-save:disabled { border-color: transparent; background: transparent; color: var(--muted); opacity: 1; }
 .ssh-profile-empty {
   padding: 18px 16px;
@@ -2223,8 +2185,6 @@ details.disclosure[open] summary { margin-bottom: 16px; }
   .settings-group-heading { padding-top: 0; }
   .settings-group .settings-row { grid-template-columns: minmax(0, 1fr) minmax(130px, 25%); gap: 10px; }
   .settings-row > .btn { padding-inline: 9px; }
-  .settings-policy-label { display: none; }
-  .settings-security-layout { grid-template-columns: minmax(0, 1fr); }
   .ssh-profile-columns,
   .ssh-profile-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 120px; }
   :is(.ssh-profile-columns, .ssh-profile-row) :is(.ssh-profile-auth, .ssh-profile-verification) { display: none; }

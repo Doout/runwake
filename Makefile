@@ -69,6 +69,7 @@ check: format-check test vet lint
 	node webembed/personal_test.js
 	node --check webembed/dist/navigation.js
 	node webembed/navigation_test.js
+	node webembed/settings_test.js
 	node --check webembed/dist/terminal-text.js
 	node webembed/terminal_text_test.js
 	node webembed/source_contract_test.js
