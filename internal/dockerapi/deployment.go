@@ -18,8 +18,11 @@ import (
 	"time"
 
 	"github.com/Doout/runwake/internal/model"
+	"github.com/Doout/runwake/internal/storage"
 )
 
+const deploymentNFSLabel = "io.runwake.deployment.nfs"
+const deploymentNFSTargetLabel = "io.runwake.deployment.nfs.target"
 const deploymentLabel = "io.runwake.deployment"
 const placementLabel = "io.runwake.placement"
 const deploymentDigestLabel = "io.runwake.image.digest"
@@ -44,6 +47,15 @@ func deploymentRepository(ref string) string {
 	return canonical
 }
 
+func deploymentNFSSource(name string) string { return "/mnt/runwake/" + name + "/data" }
+
+func validateDeploymentNFS(name, target string) error {
+	if target == "" || !storage.ValidVolumeName(name) {
+		return errors.New("NFS requires a generic volume name and a mount path")
+	}
+	return nil
+}
+
 func validateDeploymentSpec(s model.DeploymentSpec) error {
 	if !deploymentImageSyntax.MatchString(s.Image) || deploymentRepository(s.Image) == "" {
 		return errors.New("invalid deployment image reference")
@@ -56,6 +68,11 @@ func validateDeploymentSpec(s model.DeploymentSpec) error {
 	}
 	if s.VolumePath != "" && (!path.IsAbs(s.VolumePath) || path.Clean(s.VolumePath) != s.VolumePath || s.VolumePath == "/" || strings.ContainsRune(s.VolumePath, 0)) {
 		return errors.New("invalid volume mount path")
+	}
+	if s.NFSVolume != "" {
+		if err := validateDeploymentNFS(s.NFSVolume, s.VolumePath); err != nil {
+			return err
+		}
 	}
 	if (s.HostPort == 0) != (s.ContainerPort == 0) || s.HostPort < 0 || s.HostPort > 65535 || s.ContainerPort < 0 || s.ContainerPort > 65535 {
 		return errors.New("invalid published TCP port")
@@ -99,6 +116,20 @@ type deploymentVolumeInfo struct {
 
 func (v deploymentVolumeInfo) owned(appID, placementID string) bool {
 	return v.Name == deploymentVolumeName(placementID) && v.Labels[deploymentLabel] == appID && v.Labels[placementLabel] == placementID && v.Driver == "local" && len(v.Options) == 0 && (v.Scope == "" || v.Scope == "local")
+}
+
+func checkDeploymentNFS(v ContainerInspect, name, target string) error {
+	if err := validateDeploymentNFS(name, target); err != nil {
+		return err
+	}
+	if v.Config.Labels[deploymentNFSLabel] != name || v.Config.Labels[deploymentNFSTargetLabel] != target || len(v.Mounts) != 1 || v.HostConfig.RestartPolicy.Name != "no" {
+		return errors.New("unexpected NFS deployment configuration")
+	}
+	m := v.Mounts[0]
+	if m.Type != "bind" || m.Name != "" || m.Source != deploymentNFSSource(name) || m.Destination != target || !m.RW {
+		return errors.New("deployment NFS bind mount changed")
+	}
+	return nil
 }
 
 func (c *Client) checkDeploymentMount(ctx context.Context, in ContainerInspect, placementID, volumePath string) error {
@@ -232,7 +263,12 @@ func (c *Client) CheckDeployment(ctx context.Context, appID, placementID, id str
 		return err
 	}
 	v := raw.ContainerInspect
-	if err = c.checkDeploymentMount(ctx, v, placementID, s.VolumePath); err != nil {
+	if s.NFSVolume != "" {
+		err = checkDeploymentNFS(v, s.NFSVolume, s.VolumePath)
+	} else {
+		err = c.checkDeploymentMount(ctx, v, placementID, s.VolumePath)
+	}
+	if err != nil {
 		return err
 	}
 	if s.ImageDigest != "" && v.Config.Labels[deploymentDigestLabel] != s.ImageDigest {
@@ -337,7 +373,12 @@ func (c *Client) PrepareDeployment(ctx context.Context, appID, placementID strin
 		body["ExposedPorts"] = map[string]any{key: struct{}{}}
 		host["PortBindings"] = map[string]any{key: []map[string]string{{"HostPort": strconv.Itoa(s.HostPort)}}}
 	}
-	if s.VolumePath != "" {
+	if s.NFSVolume != "" {
+		labels[deploymentNFSLabel] = s.NFSVolume
+		labels[deploymentNFSTargetLabel] = s.VolumePath
+		// Mounts requires an existing source. Legacy Binds can create a local directory.
+		host["Mounts"] = []map[string]any{{"Type": "bind", "Source": deploymentNFSSource(s.NFSVolume), "Target": s.VolumePath, "ReadOnly": false}}
+	} else if s.VolumePath != "" {
 		name := deploymentVolumeName(placementID)
 		var volumes struct{ Volumes []deploymentVolumeInfo }
 		query := url.Values{"filters": {string(mustVolumeFilter(name))}}
@@ -416,12 +457,26 @@ func (c *Client) deploymentRestartPolicy(ctx context.Context, appID, placementID
 }
 
 func (c *Client) StartDeployment(ctx context.Context, appID, placementID, id string) error {
-	if err := c.deploymentRestartPolicy(ctx, appID, placementID, id, "always"); err != nil {
-		return err
-	}
 	before, err := c.inspectDeploymentContainer(ctx, appID, placementID, id)
 	if err != nil {
 		return err
+	}
+	policy := "always"
+	if name := before.Config.Labels[deploymentNFSLabel]; name != "" {
+		// An engine restart would bypass the controller's live NFS check.
+		policy = "no"
+		if err := checkDeploymentNFS(before, name, before.Config.Labels[deploymentNFSTargetLabel]); err != nil {
+			return err
+		}
+	} else {
+		for _, m := range before.Mounts {
+			if m.Type == "bind" {
+				return errors.New("unexpected deployment bind mount")
+			}
+		}
+		if err := c.deploymentRestartPolicy(ctx, appID, placementID, id, policy); err != nil {
+			return err
+		}
 	}
 	if err := c.setContainerRunning(ctx, c.httpClient, id, "start", nil, true); err != nil {
 		return err
@@ -434,7 +489,7 @@ func (c *Client) StartDeployment(ctx context.Context, appID, placementID, id str
 		if err != nil {
 			return err
 		}
-		if !v.State.Running || v.State.Status != "running" || v.State.Paused || v.State.Restarting || v.RestartCount != before.RestartCount || v.HostConfig.RestartPolicy.Name != "always" {
+		if !v.State.Running || v.State.Status != "running" || v.State.Paused || v.State.Restarting || v.RestartCount != before.RestartCount || v.HostConfig.RestartPolicy.Name != policy {
 			return errors.New("deployment did not stay running with its active restart policy")
 		}
 		if v.State.Health == nil && time.Now().After(stableAt) || v.State.Health != nil && v.State.Health.Status == "healthy" {

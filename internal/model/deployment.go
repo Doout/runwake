@@ -5,6 +5,7 @@ type DeploymentSpec struct {
 	Name          string            `json:"name"`
 	Image         string            `json:"image"`
 	ImageDigest   string            `json:"image_digest,omitempty"`
+	NFSVolume     string            `json:"nfs_volume,omitempty"`
 	VolumePath    string            `json:"volume_path,omitempty"`
 	HostPort      int               `json:"host_port,omitempty"`
 	ContainerPort int               `json:"container_port,omitempty"`
