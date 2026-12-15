@@ -126,6 +126,9 @@ func (s *Server) handleDeploymentList(w http.ResponseWriter, r *http.Request) {
 	if s.backupStatusDir != "" {
 		response["backups"] = listBackupStatus(s.backupStatusDir, time.Now())
 	}
+	if s.storageClient != nil {
+		response["storage_enabled"] = true
+	}
 	writeJSON(w, http.StatusOK, response)
 }
 

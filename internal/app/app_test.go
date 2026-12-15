@@ -330,3 +330,40 @@ func TestStartExposesInvestigationsFeatureFlag(t *testing.T) {
 		t.Fatalf("unexpected features: %#v", result.Features)
 	}
 }
+
+func TestStartEnablesStorageFromEnvironment(t *testing.T) {
+	clearBootstrapEnv(t)
+	t.Setenv("RUNWAKE_ADMIN_USERNAME", "operator")
+	t.Setenv("RUNWAKE_ADMIN_PASSWORD", "storage-test-password")
+	t.Setenv("RUNWAKE_STORAGE_SOCKET", filepath.Join(t.TempDir(), "offline.sock"))
+	running, err := Start(context.Background(), ServerConfig{
+		Listen:    "127.0.0.1:0",
+		DataDir:   t.TempDir(),
+		AuthToken: "test-storage-token",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if shutdownErr := running.Shutdown(ctx); shutdownErr != nil {
+			t.Error(shutdownErr)
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, running.URL+"/api/v1/storage", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer test-storage-token")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected configured but offline controller, got %d", response.StatusCode)
+	}
+}

@@ -24,6 +24,7 @@ import (
 type Config struct {
 	ManagedRoutesFile     string
 	BackupStatusDir       string
+	StorageSocket         string
 	RoutebellSocket       string
 	RoutebellConnectionID string
 	Admin                 *store.AdminStore
@@ -46,6 +47,7 @@ type Config struct {
 type Server struct {
 	managedRoutes         *managedRoutesClient
 	backupStatusDir       string
+	storageClient         *http.Client
 	routebell             *routebellController
 	imageSchedules        imageCheckScheduler
 	updateNow             func() time.Time
@@ -86,6 +88,10 @@ func New(config Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	storageClient, err := newStorageClient(config.StorageSocket)
+	if err != nil {
+		return nil, err
+	}
 	routebell, err := newRoutebellController(config)
 	if err != nil {
 		return nil, err
@@ -100,6 +106,7 @@ func New(config Config) (*Server, error) {
 	return &Server{
 		routebell: routebell, managedRoutes: managedRoutes,
 		backupStatusDir: strings.TrimSpace(config.BackupStatusDir),
+		storageClient:   storageClient,
 		updateNow:       time.Now, registry: imageregistry.New(), registryChecks: make(chan struct{}, 4),
 		state:                 config.State,
 		secrets:               config.Secrets,
@@ -132,6 +139,8 @@ func (s *Server) Handler() http.Handler {
 
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/v1/deployments", s.handleDeploymentList)
+	api.HandleFunc("GET /api/v1/storage", s.handleStorage)
+	api.HandleFunc("POST /api/v1/storage", s.handleStorage)
 	api.HandleFunc("POST /api/v1/deployments", s.handleDeploymentCreate)
 	api.HandleFunc("POST /api/v1/deployments/{id}/move/preview", s.handleDeploymentPreview)
 	api.HandleFunc("POST /api/v1/deployments/{id}/move", s.handleDeploymentMove)
