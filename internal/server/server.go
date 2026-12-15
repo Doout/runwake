@@ -48,6 +48,7 @@ type Server struct {
 	managedRoutes         *managedRoutesClient
 	backupStatusDir       string
 	storageClient         *http.Client
+	storageMutation       sync.Mutex
 	routebell             *routebellController
 	imageSchedules        imageCheckScheduler
 	updateNow             func() time.Time
@@ -142,6 +143,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/storage", s.handleStorage)
 	api.HandleFunc("POST /api/v1/storage", s.handleStorage)
 	api.HandleFunc("POST /api/v1/deployments", s.handleDeploymentCreate)
+	api.HandleFunc("POST /api/v1/deployments/{id}/start", s.handleDeploymentStart)
 	api.HandleFunc("POST /api/v1/deployments/{id}/move/preview", s.handleDeploymentPreview)
 	api.HandleFunc("POST /api/v1/deployments/{id}/move", s.handleDeploymentMove)
 	api.HandleFunc("POST /api/v1/deployments/{id}/route/retry", s.handleDeploymentRouteRetry)

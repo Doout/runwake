@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/Doout/runwake/internal/model"
 	"github.com/Doout/runwake/internal/provider"
+	"github.com/Doout/runwake/internal/storage"
 	"github.com/Doout/runwake/internal/store"
 )
 
@@ -29,11 +32,14 @@ type deploymentRequest struct {
 	HostPort      int               `json:"host_port"`
 	ContainerPort int               `json:"container_port"`
 	VolumePath    string            `json:"volume_path"`
+	NFSVolume     string            `json:"nfs_volume"`
+	NFSCreate     bool              `json:"nfs_create"`
+	NFSSchedule   string            `json:"nfs_schedule"`
 	Env           map[string]string `json:"env"`
 }
 
 func (r deploymentRequest) spec() (model.DeploymentSpec, error) {
-	s := model.DeploymentSpec{Name: r.Name, Image: r.Image, HostPort: r.HostPort, ContainerPort: r.ContainerPort, VolumePath: r.VolumePath, Env: r.Env}
+	s := model.DeploymentSpec{Name: r.Name, Image: r.Image, HostPort: r.HostPort, ContainerPort: r.ContainerPort, VolumePath: r.VolumePath, Env: r.Env, NFSVolume: r.NFSVolume}
 	switch {
 	case !deploymentName.MatchString(r.Name):
 		return s, errors.New("use a lowercase app name of up to 63 letters, digits and hyphens")
@@ -43,6 +49,10 @@ func (r deploymentRequest) spec() (model.DeploymentSpec, error) {
 		return s, errors.New("provide both TCP ports between 1 and 65535")
 	case r.VolumePath != "" && (!path.IsAbs(r.VolumePath) || r.VolumePath == "/" || path.Clean(r.VolumePath) != r.VolumePath || strings.ContainsAny(r.VolumePath, "\x00\r\n:") || len(r.VolumePath) > 512):
 		return s, errors.New("use a clean absolute directory path for the persistent volume")
+	case (r.NFSCreate || r.NFSVolume != "") && (!storage.ValidVolumeName(r.NFSVolume) || r.VolumePath == ""):
+		return s, errors.New("provide a managed NFS volume name and container directory")
+	case r.NFSSchedule != "" && (!r.NFSCreate || (storage.Action{Action: "schedule", Name: r.NFSVolume, Schedule: r.NFSSchedule}).Validate() != nil):
+		return s, errors.New("choose off, hourly or daily only when creating an NFS volume")
 	case len(r.Env) > 128:
 		return s, errors.New("too many environment variables")
 	}
@@ -74,6 +84,7 @@ type deploymentResponse struct {
 	HostPort      int                       `json:"host_port"`
 	ContainerPort int                       `json:"container_port"`
 	VolumePath    string                    `json:"volume_path"`
+	NFSVolume     string                    `json:"nfs_volume,omitempty"`
 	Generation    int                       `json:"generation"`
 	Pending       *deploymentPlacementView  `json:"pending,omitempty"`
 	Retained      []deploymentPlacementView `json:"retained"`
@@ -92,7 +103,7 @@ func deploymentView(d model.Deployment) deploymentResponse {
 		deploymentPlacementView: placementView(d.Placement), Route: recordedRouteView(d),
 		ID: d.ID, Name: d.Spec.Name, Image: d.Spec.Image, ImageDigest: d.Placement.Instance.ImageDigest,
 		Status: d.Status, Message: d.Message, Generation: d.Generation,
-		HostPort: d.Spec.HostPort, ContainerPort: d.Spec.ContainerPort, VolumePath: d.Spec.VolumePath,
+		HostPort: d.Spec.HostPort, ContainerPort: d.Spec.ContainerPort, VolumePath: d.Spec.VolumePath, NFSVolume: d.Spec.NFSVolume,
 		Retained: make([]deploymentPlacementView, 0, len(d.Retained)),
 	}
 	for _, p := range d.Retained {
@@ -247,13 +258,25 @@ func readyDeployment(ctx context.Context, n deploymentNode, id string, p model.D
 
 func (s *Server) handleDeploymentCreate(w http.ResponseWriter, r *http.Request) {
 	var req deploymentRequest
-	if !decodeJSON(w, r, 128<<10, &req) {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&req) != nil || decoder.Decode(new(any)) != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid deployment request")
 		return
 	}
 	spec, err := req.spec()
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if spec.NFSVolume != "" {
+		if s.storageClient == nil {
+			writeError(w, http.StatusNotFound, "storage management is disabled")
+			return
+		}
+		if !validStorageMutation(w, r) {
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Minute)
 	defer cancel()
@@ -297,6 +320,18 @@ func (s *Server) handleDeploymentCreate(w http.ResponseWriter, r *http.Request) 
 		d.Status = "reserving"
 		d.Route = &model.DeploymentRoute{Hostname: host, Intent: "reserve", TargetNode: backend.Node, TargetPort: backend.Port}
 	}
+	var attachment nfsAttachment
+	if spec.NFSVolume != "" {
+		// Keep public storage operations and other deployments out of the mount-to-start window.
+		if !s.lockStorageMutation(w) {
+			return
+		}
+		defer s.storageMutation.Unlock()
+		attachment, ok = s.preflightNFS(ctx, w, n, req, "")
+		if !ok {
+			return
+		}
+	}
 	if !s.saveDeployment(w, d) {
 		return
 	}
@@ -318,6 +353,10 @@ func (s *Server) handleDeploymentCreate(w http.ResponseWriter, r *http.Request) 
 		if !s.saveDeployment(w, d) {
 			return
 		}
+	}
+	if spec.NFSVolume != "" && (!s.deploymentNodeCurrent(ctx, n) || !s.runNFSJob(ctx, attachment, attachment.action)) {
+		s.deploymentFailure(w, d, "failed", "Could not confirm the NFS mount. Check Storage and retire this deployment before retrying.")
+		return
 	}
 	defer s.invalidateDockerRuntime(n.connection.ID)
 	i, err := n.runtime.PrepareDeployment(ctx, d.ID, d.Placement.PlacementID, spec)
@@ -346,6 +385,13 @@ func (s *Server) handleDeploymentCreate(w http.ResponseWriter, r *http.Request) 
 	if !s.deploymentNodeCurrent(ctx, n) || inspectPlacement(ctx, n, d, d.Placement, false) != nil {
 		s.deploymentFailure(w, d, "interrupted", "Target connection changed before start. Inspect the recorded placement.")
 		return
+	}
+	if spec.NFSVolume != "" {
+		check := storage.Action{Action: "check-mount", Name: spec.NFSVolume}
+		if !s.runNFSJob(ctx, attachment, check) || !s.deploymentNodeCurrent(ctx, n) {
+			s.deploymentFailure(w, d, "failed", "Could not verify the NFS mount on the target runtime. The container was not started.")
+			return
+		}
 	}
 	err = n.runtime.StartDeployment(ctx, d.ID, d.Placement.PlacementID, i.ContainerID)
 	if err == nil {

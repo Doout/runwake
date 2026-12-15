@@ -83,6 +83,10 @@ func verifyMoveDestination(ctx context.Context, dst deploymentNode, d model.Depl
 
 func (s *Server) movePreflight(ctx context.Context, w http.ResponseWriter, d model.Deployment, target string) (deploymentNode, deploymentNode, bool) {
 	var zero deploymentNode
+	if d.Spec.NFSVolume != "" {
+		writeError(w, http.StatusConflict, "NFS volumes are bound to their storage node and cannot move")
+		return zero, zero, false
+	}
 	if d.Status != "running" || d.Pending != nil {
 		writeError(w, http.StatusConflict, "only a running managed deployment can move")
 		return zero, zero, false
