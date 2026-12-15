@@ -1,6 +1,6 @@
 # Embedded frontend source
 
-The dependency-free frontend is organized as ordered build inputs by operator domain. `make web-build` concatenates these inputs into the two assets embedded by Go:
+The embedded frontend uses ordered JavaScript and CSS inputs organized by operator domain. `make web-build` assembles the app and styles and copies the theme bootstrap, which sets the theme before the stylesheet loads. The separately built UI SDK bundle uses versions pinned in [`tools/ui-sdk`](../../tools/ui-sdk/README.md). The app inputs include:
 
 - `app/00-core.js`: shared state, API, routing, shell, and authentication
 - `app/10-workloads.js` and `app/12-workload-support.js`: workload inventory, filters, virtualization, shared metric formatting, and controls
