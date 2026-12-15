@@ -6,9 +6,23 @@ if (( EUID != 0 )); then
     echo 'Run with sudo on the storage server.' >&2
     exit 1
 fi
-if (( $# < 3 || $# > 4 )); then
+if (( $# < 3 || $# > 7 )); then
     echo 'Usage: backup.sh apply|status|run|verify NAME SSH_TARGET [PORT]' >&2
+    echo '       backup.sh apply|status|run|verify NAME SSH_TARGET PORT vaultwarden [SCHEDULE]' >&2
+    echo '       backup.sh apply|status|run|verify NAME NODE PORT nfs-data REGISTRATION [SCHEDULE]' >&2
     exit 2
+fi
+
+action=$1 name=$2 target=$3 port=${4:-22049} profile=${5:-vaultwarden}
+registration='' schedule=''
+if (( $# < 5 )); then
+    if [[ $action == apply ]]; then schedule=hourly; fi
+elif [[ $profile == nfs-data ]]; then
+    registration=${6:-}
+    schedule=${7:-}
+else
+    (( $# <= 6 )) || exit 2
+    schedule=${6:-}
 fi
 
 # Also works when invoked through bash -s over SSH.
@@ -24,12 +38,15 @@ die() {
     exit 1
 }
 
-(( EUID == 0 && $# == 5 )) || die 'Run with sudo on the storage server.'
+(( EUID == 0 && ($# == 5 || $# == 8) )) || die 'Run with sudo on the storage server.'
 action=$1
 name=$2
 target=$3
 port=$4
 ssh_user=$5
+profile=${6:-vaultwarden}
+registration=${7:-}
+schedule=${8:-}
 
 case "$action" in apply|status|run|verify) ;; *) die 'Unknown backup action.' ;; esac
 [[ $name =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die 'Invalid volume name.'
@@ -38,19 +55,40 @@ case "$action" in apply|status|run|verify) ;; *) die 'Unknown backup action.' ;;
 if [[ ! $port =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
     die 'Invalid NFS port.'
 fi
-[[ $ssh_user =~ ^[a-z_][a-z0-9_-]*$ && $(id -u "$ssh_user") != 0 ]] ||
-    die 'Invoke through sudo from the account with SSH access to the node.'
+case "$profile" in
+    vaultwarden)
+        [[ $ssh_user =~ ^[a-z_][a-z0-9_-]*$ && -z $registration ]] &&
+            uid=$(id -u "$ssh_user" 2>/dev/null) && [[ $uid != 0 ]] ||
+            die 'Invoke through sudo from the account with SSH access to the node.'
+        ;;
+    nfs-data)
+        [[ $name != vaultwarden && $registration =~ ^[a-f0-9]{32}$ ]] || die 'Invalid NFS backup registration.'
+        ;;
+    *) die 'Unknown backup profile.' ;;
+esac
+if [[ $action == apply ]]; then
+    [[ $schedule == off || $schedule == hourly || $schedule =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] ||
+        die 'Use off, hourly or a UTC time in HH:MM format for the backup schedule.'
+else
+    [[ -z $schedule ]] || die 'Only apply accepts a backup schedule.'
+fi
 
 base=/var/backups/runwake
 work=$base/$name
 config=/etc/runwake-storage/$name
 live=/data/runwake-storage/$name/live
+data=$live/data
 stage=$work/stage
 unit=runwake-backup-$name
 installed=$config/backup.sh
 password=$config/backup-password
 recovery_password=${live%/live}/backup-password
 status_dir=/var/lib/runwake-storage/status
+if [[ $profile == nfs-data ]]; then
+    installed=$config/nfs-backup.sh
+    password=$config/nfs-backup-password
+    recovery_password=${live%/live}/nfs-backup-password
+fi
 
 private_dir() {
     [[ $(realpath -e -- "$1") == "$1" && -d $1 && $(stat -c '%u:%g:%a' -- "$1") == 0:0:700 ]]
@@ -62,7 +100,20 @@ root_dir() {
 }
 
 private_file() {
-    [[ $(realpath -e -- "$1") == "$1" && -f $1 && $(stat -c '%u:%g:%a' -- "$1") == 0:0:600 ]]
+    [[ -f $1 && ! -L $1 && $(realpath -e -- "$1") == "$1" &&
+        $(stat -c '%u:%g:%a' -- "$1") == "0:0:${2:-600}" ]]
+}
+
+check_registration() {
+    local record="${live%/live}/.registration" registered_id registered_port registered_uid extra
+    private_dir /data/runwake-storage && private_dir "${live%/live}" && private_file "$record" ||
+        die 'Storage registration is missing or unsafe.'
+    read -r registered_id registered_port registered_uid extra < "$record" || die 'Invalid storage registration.'
+    [[ $registered_id == "$registration" && $registered_port == "$port" &&
+        $registered_uid =~ ^[1-9][0-9]{0,9}$ && -z $extra ]] || die 'Storage registration does not match.'
+    printf '%s %s %s\n' "$registration" "$port" "$registered_uid" | cmp -s - "$record" ||
+        die 'Invalid storage registration.'
+    volume_uid=$registered_uid
 }
 
 provision_password() {
@@ -164,6 +215,17 @@ check_filesystems() {
         -f $live/.runwake-volume ]] || die 'Storage marker is missing.'
     printf '%s\n' "$name" | cmp -s - "$live/.runwake-volume" ||
         die 'Storage marker does not match the volume.'
+    if [[ $profile == nfs-data ]]; then
+        root_dir "$live" || die 'Export directory is unsafe.'
+        [[ $(realpath -e "$data") == "$data" && -d $data &&
+            $(findmnt -n -T "$data" -o TARGET) == /data ]] || die 'Data directory is missing or mounted separately.'
+        [[ $(stat -c '%u:%g:%a' -- "$data") == "$volume_uid:$volume_uid:700" ]] ||
+            die 'Data directory ownership or permissions do not match the registration.'
+        if awk -v "prefix=$data/" 'index($5, prefix) == 1 { found = 1; exit } END { exit !found }' /proc/self/mountinfo; then
+            die 'Data directory contains a nested mount.'
+        fi
+        return
+    fi
     for dir in attachments sends; do
         [[ $(realpath -e "$live/$dir") == "$live/$dir" && -d $live/$dir &&
             $(findmnt -n -T "$live/$dir" -o TARGET) == /data ]] ||
@@ -325,6 +387,7 @@ except (OSError, tarfile.TarError):
 }
 
 if [[ $action == apply ]]; then
+    if [[ $profile == nfs-data ]]; then check_registration; fi
     for command in restic python3 openssl; do
         command -v "$command" >/dev/null || die "Install $command on the storage server."
     done
@@ -346,6 +409,21 @@ fi
 exec 9<"$work"
 flock -x -w 30 9 || die 'Another backup operation is active.'
 
+profile_record=$work/nfs-registration
+if [[ $profile == nfs-data ]]; then
+    check_registration
+    if [[ ! -e $profile_record && ! -L $profile_record && $action == apply ]]; then
+        [[ ! -e $work/repository/config && ! -L $work/repository/config && ! -e $config/backup.sh &&
+            ! -L $config/backup.sh && ! -e /etc/systemd/system/$unit.service &&
+            ! -L /etc/systemd/system/$unit.service ]] || die 'An existing backup uses a different profile.'
+        printf '%s\n' "$registration" > "$profile_record"
+    fi
+    private_file "$profile_record" && printf '%s\n' "$registration" | cmp -s - "$profile_record" ||
+        die 'Backup repository is not configured for this storage registration.'
+elif [[ -e $profile_record || -L $profile_record || -e ${live%/live}/.registration || -L ${live%/live}/.registration ]]; then
+    die 'A registered NFS volume requires the NFS data backup profile.'
+fi
+
 if [[ $action == run || $action == verify ]]; then
     completed=no
     temporary_data=
@@ -355,6 +433,11 @@ fi
 
 case "$action" in
     apply)
+        if [[ $schedule == off ]] && private_file "$installed" 700 && private_file "$password"; then
+            systemctl disable --now "$unit.timer"
+            echo 'Scheduled backups disabled.'
+            exit 0
+        fi
         check_filesystems
         provision_password
         if [[ ! -e $work/repository/config ]]; then
@@ -362,6 +445,10 @@ case "$action" in
         fi
         restic_cmd snapshots --latest 1 >/dev/null 2>&1 || die 'Could not open the backup repository.'
         install -m 700 "$0" "$installed"
+        runner_args="$name $target $port $ssh_user"
+        if [[ $profile == nfs-data ]]; then
+            runner_args="$name $target $port \"\" nfs-data $registration \"\""
+        fi
         cat > "/etc/systemd/system/$unit.service" <<UNIT
 [Unit]
 Description=Back up Runwake volume $name
@@ -373,25 +460,45 @@ RequiresMountsFor=/data /var/backups
 Type=oneshot
 UMask=0077
 TimeoutStartSec=45min
-ExecStart=$installed run $name $target $port $ssh_user
+ExecStart=$installed run $runner_args
 UNIT
+        calendar=hourly
+        if [[ $schedule != off && $schedule != hourly ]]; then calendar="*-*-* $schedule:00 UTC"; fi
         cat > "/etc/systemd/system/$unit.timer" <<UNIT
 [Unit]
-Description=Hourly backup for Runwake volume $name
+Description=Scheduled backup for Runwake volume $name
 
 [Timer]
-OnCalendar=hourly
+OnCalendar=$calendar
 Persistent=true
 
 [Install]
 WantedBy=timers.target
 UNIT
         systemctl daemon-reload
-        systemctl enable --now "$unit.timer"
-        echo 'Hourly backup configured.'
+        if [[ $schedule == off ]]; then
+            systemctl disable --now "$unit.timer"
+            echo 'Scheduled backups disabled.'
+        else
+            systemctl enable "$unit.timer"
+            systemctl restart "$unit.timer"
+            printf 'Backup schedule configured: %s\n' "$schedule"
+        fi
         ;;
     status)
         private_file "$password" || die 'Backup credentials are missing or unsafe.'
+        if systemctl is-enabled --quiet "$unit.timer"; then
+            calendar=$(sed -n 's/^OnCalendar=//p' "/etc/systemd/system/$unit.timer")
+            if [[ $calendar == hourly ]]; then
+                echo 'Schedule=hourly'
+            elif [[ $calendar =~ ^\*-\*-\*\ (([01][0-9]|2[0-3]):[0-5][0-9]):00\ UTC$ ]]; then
+                printf 'Schedule=%s\n' "${BASH_REMATCH[1]}"
+            else
+                die 'Backup timer has an unknown schedule.'
+            fi
+        else
+            echo 'Schedule=off'
+        fi
         systemctl show "$unit.timer" -p ActiveState -p UnitFileState -p NextElapseUSecRealtime
         systemctl show "$unit.service" -p Result -p ExecMainStatus
         restic_cmd snapshots --latest 1 --json 2>/dev/null | python3 -c '
@@ -407,15 +514,21 @@ else:
     run)
         private_file "$password" || die 'Backup credentials are missing or unsafe.'
         check_filesystems
-        if [[ -e $stage || -L $stage ]]; then
-            private_dir "$stage" || die 'Unexpected backup staging path.'
-            rm -rf --one-file-system -- "$stage"
+        if [[ $profile == nfs-data ]]; then
+            scan_tree "$data" || die 'Backup contains an unreadable entry, symlink, special file, or nested filesystem.'
+            payload=("$data")
+        else
+            if [[ -e $stage || -L $stage ]]; then
+                private_dir "$stage" || die 'Unexpected backup staging path.'
+                rm -rf --one-file-system -- "$stage"
+            fi
+            mkdir -m 700 -- "$stage"
+            temporary_data=$stage
+            pull_local_data | unpack_local_data || die 'Node snapshot failed. Check SSH, the NFS mount, marker, database, and keys.'
+            check_payload "$stage" "$live"
+            payload=("$stage" "$live/attachments" "$live/sends")
         fi
-        mkdir -m 700 -- "$stage"
-        temporary_data=$stage
-        pull_local_data | unpack_local_data || die 'Node snapshot failed. Check SSH, the NFS mount, marker, database, and keys.'
-        check_payload "$stage" "$live"
-        restic_cmd backup --one-file-system "$stage" "$live/attachments" "$live/sends" >/dev/null 2>&1 ||
+        restic_cmd backup --one-file-system "${payload[@]}" >/dev/null 2>&1 ||
             die 'Backup failed. The live files may have changed during the read.'
         completed=yes
         restic_cmd forget --keep-hourly 24 --keep-daily 7 --keep-weekly 4 --prune >/dev/null 2>&1 ||
@@ -428,10 +541,14 @@ else:
         temporary_data=$restore
         restic_cmd restore latest --verify --target "$restore" >/dev/null 2>&1 ||
             die 'Could not restore and verify the latest snapshot.'
-        check_payload "$restore$stage" "$restore$live"
+        if [[ $profile == nfs-data ]]; then
+            scan_tree "$restore$data" || die 'Restored NFS data is missing or contains an unsafe entry.'
+        else
+            check_payload "$restore$stage" "$restore$live"
+        fi
         completed=yes
         echo 'Latest snapshot restored and verified in isolation.'
         ;;
 esac
 RUNNER
-bash "$runner" "$1" "$2" "$3" "${4:-22049}" "${SUDO_USER:-}"
+bash "$runner" "$action" "$name" "$target" "$port" "${SUDO_USER:-}" "$profile" "$registration" "$schedule"
