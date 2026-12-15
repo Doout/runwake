@@ -23,6 +23,7 @@ for source_file in \
   "$ROOT/webembed/src/app/16-container-route-links.js" \
   "$ROOT/webembed/src/app/17-workload-update-history.js" \
   "$ROOT/webembed/src/app/18-deployments.js" \
+  "$ROOT/webembed/src/app/18-storage.js" \
   "$ROOT/webembed/src/app/19-preview-stream.js" \
   "$ROOT/webembed/src/app/19-workload-preview.js" \
   "$ROOT/webembed/src/app/20-topology.js" \

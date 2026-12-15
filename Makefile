@@ -89,6 +89,7 @@ check: format-check test vet lint
 	node webembed/preview_stream_test.js
 	node webembed/docker_resources_test.js
 	node webembed/deployments_test.js
+	node webembed/storage_test.js
 	node webembed/inspection_tables_test.js
 
 web-build:

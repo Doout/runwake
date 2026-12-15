@@ -65,3 +65,16 @@
 .deployment-url-preview:not(:empty) { margin-top: 4px; }
 .deployment-url { color: var(--accent-text); overflow-wrap: anywhere; }
 .deployment-table .deployment-url { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.storage-table .deployment-status { text-transform: none; }
+.storage-table .deployment-backup-status { justify-content: end; flex-wrap: nowrap; }
+.storage-table :is([data-status="succeeded"], [data-status="ready"]) { color: var(--success-text); }
+.storage-table [data-status="running"] { color: var(--accent-text); }
+.storage-actions, .storage-schedule { display: flex; flex-wrap: wrap; gap: 8px; }
+.storage-schedule { min-width: 0; margin: 0; padding: 0; border: 0; column-gap: 16px; }
+.storage-schedule legend { margin-bottom: 4px; padding: 0; }
+.storage-schedule label { display: flex; align-items: center; min-height: 32px; gap: 6px; cursor: pointer; }
+.storage-schedule input[type="radio"] { width: auto; margin: 0; accent-color: var(--accent); }
+.deployment-fields .deployment-facts { margin: 0; }
+@media (max-width: 650px) {
+  .storage-schedule label, .storage-actions .btn { min-height: 44px; }
+}
