@@ -14,7 +14,7 @@ It puts live logs, runtime events, and current CPU and memory usage in one inter
 - Shows Docker images, volumes, networks, and their observed container references in **Resources**.
 - Starts, stops, restarts, or deletes Docker containers on connections with **Manage containers** enabled. Compose projects and services support previewed start, stop, and restart of existing containers.
 - Creates and moves managed single-container applications between writable direct Docker or Podman nodes, with optional stable HTTPS URLs through Routebell. [Managed deployments](docs/managed-deployments.md)
-- Provisions [NFS storage and Vaultwarden backups](docs/storage.md) from the operator CLI over SSH.
+- Manages optional [NFS storage and backups](docs/storage.md) from Workloads → Deployments.
 - Opens merged logs for a Compose scope from **Project logs** or **Service logs** in topology.
 - Runs as a desktop app, single hosted binary, or container.
 

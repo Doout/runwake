@@ -1,0 +1,13 @@
+services:
+  runwake:
+    group_add:
+      - "10001"
+    environment:
+      RUNWAKE_STORAGE_SOCKET: /run/runwake-storage/controller.sock
+    volumes:
+      - type: bind
+        source: /run/runwake-storage
+        target: /run/runwake-storage
+        read_only: true
+        bind:
+          create_host_path: false

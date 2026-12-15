@@ -1,0 +1,21 @@
+[Unit]
+Description=Runwake storage controller
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+User=@OPERATOR@
+Group=runwake-storage
+UMask=0077
+RuntimeDirectory=runwake-storage
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+StateDirectory=runwake-storage-controller
+StateDirectoryMode=0700
+ExecStart=/usr/local/libexec/runwake-storage-controller storage-controller --config /etc/runwake-storage-controller/config.json --state /var/lib/runwake-storage-controller/allocations.json --socket /run/runwake-storage/controller.sock
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

@@ -224,6 +224,24 @@ volume name when known and `overdue: false`. A missing or unreadable directory
 reports one unavailable entry without a name. The response omits `backups`
 when the directory is unconfigured.
 
+### `GET /api/v1/storage` and `POST /api/v1/storage`
+
+These authenticated administrator endpoints require the optional host controller.
+`GET` returns `nodes` (including available capacity), `volumes`, `busy`, and
+`backups`. Each volume includes its node, port, profile, schedule, state and
+most recent job when present. Backup status uses the status directory described
+above. A disabled controller returns `404`; an unreachable controller returns
+`503`.
+
+`POST` accepts JSON with `action` and `name`. Actions are `create`, `schedule`,
+`backup`, `verify`, `repair`, and `check`. Creation also takes a configured
+`node` and optional `schedule`; schedule changes require `schedule` (`off`,
+`hourly`, or `daily`). The node can only be selected at creation. Mutations
+require `application/json` and a same-origin `Origin` header. A `202` response
+means the operation was accepted, not that it finished. Poll `GET` for its job
+status. A conflicting operation returns `409`. See [storage and backups](storage.md)
+for setup and backup limitations.
+
 ### `POST /api/v1/deployments`
 
 Creates a new single-container deployment. Ports and the data mount are
