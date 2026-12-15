@@ -28,6 +28,13 @@
 .deployment-status[data-status="running"] { color: var(--success-text); }
 .deployment-status:is([data-status="interrupted"], [data-status="route_pending"]) { color: var(--warning-text); }
 .deployment-status[data-status="failed"] { color: var(--failure-text); }
+.deployment-backups { margin-top: 28px; }
+.deployment-backup-table { min-width: 46rem; table-layout: auto; }
+.deployment-backup-table time { white-space: nowrap; }
+.deployment-backup-status { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.deployment-backup-status .deployment-status { text-transform: none; }
+.deployment-backup-status [data-status="ok"] { color: var(--success-text); }
+.deployment-backup-status [data-status="overdue"] { color: var(--warning-text); }
 .deployment-modal { max-width: min(34rem, 100%); }
 .deployment-form { display: flex; flex-direction: column; min-height: 0; max-height: inherit; }
 .deployment-fields, .deployment-options { display: grid; gap: 14px; }

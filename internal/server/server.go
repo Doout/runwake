@@ -23,6 +23,7 @@ import (
 
 type Config struct {
 	ManagedRoutesFile     string
+	BackupStatusDir       string
 	RoutebellSocket       string
 	RoutebellConnectionID string
 	Admin                 *store.AdminStore
@@ -44,6 +45,7 @@ type Config struct {
 
 type Server struct {
 	managedRoutes         *managedRoutesClient
+	backupStatusDir       string
 	routebell             *routebellController
 	imageSchedules        imageCheckScheduler
 	updateNow             func() time.Time
@@ -97,7 +99,8 @@ func New(config Config) (*Server, error) {
 	}
 	return &Server{
 		routebell: routebell, managedRoutes: managedRoutes,
-		updateNow: time.Now, registry: imageregistry.New(), registryChecks: make(chan struct{}, 4),
+		backupStatusDir: strings.TrimSpace(config.BackupStatusDir),
+		updateNow:       time.Now, registry: imageregistry.New(), registryChecks: make(chan struct{}, 4),
 		state:                 config.State,
 		secrets:               config.Secrets,
 		factory:               config.Factory,

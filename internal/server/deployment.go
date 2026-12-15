@@ -123,6 +123,9 @@ func (s *Server) handleDeploymentList(w http.ResponseWriter, r *http.Request) {
 	if s.managedRoutes != nil {
 		response["routing"] = s.managedRoutes.options(s.state)
 	}
+	if s.backupStatusDir != "" {
+		response["backups"] = listBackupStatus(s.backupStatusDir, time.Now())
+	}
 	writeJSON(w, http.StatusOK, response)
 }
 

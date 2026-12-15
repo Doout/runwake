@@ -4181,7 +4181,8 @@
     shell(`<section class="page workload-management-page">
       ${workloadAreaNavigation("deployments", actions)}
       <section class="fleet-surface" aria-label="Deployments">
-        <div id="deployment-results" aria-live="polite">Loading deployments…</div></section></section>`, "workloads");
+        <div id="deployment-results" aria-live="polite">Loading deployments…</div></section>
+      <div id="deployment-backups" aria-live="polite"></div></section>`, "workloads");
     document.getElementById("create-deployment")?.addEventListener("click", showDeploymentCreate);
     document.getElementById("refresh-deployments").addEventListener("click", () => refreshDeploymentList());
     void refreshDeploymentList(state.route.params.get("app") || "");
@@ -4199,6 +4200,7 @@
       if (!results.isConnected) return;
       state.deploymentRouting = response.routing || null;
       results.innerHTML = deployments.length ? deploymentTable(deployments) : `<div class="fleet-empty"><strong>No deployments yet</strong><p>${deploymentNodes().length ? "Deploy a public container image to get started." : "Add a direct Docker or Podman connection with Manage containers access to deploy an application."}</p></div>`;
+      document.getElementById("deployment-backups").innerHTML = deploymentBackups(response.backups);
       if (openID) {
         const item = deployments.find(row => row.id === openID);
         if (item) showDeploymentDetails(item);
@@ -4219,6 +4221,26 @@
         void refreshDeploymentList();
       }
     }
+  }
+
+  function deploymentBackups(items) {
+    if (!Array.isArray(items)) return "";
+    const time = value => value ? `<time datetime="${html(value)}">${html(formatTime(value, true))}</time>` : "—";
+    const status = item => {
+      const labels = {ok: "Up to date", failed: "Backup failed", unavailable: "Unavailable"};
+      const flags = item.status === "ok" && item.overdue
+        ? ["overdue"] : [item.status, ...(item.overdue ? ["overdue"] : [])];
+      return flags.map(flag => `<span class="deployment-status" data-status="${html(flag)}">${labels[flag] || "Overdue"}</span>`).join("");
+    };
+    const volumes = items.filter(item => item.name);
+    return `<section class="fleet-surface deployment-backups" aria-labelledby="deployment-backup-heading">
+      <header class="fleet-heading"><div><h2 id="deployment-backup-heading">Storage &amp; backups</h2><p>Operator-managed volumes</p></div></header>
+      ${volumes.length ? `<div class="fleet-table-scroll" role="region" aria-labelledby="deployment-backup-heading" tabindex="0"><table class="data-table fleet-table deployment-backup-table">
+        <thead><tr><th scope="col">Volume</th><th scope="col">Node</th><th scope="col">Schedule</th><th scope="col">Last backup</th><th scope="col">Last verified restore</th><th scope="col">Status</th></tr></thead>
+        <tbody>${volumes.map(item => `<tr><th scope="row">${html(item.name)}</th><td>${html(item.node || "—")}</td><td>${item.node ? "Hourly" : "—"}</td>
+          <td>${time(item.last_backup)}</td><td>${time(item.last_verified)}</td><td><div class="deployment-backup-status">${status(item)}</div></td></tr>`).join("")}</tbody>
+      </table></div>` : '<p class="fleet-empty">Backup status unavailable.</p>'}
+    </section>`;
   }
 
   function deploymentStatus(item) {

@@ -20,6 +20,7 @@ const context = vm.createContext({
   MutationObserver: class { constructor(fn) { disconnected = fn; } observe() {} disconnect() {} },
   window: {addEventListener() {}, removeEventListener() {}}, toast() {},
   state, activityQuery, URLSearchParams, connectionName: id => id,
+  formatTime: (value, includeDate) => { assert.equal(includeDate, true); return new Date(value).toISOString(); },
   html: value => String(value ?? "").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
 });
 for (const file of ["10-workloads.js", "11-workload-image-checks.js", "18-deployments.js"]) {
@@ -32,6 +33,18 @@ assert.match(context.workloadAreaNavigation("deployments"), /view=deployments" a
 assert.deepEqual(Array.from(context.deploymentNodes("east"), node => node.id), ["west"]);
 assert.match(context.deploymentTable([item]), /name=runwake-test/);
 assert.doesNotMatch(context.deploymentTable([item]), /<store>/);
+assert.equal(context.deploymentBackups(undefined), "");
+assert.match(context.deploymentBackups([{status:"unavailable"}]), /Backup status unavailable/);
+const volume = {name:"vaultwarden", node:"node1", last_backup:"2026-12-15T11:00:00Z", last_verified:"2026-12-15T08:00:00Z", status:"ok"};
+const storage = context.deploymentBackups([volume]);
+for (const label of ["Storage &amp; backups", "Operator-managed volumes", "vaultwarden", "node1", "Hourly", "Last verified restore", "Up to date"]) {
+  assert.ok(storage.includes(label));
+}
+assert.match(storage, /<time datetime="2026-12-15T08:00:00Z">/);
+assert.doesNotMatch(storage, /<button|data-deployment|<a\s/);
+assert.match(context.deploymentBackups([{...volume, status:"failed", overdue:true}]), /Backup failed.*Overdue/);
+assert.doesNotMatch(context.deploymentBackups([{...volume, overdue:true}]), /Up to date/);
+assert.match(context.deploymentBackups([{name:"vaultwarden", status:"unavailable"}]), /vaultwarden.*Unavailable/s);
 assert.equal(context.deploymentCanMove({...item, status:"interrupted"}), false);
 assert.equal(context.deploymentCanRetire({...item, pending:{connection_id:"west"}}), false);
 const missing = {...item, status:"failed", container_id:""};
@@ -72,6 +85,7 @@ for (const [status, label] of [["reserving", "Reserving URL"], ["suspending", "D
   assert.ok(details.includes(label));
 }
 const requests = [];
+const refreshDeploymentList = context.refreshDeploymentList;
 let submit, rendered, updated;
 const moveStatus = {}, moveButton = {}, controls = {'[role="status"]':moveStatus, '[type="submit"]':moveButton};
 const form = { isConnected: true, querySelector: selector => controls[selector] || {value:"west"} };
@@ -86,6 +100,23 @@ context.api = async (url, options) => {
 };
 
 (async () => {
+  const deploymentResults = {isConnected:true, dataset:{}};
+  const backupResults = {};
+  const elements = {"deployment-results":deploymentResults, "refresh-deployments":{}, "deployment-backups":backupResults};
+  context.document = {getElementById: id => elements[id]};
+  const request = context.api;
+  context.api = async url => {
+    assert.equal(url, "/api/v1/deployments");
+    return {deployments:[], backups:[volume]};
+  };
+  await refreshDeploymentList();
+  assert.match(deploymentResults.innerHTML, /No deployments yet/);
+  assert.match(backupResults.innerHTML, /vaultwarden/);
+  context.api = async () => ({deployments:[item]});
+  await refreshDeploymentList();
+  assert.match(deploymentResults.innerHTML, /&lt;store>/);
+  assert.equal(backupResults.innerHTML, "");
+  context.api = request;
   context.showDeploymentMove(item);
   assert.equal(rendered.action, "Preview move");
   await submit();

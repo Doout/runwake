@@ -209,6 +209,21 @@ An `unavailable` status means Runwake could not verify the route.
 When managed routing is configured, the list also includes
 `routing` with `connection_ids`, `prefix`, `suffix`, `port_min`, and `port_max`.
 
+When `RUNWAKE_BACKUP_STATUS_DIR` points to a dedicated operator-owned status
+directory mounted read-only in Runwake, the response also contains a `backups`
+array. Its entries describe volumes with an hourly backup schedule maintained
+outside managed deployments. The operator publishes each `NAME.json` by atomic
+rename. The file contains `name` (matching `NAME`), `node`, `status` (`ok` or
+`failed`), and optional UTC RFC 3339 timestamps `last_backup`, `last_verified`
+(last verified restore), and `last_attempt`.
+
+Runwake adds `overdue` when the last successful backup is missing or at least
+two hours old. Files are limited to 4 KiB and the directory to 128 entries.
+Unreadable or invalid records report `status: "unavailable"`, with only the
+volume name when known and `overdue: false`. A missing or unreadable directory
+reports one unavailable entry without a name. The response omits `backups`
+when the directory is unconfigured.
+
 ### `POST /api/v1/deployments`
 
 Creates a new single-container deployment. Ports and the data mount are
