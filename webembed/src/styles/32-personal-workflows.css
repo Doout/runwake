@@ -136,12 +136,12 @@
 .login-upgrade { display: grid; gap: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 .login-error { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--failure-border); border-radius: var(--radius-sm); background: var(--red-bg); color: var(--failure-text); line-height: 1.45; }
 @media (max-width: 650px) {
+  .login-screen { padding: 16px; }
+  .login-card { padding: 24px; }
   .login-card .brand span { display: inline; }
 }
 
 .spacer-14 { height: 14px; }
-  .login-screen { padding: 16px; }
-  .login-card { padding: 24px; }
 .full-width { width: 100%; }
 .file-input-row { margin-top: 8px; }
 .mt-16 { margin-top: 16px; }
